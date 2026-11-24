@@ -639,10 +639,27 @@ public abstract class CardTraitBase implements GameObject, IHasCardView, IHasSVa
         return node.getHostCard();
     }
 
+    /**
+     * The card this trait was defined on: the card of its card state. A copy of a trait keeps its source's card
+     * state (copyHelper), so for a trait that a copy of the game took over from the game it was made from (the AI's
+     * GameCopier: a token's traits, a clone state's, an effect card's, and whatever their static abilities grant)
+     * that card belongs to ANOTHER game, and a cost paid with the original host (Sac<1/OriginalHost/...>) was paid
+     * with that game's permanent from inside the copy. Such a trait answers with the card of that id in its own
+     * game, since a copy keeps the ids, or with its host card when its game holds no card of that id. Within one
+     * game, and for a card of no game, the answer is the card of the card state, as it always was.
+     */
     public Card getOriginalHost() {
-        if (getCardState() != null)
-            return getCardState().getCard();
-        return null;
+        if (getCardState() == null) {
+            return null;
+        }
+        final Card stateCard = getCardState().getCard();
+        final Card host = getHostCard();
+        if (host == null || stateCard.getGame() == null || host.getGame() == null
+                || stateCard.getGame() == host.getGame()) {
+            return stateCard;
+        }
+        final Card own = host.getGame().findById(stateCard.getId());
+        return own != null ? own : host;
     }
 
     public boolean isCopiedTrait() {
