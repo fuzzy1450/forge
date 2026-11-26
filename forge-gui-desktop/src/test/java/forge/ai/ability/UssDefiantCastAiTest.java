@@ -65,6 +65,19 @@ public class UssDefiantCastAiTest extends AITest {
     }
 
     @Test
+    public void waitsInOurOwnEndStep() {
+        // the free window's "our turn comes next": in our own end step the opponent's turn follows, so with an empty
+        // stack and nothing threatened the ship waits
+        Player ai = setup(2);
+        ai.getGame().getPhaseHandler().devModeSet(PhaseType.END_OF_TURN, ai);
+        AssertJUnit.assertNotSame(ai, ai.getGame().getPhaseHandler().getNextTurn());
+        AssertJUnit.assertTrue(ai.getGame().getStack().isEmpty());
+        AssertJUnit.assertEquals(AiPlayDecision.AnotherTime,
+                SpecialCardAi.UssDefiantMirrorMigrant.considerCast(ai, spell(ai)).decision());
+        AssertJUnit.assertNotSame(AiPlayDecision.WillPlay, brains(ai).canPlaySa(spell(ai)));
+    }
+
+    @Test
     public void savesOurCreatureFromMurder() {
         // red before the fix: BadEtbEffects. The opponent's Murder at our Serra Angel, on their turn
         Player ai = setup(2);
