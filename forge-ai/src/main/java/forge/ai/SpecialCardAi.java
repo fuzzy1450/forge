@@ -8592,6 +8592,69 @@ public class SpecialCardAi {
             }
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
+
+        // Dead-card batch 5, row 23: the END half of inWindow alone (an opponent's end step, our turn next, empty stack)
+        static boolean inEndWindow(final Player ai) {
+            final Game game = ai.getGame();
+            if (!game.getStack().isEmpty()) {
+                return false;
+            }
+            final PhaseHandler ph = game.getPhaseHandler();
+            final Player active = ph.getPlayerTurn();
+            return active != null && active.isOpponentOf(ai) && ph.is(PhaseType.END_OF_TURN) && ai.equals(ph.getNextTurn());
+        }
+
+        // Dead-card batch 5, row 23: an opposing permanent's trigger that can fire when a creature enters under our
+        // control (Suture Priest's "a creature an opponent controls enters", Soul Warden's "another creature enters").
+        // The END_STEP rollouts resolve the spell and see what such a trigger does; the sure play does not, so a board
+        // holding one is left to the rollouts. An alternative of ValidCard/ValidCards counts unless it is Card.Self or is
+        // limited to its controller's own cards (YouCtrl without OppCtrl: Impact Tremors, Purphoros). Draw-free, one scan
+        // of the opponents' battlefield, asked only inside the END window.
+        static boolean opposingEnterTrigger(final Player ai) {
+            for (final Player opp : ai.getOpponents()) {
+                for (final Card c : opp.getCardsIn(ZoneType.Battlefield)) {
+                    for (final Trigger t : c.getTriggers()) {
+                        final TriggerType mode = t.getMode();
+                        if (mode != TriggerType.ChangesZone && mode != TriggerType.ChangesZoneAll) {
+                            continue;
+                        }
+                        final String dest = t.getParam("Destination");
+                        if (dest == null || !dest.contains("Battlefield")) {
+                            continue;
+                        }
+                        final String valid = t.hasParam("ValidCard") ? t.getParam("ValidCard") : t.getParam("ValidCards");
+                        if (valid == null) {
+                            return true; // any card entering
+                        }
+                        for (final String alt : valid.split(",")) {
+                            final String a = alt.trim();
+                            if (a.equals("Card.Self")) {
+                                continue;
+                            }
+                            if (a.contains("OppCtrl") || !a.contains("YouCtrl")) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // Dead-card batch 5, row 23: the owner's hand cast this row admits in the END window, or null. Under Flat MC the
+        // approved play went to chooseReactively's END_STEP rollouts, which never picked it (0 owner casts in 326 holds on
+        // 2.0.15+71ae1d774df, 6/24 on the heuristic engine of batch 4). One name compare per ability; draws nothing.
+        public static SpellAbility sureEndStepCast(final Player ai, final List<SpellAbility> saList) {
+            if (!inEndWindow(ai) || opposingEnterTrigger(ai)) {
+                return null;
+            }
+            for (final SpellAbility sa : saList) {
+                if (isOwnHandCast(ai, sa) && admits(ai, sa)) {
+                    return sa;
+                }
+            }
+            return null;
+        }
     }
 
     // Carpet of Flowers
