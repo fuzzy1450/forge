@@ -287,6 +287,17 @@ public class CounterAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision doTriggerNoCost(Player ai, SpellAbility sa, boolean mandatory) {
+        if (sa.usesTargeting() && SpecialCardAi.GreenSlime.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
+            // Green Slime (dead-card batch 5, row 44): the opposing ability whose artifact or
+            // enchantment the counter also destroys, the most valuable first; with none, the stock
+            // chooser below (a mandatory trigger still has to aim at something)
+            final SpellAbility pick = SpecialCardAi.GreenSlime.bestTarget(ai, sa);
+            if (pick != null) {
+                sa.resetTargets();
+                sa.getTargets().add(pick);
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+        }
         if (sa.usesTargeting() && SpecialCardAi.OverchargedAmalgam.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
             // Overcharged Amalgam: non-mandatory is its exploit decision (ComputerUtil's exploit
             // branch), mandatory is the Exploited trigger's target. Both take only a worthy

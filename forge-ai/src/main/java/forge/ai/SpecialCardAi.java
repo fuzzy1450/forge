@@ -27651,6 +27651,79 @@ public class SpecialCardAi {
         }
     }
 
+    // Green Slime (dead-card batch 5, row 44)
+    // Flash 2/2: "When Green Slime enters, counter target activated or triggered ability from an
+    // artifact or enchantment source. If a permanent's ability is countered this way, destroy that
+    // permanent." LegalityGuard.etbWithoutTarget vetoed every cast (BadEtbEffects): its candidate list
+    // holds players and cards only (TargetRestrictions.getAllCandidates), and the trigger's
+    // TargetType$ Activated,Triggered refuses every card, so it never saw the ability it aims at.
+    // One window: an opponent's activated or triggered ability on the stack whose source is an
+    // artifact or enchantment still on the battlefield under an opponent's control and destructible,
+    // so the counter also destroys it. Cast then (any turn, as the Flash allows), never otherwise;
+    // the trigger takes the most valuable such source. Reads the stack and the board only.
+    public static class GreenSlime {
+        public static final String NAME = "Green Slime";
+
+        public static SpellAbility bestTarget(final Player ai, final SpellAbility counter) {
+            final Game game = ai.getGame();
+            SpellAbility best = null;
+            int bestValue = -1;
+            for (final SpellAbilityStackInstance si : game.getStack()) {
+                final SpellAbility s = si.getSpellAbility();
+                if (s == null || s.isSpell()) {
+                    continue;
+                }
+                final Player activator = s.getActivatingPlayer();
+                if (activator == null || !activator.isOpponentOf(ai) || ai.getYourTeam().contains(activator)) {
+                    continue;
+                }
+                final Card src = s.getHostCard();
+                final Card live = src == null ? null : game.getCardState(src, null);
+                if (live == null || !live.isInPlay() || !live.equalsWithGameTimestamp(src)
+                        || !(live.isArtifact() || live.isEnchantment())
+                        || !live.getController().isOpponentOf(ai) || !live.canBeDestroyed()) {
+                    continue; // gone (a sacrifice cost), a new object (flickered), or not destroyable
+                }
+                if (counter != null && !counter.canTargetSpellAbility(s)) {
+                    continue;
+                }
+                final int value = ComputerUtilCard.evaluatePermanentList(new CardCollection(live));
+                if (value > bestValue) {
+                    best = s;
+                    bestValue = value;
+                }
+            }
+            return best;
+        }
+
+        // PermanentCreatureAi.checkPhaseRestrictions' name gate
+        public static boolean considerCastTiming(final Player ai, final SpellAbility sa) {
+            final SpellAbility etb = enterTrigger(sa.getHostCard());
+            if (etb == null) {
+                return false;
+            }
+            etb.setActivatingPlayer(ai);
+            return bestTarget(ai, etb) != null;
+        }
+
+        // the ability of the card's own enters trigger (the counter)
+        static SpellAbility enterTrigger(final Card card) {
+            if (card == null) {
+                return null;
+            }
+            for (final Trigger t : card.getTriggers()) {
+                if (t.getMode() == TriggerType.ChangesZone
+                        && ZoneType.Battlefield.toString().equals(t.getParam("Destination"))) {
+                    final SpellAbility a = t.ensureAbility();
+                    if (a != null && a.getApi() == ApiType.Counter) {
+                        return a;
+                    }
+                }
+            }
+            return null;
+        }
+    }
+
     // Grell Philosopher
     // "When this enters and at the beginning of your upkeep, each Horror you control gains all
     // activated abilities of target artifact an opponent controls until end of turn."

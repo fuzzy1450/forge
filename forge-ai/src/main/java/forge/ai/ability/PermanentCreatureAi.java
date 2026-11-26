@@ -92,6 +92,13 @@ public class PermanentCreatureAi extends PermanentAi {
             return SpecialCardAi.DualcasterMage.considerCastTiming(ai, sa);
         }
 
+        if (SpecialCardAi.GreenSlime.NAME.equals(card.getName()) && !sa.isCastFromPlayEffect()) {
+            // a Disenchant and a counter on a body: cast only in response to an opposing artifact or
+            // enchantment ability (doAdvancedFlashLogic's random ETB branch would cast it into an empty
+            // stack, wasting the counter). Draws no random numbers.
+            return SpecialCardAi.GreenSlime.considerCastTiming(ai, sa);
+        }
+
         // Flash logic
         boolean advancedFlash = AiProfileUtil.getBoolProperty(ai, AiProps.FLASH_ENABLE_ADVANCED_LOGIC);
         if (card.hasKeyword(Keyword.FLASH) || (!ai.canCastSorcery() && sa.canCastTiming(ai) && !sa.isCastFromPlayEffect())) {

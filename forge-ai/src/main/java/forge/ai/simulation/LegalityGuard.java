@@ -262,6 +262,13 @@ public final class LegalityGuard {
                 }
                 continue;
             }
+            if (ability.getApi() == ApiType.Counter && forge.ai.SpecialCardAi.GreenSlime.NAME.equals(card.getName())) {
+                // its target is an ability on the stack, which the candidate list below never holds
+                if (forge.ai.SpecialCardAi.GreenSlime.bestTarget(ai, ability) == null) {
+                    return true;
+                }
+                continue;
+            }
             final TargetRestrictions tr = ability.getTargetRestrictions();
             if (tr == null) {
                 continue;
