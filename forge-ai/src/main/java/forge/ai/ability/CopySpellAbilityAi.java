@@ -161,11 +161,15 @@ public class CopySpellAbilityAi extends SpellAbilityAi {
         String logic = sa.getParamOrDefault("AILogic", "");
 
         if (sa.usesTargeting() && "Spell".equals(sa.getParam("TargetType")) && sa.getTargets().isEmpty()) {
-            // Naru Meha and the like: copy the instant or sorcery of its own on the stack, when there is one
+            // Naru Meha and the like: copy the instant or sorcery of its own on the stack, when there is one -- never
+            // one the self-kill rule flags (a Pact, an extra turn that loses, an end-step loss): a copy is made, not
+            // cast, so no DelayedLoss site sees it, and a mandatory trigger then takes no target (merge 2026-11-26,
+            // MR-12, R11)
             final Game game = aiPlayer.getGame();
             final SpellAbility top = game.getStack().isEmpty() ? null : game.getStack().peekAbility();
             if (top != null && top.isSpell() && aiPlayer.equals(top.getActivatingPlayer()) && top.canBeTargetedBy(sa)
-                    && !forge.ai.simulation.StackLoops.notWorthCopying(top)) {
+                    && !forge.ai.simulation.StackLoops.notWorthCopying(top)
+                    && forge.ai.simulation.DelayedLoss.kind(top) == null) {
                 sa.getTargets().add(top);
                 return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
             }
