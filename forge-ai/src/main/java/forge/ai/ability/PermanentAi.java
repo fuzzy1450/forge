@@ -52,6 +52,11 @@ public class PermanentAi extends SpellAbilityAi {
             return false;
         }
 
+        // Temporary evaluation copies can inspect spells held for Main 2.
+        if (sa.isSpell() && ph.is(PhaseType.MAIN1, ai) && "True".equals(sa.getParam("AIIgnoreMain2Preference"))) {
+            return true;
+        }
+
         // Wait for Main2 if possible
         return !ph.is(PhaseType.MAIN1) || !ph.isPlayerTurn(ai) || sa.hasParam("WithoutManaCost") || ComputerUtil.castPermanentInMain1(ai, sa)
                 // Dead-card batch 4, row 68, part 68B (Neera, Wild Mage): a movable Neera feeder cast from our hand in
@@ -110,6 +115,22 @@ public class PermanentAi extends SpellAbilityAi {
         if (SpecialCardAi.MarshalsAnthem.NAME.equals(source.getName()) && sa.isSpell()
                 && !sa.isCastFromPlayEffect()) {
             return SpecialCardAi.MarshalsAnthem.considerCast(ai, sa);
+        }
+
+        // Upstream (4c7d7001dcf): Sleeper Agent's lend refusal, after the fork's name-gated casts above (R5); it only
+        // ever refuses, and no fork hook above names a card it covers.
+        if ("SleeperAgent".equals(sa.getParam("AILogic"))) {
+            final AiAbilityDecision lend = ControlGainAi.lendToOpponent(ai, source);
+            if (!lend.willingToPlay()) {
+                return lend;
+            }
+        }
+
+        if ("SleeperAgent".equals(source.getSVar("AICastLogic"))) {
+            final AiAbilityDecision lend = ControlGainAi.lendToOpponent(ai, source);
+            if (!lend.willingToPlay()) {
+                return lend;
+            }
         }
 
         // check on legendary

@@ -81,7 +81,7 @@ public class StaticAbilityModeFlagsTest extends AITest {
         }
 
         assertFalse(StaticAbilityCombatDamageToughness.combatDamageToughness(bears));
-        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(bears, true));
+        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(bears, null, true));
         assertFalse(StaticAbilityCantRegenerate.cantRegenerate(bears));
         assertFalse(StaticAbilityAssignNoCombatDamage.assignNoCombatDamage(bears));
         assertFalse(StaticAbilityCombatDamageNegatePower.combatDamageNegatePower(bears));
@@ -145,12 +145,12 @@ public class StaticAbilityModeFlagsTest extends AITest {
         assertTrue(game.mayHaveStaticAbilityMode(StaticAbilityMode.CantGainLife));
         assertFalse(game.mayHaveStaticAbilityMode(StaticAbilityMode.CantRegenerate));
 
-        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(bears, false)); // scanned: not in play yet
+        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(bears, null, false)); // scanned: not in play yet
         assertEquals(checker.skips.get(), 0L);
 
         p.getZone(ZoneType.Library).remove(torment);
         p.getZone(ZoneType.Battlefield).add(torment);
-        assertTrue(StaticAbilityCantPreventDamage.cantPreventDamage(bears, false));
+        assertTrue(StaticAbilityCantPreventDamage.cantPreventDamage(bears, null, false));
         assertTrue(StaticAbilityCantGainLosePayLife.anyCantGainLife(p));
         assertFalse(StaticAbilityCantRegenerate.cantRegenerate(bears)); // skipped
         assertEquals(checker.skips.get(), 1L);
@@ -236,7 +236,7 @@ public class StaticAbilityModeFlagsTest extends AITest {
         assertTrue(copiedBears != null && copiedBears != bears);
         assertSame(copiedBears.getGame(), copy);
         long skips = checker.skips.get(); // the copy skips scans of its own
-        assertTrue(StaticAbilityCantPreventDamage.cantPreventDamage(copiedBears, true));
+        assertTrue(StaticAbilityCantPreventDamage.cantPreventDamage(copiedBears, null, true));
         assertFalse(StaticAbilityCantRegenerate.cantRegenerate(copiedBears)); // scanned, finds none
         assertEquals(checker.skips.get(), skips);
         assertFalse(StaticAbilityCombatDamageToughness.combatDamageToughness(copiedBears)); // skipped
@@ -251,7 +251,7 @@ public class StaticAbilityModeFlagsTest extends AITest {
         Card attacker = addCard("Grizzly Bears", ai(game));
         Card blocker = addCard("Grizzly Bears", opponent(game));
         assertFalse(StaticAbilityCantAttackBlock.cantBlockBy(attacker, blocker));
-        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(attacker, true));
+        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(attacker, null, true));
         assertEquals(checker.skips.get(), 2L);
 
         Card lki = CardCopyService.getLKICopy(attacker);
@@ -264,11 +264,11 @@ public class StaticAbilityModeFlagsTest extends AITest {
         Card inHand = addCardToZone("Grizzly Bears", ai(game), ZoneType.Hand);
         Card lkiSource = CardCopyService.getLKICopy(inHand);
         lkiSource.addStaticAbility("Mode$ CantPreventDamage | ValidSource$ Card.Self | EffectZone$ All | Description$ x");
-        assertTrue(StaticAbilityCantPreventDamage.cantPreventDamage(lkiSource, true));
-        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(inHand, true));
+        assertTrue(StaticAbilityCantPreventDamage.cantPreventDamage(lkiSource, null, true));
+        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(inHand, null, true));
         Card lkiOnBoard = CardCopyService.getLKICopy(attacker);
         lkiOnBoard.addStaticAbility("Mode$ CantPreventDamage | ValidSource$ Card.Self | EffectZone$ All | Description$ y");
-        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(lkiOnBoard, true)); // the attacker is visited instead
+        assertFalse(StaticAbilityCantPreventDamage.cantPreventDamage(lkiOnBoard, null, true)); // the attacker is visited instead
         assertEquals(checker.skips.get(), 2L);
         assertNoMismatch();
     }
@@ -516,7 +516,7 @@ public class StaticAbilityModeFlagsTest extends AITest {
         blockers.add(null);
         for (Card a : parties) {
             SpellAbility spell = a.getFirstSpellAbility();
-            StaticAbilityCantPreventDamage.cantPreventDamage(a, r.nextBoolean());
+            StaticAbilityCantPreventDamage.cantPreventDamage(a, null, r.nextBoolean());
             StaticAbilityAssignNoCombatDamage.assignNoCombatDamage(a);
             StaticAbilityCantAttackBlock.cantBlock(a);
             if (spell != null) {

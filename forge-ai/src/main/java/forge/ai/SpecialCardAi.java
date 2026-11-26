@@ -6639,7 +6639,7 @@ public class SpecialCardAi {
                 switch (api) {
                     case DealDamage:
                     case DamageAll:
-                        if (part.hasParam("DamageSource") || !src.canDamagePrevented(false)) {
+                        if (part.hasParam("DamageSource") || !src.canDamagePrevented(null, false)) {
                             return false;
                         }
                         break;
@@ -6684,7 +6684,7 @@ public class SpecialCardAi {
                 for (final byte color : MagicColor.WUBRG) {
                     boolean all = true;
                     for (final Card f : foes) {
-                        if (!f.getColor().hasAnyColor(color) || !f.canDamagePrevented(true)) {
+                        if (!f.getColor().hasAnyColor(color) || !f.canDamagePrevented(c, true)) {
                             all = false;
                             break;
                         }
@@ -8971,6 +8971,12 @@ public class SpecialCardAi {
     // Chain of Smog
     public static class ChainOfSmog {
         public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            if (forge.ai.simulation.StackLoops.chainLoop(ai)) {
+                // Witherbloom Apprentice: aimed at itself, with nothing to discard, every copy of the Chain is a drain
+                sa.getParent().resetTargets();
+                sa.getParent().getTargets().add(ai);
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
             if (ai.getCardsIn(ZoneType.Hand).isEmpty()) {
                 // to avoid failure to add to stack, provide a legal target opponent first (choosing random at this point)
                 // TODO: this makes the AI target opponents with 0 cards in hand, but bailing from here causes a
@@ -48583,7 +48589,7 @@ public class SpecialCardAi {
                 // prevention can stop
                 boolean mbb = false;
                 if (blockers.isEmpty() && !c.getSVar("MustBeBlocked").isEmpty()
-                        && (dealt > 0 || poisoned > 0) && c.canDamagePrevented(true)) {
+                        && (dealt > 0 || poisoned > 0) && c.canDamagePrevented(ai, true)) {
                     final String v = c.getSVar("MustBeBlocked");
                     final boolean atPlayer = combat.getDefenderByAttacker(c) instanceof Player;
                     if ("true".equalsIgnoreCase(v) || ("attackingplayer".equalsIgnoreCase(v) && atPlayer)
@@ -48593,7 +48599,7 @@ public class SpecialCardAi {
                         mbb = true;
                     }
                 }
-                final boolean preventable = c.canDamagePrevented(true);
+                final boolean preventable = c.canDamagePrevented(ai, true);
                 for (int i = 0; i <= NONE; i++) {
                     if (i < NONE && preventable && c.getColor().hasAnyColor(MagicColor.WUBRG[i])) {
                         continue; // this colour's Strands stops all of it, poison included
@@ -51713,7 +51719,7 @@ public class SpecialCardAi {
                     }
                 }
                 poison += poisoned;
-                if (dealt > 0 && !c.canDamagePrevented(true) && !c.hasKeyword(Keyword.INFECT)) {
+                if (dealt > 0 && !c.canDamagePrevented(ai, true) && !c.hasKeyword(Keyword.INFECT)) {
                     unpreventable += dealt; // what still lands through the shield
                 }
                 if (c.isCommander() && dealt > 0 && dealt + ai.getCommanderDamage(c) >= 21) {
@@ -51722,7 +51728,7 @@ public class SpecialCardAi {
                 // lifeInDanger's three MustBeBlocked readings, only for damage that lands now and
                 // that the shield can stop
                 if (blockers.isEmpty() && !c.getSVar("MustBeBlocked").isEmpty()
-                        && (dealt > 0 || poisoned > 0) && c.canDamagePrevented(true)) {
+                        && (dealt > 0 || poisoned > 0) && c.canDamagePrevented(ai, true)) {
                     final String v = c.getSVar("MustBeBlocked");
                     final boolean atPlayer = combat.getDefenderByAttacker(c) instanceof Player;
                     if ("true".equalsIgnoreCase(v) || ("attackingplayer".equalsIgnoreCase(v) && atPlayer)

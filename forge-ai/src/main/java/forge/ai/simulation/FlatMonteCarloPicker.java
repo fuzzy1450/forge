@@ -933,6 +933,15 @@ public final class FlatMonteCarloPicker {
         return Math.max(cfg.maxPlayoutPlays, Math.min(cfg.comboPlayoutPlays, spells + 2));
     }
 
+    private static boolean returnsOpponentTargetWithUnpromisedGift(final Player player, final SpellAbility sa,
+                                                                    final GameObject target) {
+        if (!(target instanceof Card card) || card.getOwner() == null
+                || !card.getOwner().isOpponentOf(player)) {
+            return false;
+        }
+        return ComputerUtilAbility.hasUnpromisedGiftReturn(sa);
+    }
+
     /**
      * Drops plays that are the same as an earlier one: same card name, same ability text and same targets, like two
      * copies of a permanent with an activated ability. (Identical cards in hand are already merged by the heuristics.)
@@ -944,7 +953,7 @@ public final class FlatMonteCarloPicker {
         for (final SpellAbility sa : plays) {
             final Card host = sa.getHostCard();
             final String key = (host == null ? "" : host.getName()) + "|" + sa.getDescription() + "|"
-                    + (sa.usesTargeting() ? String.valueOf(sa.getTargets()) : "");
+                    + (sa.usesTargeting() ? String.valueOf(sa.getTargets()) : "") + "|gift=" + sa.isGiftPromised();
             if (seen.add(key)) {
                 unique.add(sa);
             }
@@ -955,7 +964,14 @@ public final class FlatMonteCarloPicker {
     private static List<Candidate> buildCandidates(final Player player, final List<SpellAbility> approvedPlays,
                                                    final List<SpellAbility> extras, final Config cfg,
                                                    final Predicate<SpellAbility> revalidate, final Mode mode) {
-        final List<SpellAbility> approved = approvedPlays.isEmpty() ? approvedPlays : dedupePlays(approvedPlays);
+        final List<SpellAbility> approved = new ArrayList<>();
+        if (!approvedPlays.isEmpty()) {
+            for (final SpellAbility sa : dedupePlays(approvedPlays)) {
+                if (!returnsOpponentTargetWithUnpromisedGift(player, sa, firstAimedCard(sa))) {
+                    approved.add(sa);
+                }
+            }
+        }
         final List<Candidate> cands = new ArrayList<>();
         // Index 0 is always what the heuristics would do: their favourite play, or passing when they approved nothing.
         // In the AI's own main phase that pass is the pass line, after which the turn goes on (see Candidate.pass).
@@ -981,6 +997,9 @@ public final class FlatMonteCarloPicker {
                 continue; // the heuristics have set the target up again, or no longer want the play
             }
             for (final GameObject target : alternativeTargets(player, sa, variantsLeft)) {
+                if (returnsOpponentTargetWithUnpromisedGift(player, sa, target)) {
+                    continue;
+                }
                 if (wastedOnHarmless(player, sa, target)) {
                     continue;
                 }
@@ -1082,6 +1101,9 @@ public final class FlatMonteCarloPicker {
                     continue; // a targeted play with nothing sensible to aim at is not worth a rollout
                 }
             }
+            if (returnsOpponentTargetWithUnpromisedGift(player, sa, target)) {
+                continue; // the unpaid Gift mode gives the opposing creature back: it is not hostile removal
+            }
             if (shieldAlreadyUp(sa, target)) {
                 continue; // a regeneration shield that is up cannot be improved by paying for another one
             }
@@ -1097,7 +1119,7 @@ public final class FlatMonteCarloPicker {
 
     private static String playKey(final SpellAbility sa) {
         final Card host = sa.getHostCard();
-        return (host == null ? "" : host.getName()) + "|" + sa.getDescription();
+        return (host == null ? "" : host.getName()) + "|" + sa.getDescription() + "|gift=" + sa.isGiftPromised();
     }
 
     /** What a play is for, for keeping the candidates varied and for deciding what discovery may add. */
@@ -2233,6 +2255,35 @@ public final class FlatMonteCarloPicker {
             return true; // "cast only during your upkeep" and the like: that is its only window
         }
         return sa.getHostCard() != null && (sa.getHostCard().hasSVar("MustCastInUpkeep") || sa.isTrigger());
+    }
+
+    /**
+     * Whether a spell is better left for later in an upkeep or draw step with nothing on the stack (Ephemerate with nothing to
+     * blink in its own upkeep, Kozilek's Command in the draw step, #12930). Deliberately narrow: it only defers a plain spell
+     * that has no reason to be cast now. Whatever is lost when the step ends stays castable: floating mana, a card that is
+     * only castable then, a tutor that finds its card for the whole turn, an ability that names its phases.
+     */
+    public static boolean shouldDeferEarlySpell(final Player player, final SpellAbility sa) {
+        if (!sa.isSpell() || sa.isCopied() || sa.getApi() == ApiType.Counter) {
+            return false;
+        }
+        final Card host = sa.getHostCard();
+        if (host == null || host.hasSVar("MustCastInUpkeep") || sa.isTrigger()) {
+            return false;
+        }
+        final Game game = host.getGame();
+        // "cast only during your upkeep and end step": it can wait while a permitted step is still to come this turn
+        if (sa.getRestrictions() != null && sa.getRestrictions().getPhases() != null && !sa.getRestrictions().getPhases().isEmpty()) {
+            final PhaseType now = game.getPhaseHandler().getPhase();
+            if (sa.getRestrictions().getPhases().stream().noneMatch(ph -> ph.isAfter(now))) {
+                return false; // this is the last window it has
+            }
+        }
+        if (!player.getManaPool().isEmpty()) {
+            return false; // mana from an upkeep effect is gone when the step ends
+        }
+        // a tutor in the player's own turn: the card is in hand for the draw step and the main phase
+        return !(TutorPlan.isLibraryTutor(sa) && game.getPhaseHandler().isPlayerTurn(player));
     }
 
     public static boolean isCombatTrick(final SpellAbility sa) {

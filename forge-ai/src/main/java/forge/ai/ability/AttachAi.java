@@ -39,6 +39,10 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 public class AttachAi extends SpellAbilityAi {
+    public static final String[] OPTIONAL_PARAMS = {
+        "AITgts", "AITgtsStrict",
+    };
+    public static final String[] INTERNAL_PARAMS = {"AIValid"};
 
     /* (non-Javadoc)
      * @see forge.card.abilityfactory.SpellAiLogic#canPlayAI(forge.game.player.Player, java.util.Map, forge.card.spellability.SpellAbility)
@@ -1289,6 +1293,19 @@ public class AttachAi extends SpellAbilityAi {
             // Equipment, and that floor refuses the board where resolution would
             // move worn or creature Equipment onto the worst Dwarf. Draws no random
             // numbers, like the CantPlayAi return it replaces.
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        } else if ("Remembered".equals(sa.getParam("Defined")) && sa.getParent() != null
+            && sa.getParent().getApi() == ApiType.ChangeZone && sa.getParent().hasParam("RememberChanged")
+            && !sa.usesTargeting()) {
+            // Upstream (ff18189b7c1). It sits after the fork's Pre-War Formalwear branch above, whose
+            // predicate (a targeted ChangeZone->Battlefield parent) it would otherwise also match:
+            // that branch decides first and its refusal stands (R5).
+            // Nim Deathmantle and the like: returns the card, then attaches itself to what came back
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        } else if ("TriggeredCardLKICopy".equals(sa.getParam("Defined")) && sa.getParent() != null
+            && sa.getParent().getApi() == ApiType.ChangeZone && "Self".equals(sa.getParent().getParam("Defined"))
+            && !sa.usesTargeting()) {
+            // Sword of the Meek: comes back from the graveyard, then attaches itself to the 1/1 that entered
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
         return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);

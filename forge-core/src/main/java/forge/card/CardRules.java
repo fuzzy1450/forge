@@ -340,8 +340,7 @@ public final class CardRules implements ICardCharacteristics {
 
         if (type.isSpacecraft()) { // a Spacecraft card with one or more power/toughness boxes
             for (String staticAbility : mainPart.getStaticAbilities()) {
-                // a station threshold: every Station script writes its number ("Station$ 8"), none "Station$ True"
-                if (staticAbility.contains("Station$ ") && staticAbility.contains("AddType$ Creature") && staticAbility.contains("SetPower$ ")) {
+                if (staticAbility.contains("Station$ ") && staticAbility.contains("SetPower$ ")) {
                     return true;
                 }
             }
