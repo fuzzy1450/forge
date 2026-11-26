@@ -67,6 +67,12 @@ public class ChooseGenericAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        if (SpecialCardAi.Abundance.isDrawChoice(sa)) {
+            // Abundance's optional Draw replacement, no AILogic, so the fallthrough below refused
+            // it on every draw (dead-card batch 5, row 8). Always taken, in SpecialCardAi.Abundance;
+            // every other GenericChoice card takes exactly the path it took before.
+            return SpecialCardAi.Abundance.considerReplace(ai, sa);
+        }
         if ("Seize the Spotlight".equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
             // No AILogic, so the fallthrough below refused it outright. Judged
             // whole in SpecialCardAi.SeizeTheSpotlight; every other GenericChoice
@@ -158,6 +164,11 @@ public class ChooseGenericAi extends SpellAbilityAi {
     @Override
     public SpellAbility chooseSingleSpellAbility(Player player, SpellAbility sa, List<SpellAbility> spells, Map<String, Object> params) {
         Card host = sa.getHostCard();
+        if (SpecialCardAi.Abundance.isDrawChoice(sa)) {
+            // land while short of lands with none in hand, else nonland (the logic == null
+            // fallthrough below answered DigLand, always)
+            return SpecialCardAi.Abundance.chooseKind(player, spells);
+        }
         if ("Imposing Grandeur".equals(host.getName())) {
             // Each player's own "discard my hand?" answer: yes only for a real refill
             // (the logic == null fallthrough below answers "Discard" for every player, always).

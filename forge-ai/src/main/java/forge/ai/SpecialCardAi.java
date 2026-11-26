@@ -296,6 +296,68 @@ public class SpecialCardAi {
         }
     }
 
+    // Abundance (dead-card batch 5, row 8; precon:Land's Wrath (ZNC), precon:Tyranid Swarm (40K), precon:Enduring
+    // Enchantments (CMM), precon:Feline Ferocity (C17))
+    // "If you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library
+    // until you reveal a card of the chosen kind." The optional Draw replacement's ability is a GenericChoice with no
+    // AILogic, so ChooseGenericAi.checkApiLogic refused it (CantPlayAi) on every draw, and had it been taken,
+    // chooseSingleSpellAbility's no-logic fallthrough answered spells.get(0), DigLand, always. The script's
+    // AI:RemoveDeck:All is dropped (the Faramir shape, B3-1), so the stock permanent AI casts it in our own Main 2;
+    // these two name gates in ChooseGenericAi make it do something there:
+    // - considerReplace: always take it. A card of the chosen kind is never worse than the blind draw, and with an
+    //   empty library the replaced draw is no draw (Player.doDraw runs the replacement before its empty-library
+    //   check).
+    // - chooseKind: a land while we are short of lands with none in hand, else a nonland (Sylvan Library's reading of
+    //   SCRY_NUM_LANDS_TO_NOT_NEED_MORE, a private copy); a kind missing from the library gives way to the other.
+    // RNG-free, reads only; it allocates no SpellAbility and remembers nothing.
+    public static class Abundance {
+        public static final String NAME = "Abundance";
+
+        // the replacement's own GenericChoice: getName (a copy of Abundance answers to it), the replacement's root
+        // ability
+        public static boolean isDrawChoice(final SpellAbility sa) {
+            final Card h = sa.getHostCard();
+            return h != null && NAME.equals(h.getName()) && sa.getApi() == ApiType.GenericChoice
+                    && sa.isReplacementAbility();
+        }
+
+        // always take it: a card of the chosen kind is never worse than the blind draw, and with an empty library the
+        // replaced draw is no draw (Player.doDraw runs the replacement before its empty-library check)
+        public static AiAbilityDecision considerReplace(final Player ai, final SpellAbility sa) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // land while short of lands with none in hand, else nonland; a kind missing from the library gives way to the
+        // other
+        public static SpellAbility chooseKind(final Player ai, final List<SpellAbility> spells) {
+            SpellAbility land = null;
+            SpellAbility nonland = null;
+            for (final SpellAbility sp : spells) {
+                final String valid = sp.getParam("Valid");
+                if ("Card.Land".equals(valid)) {
+                    land = sp;
+                } else if ("Card.nonLand".equals(valid)) {
+                    nonland = sp;
+                }
+            }
+            if (land == null || nonland == null) {
+                return spells.get(0); // the stock answer
+            }
+            final int landsInPlay = CardLists.count(ai.getCardsIn(ZoneType.Battlefield),
+                    CardPredicates.LANDS_PRODUCING_MANA);
+            final int landsInHand = CardLists.count(ai.getCardsIn(ZoneType.Hand), CardPredicates.LANDS);
+            final int target = AiProfileUtil.getIntProperty(ai, AiProps.SCRY_NUM_LANDS_TO_NOT_NEED_MORE);
+            final boolean wantLand = landsInHand == 0 && landsInPlay + landsInHand < target;
+            final CardCollectionView library = ai.getCardsIn(ZoneType.Library);
+            final int libLands = CardLists.count(library, CardPredicates.LANDS);
+            final int libNonlands = library.size() - libLands;
+            if (wantLand) {
+                return libLands == 0 && libNonlands > 0 ? nonland : land;
+            }
+            return libNonlands == 0 && libLands > 0 ? land : nonland;
+        }
+    }
+
     // Acorn Catapult (dead-card batch 2, row 100; precon:Counterpunch (CMD))
     // "{1}, {T}: Acorn Catapult deals 1 damage to any target. That permanent's controller or that
     // player creates a 1/1 green Squirrel creature token." AI:RemoveDeck:All kept it out of every
