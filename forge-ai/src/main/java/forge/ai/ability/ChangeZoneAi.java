@@ -805,6 +805,12 @@ public class ChangeZoneAi extends SpellAbilityAi {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
 
+        // Exosuit Savior (dead-card batch 5, row 43): approve the up-to-one own bounce at the dry run; on the stack, return
+        // only a threatened permanent or an enters-trigger permanent we can cast again now
+        if (SpecialCardAi.ExosuitSavior.handles(sa)) {
+            return SpecialCardAi.ExosuitSavior.chooseReturn(aiPlayer, sa, mandatory);
+        }
+
         if (!mandatory && SpecialCardAi.MnemonicDeluge.handles(sa)) {
             // Dead-card batch 4, row 63, part 63B: Mnemonic Deluge's optional free consults: a Play-effect cast
             // (Neera's reveal, a Mizzix's Mastery or Arcane Bombardment copy, a thief's free cast) and a copy's new
@@ -1540,7 +1546,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 
-    private static boolean hasEnabledEtbTrigger(final Player ai, final Card card) {
+    public static boolean hasEnabledEtbTrigger(final Player ai, final Card card) {
         if (!card.hasETBTrigger(false)) {
             return false;
         }

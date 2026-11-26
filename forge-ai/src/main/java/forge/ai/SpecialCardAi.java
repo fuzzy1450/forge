@@ -21118,6 +21118,122 @@ public class SpecialCardAi {
         }
     }
 
+    // Exosuit Savior (dead-card batch 5, row 43). "When it enters, return up to one other target permanent you control
+    // to its owner's hand." The stock dry run kept only opponents' cards and refused every cast (BadEtbEffects).
+    // Routed from ChangeZoneAi.doTriggerNoCost: the cast-time dry run (not mandatory) is approved with no target, which
+    // is legal at TargetMin 0; the stacked trigger (mandatory) returns a permanent only when that is a pure gain (pick).
+    // RNG-free: no MyRandom draw, nothing stored on a card, an SVar or a static map.
+    public static class ExosuitSavior {
+        public static final String NAME = "Exosuit Savior";
+
+        public static boolean handles(final SpellAbility sa) {
+            return sa != null && NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))
+                    && sa.getApi() == ApiType.ChangeZone && sa.usesTargeting() && sa.getMinTargets() == 0
+                    && "Battlefield".equals(sa.getParam("Origin")) && "Hand".equals(sa.getParam("Destination"));
+        }
+
+        /** !mandatory: the cast-time dry run, approved with no target (up to one). mandatory: the stacked trigger. */
+        public static AiAbilityDecision chooseReturn(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            sa.resetTargets();
+            if (mandatory) {
+                final Card pick = pick(ai, sa);
+                if (pick != null) {
+                    sa.getTargets().add(pick);
+                }
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // 1) a candidate an opposing stack item threatens (returning it saves the card); 2) else the best nontoken,
+        // nonland, non-commander candidate with an enabled enters trigger that is not modified, holds no exiled card,
+        // does not bounce our own permanents itself, makes no mana, is not a RemoveDeck card, costs no more than the
+        // mana still available now (it can be cast again this turn) and is no attacker-to-be; 3) else nothing
+        static Card pick(final Player ai, final SpellAbility sa) {
+            final CardCollection cands = CardLists.filter(
+                    CardLists.getTargetableCards(ai.getCardsIn(ZoneType.Battlefield), sa),
+                    c -> c.getOwner().equals(ai));
+            if (cands.isEmpty()) {
+                return null;
+            }
+
+            final List<GameObject> threatened = ComputerUtil.predictThreatenedObjects(ai, null);
+            final CardCollection saved = CardLists.filter(cands, threatened::contains);
+            if (!saved.isEmpty()) {
+                return ComputerUtilCard.getBestAI(saved);
+            }
+
+            final PhaseHandler ph = ai.getGame().getPhaseHandler();
+            final int mana = ComputerUtilMana.getAvailableManaEstimate(ai);
+            final CardCollection kept = CardLists.filter(cands, c -> {
+                if (c.isToken() || c.isLand() || c.isCommander()) {
+                    return false;
+                }
+                if (!forge.ai.ability.ChangeZoneAi.hasEnabledEtbTrigger(ai, c)) {
+                    return false;
+                }
+                if (c.isModified()) {
+                    return false;
+                }
+                if (c.hasExiledCard() || !c.getUntilLeavesBattlefield().isEmpty() || c.hasSVar("OblivionRing")
+                        || returnsOnLeaving(c)) {
+                    return false;
+                }
+                if (bouncesOwn(c)) {
+                    return false;
+                }
+                if (!c.getManaAbilities().isEmpty()) {
+                    return false;
+                }
+                if (ComputerUtilCard.isCardRemAIDeck(c)) {
+                    return false;
+                }
+                if (c.getCMC() > mana) {
+                    return false;
+                }
+                return !(c.isCreature() && ph.isPlayerTurn(ai)
+                        && ph.getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS) && CombatUtil.canAttack(c));
+            });
+            return kept.isEmpty() ? null : ComputerUtilCard.getBestAI(kept);
+        }
+
+        // a leaves-play return of its own (Journey to Nowhere, Oblivion Ring): Origin Battlefield, Destination Any or
+        // Hand, ValidCard Self. A dies trigger (Destination Graveyard, Solemn Simulacrum's) does not count
+        private static boolean returnsOnLeaving(final Card c) {
+            for (final Trigger t : c.getTriggers()) {
+                if (t.getMode() != TriggerType.ChangesZone || !"Battlefield".equals(t.getParam("Origin"))) {
+                    continue;
+                }
+                final String dest = t.getParam("Destination");
+                final String valid = t.getParam("ValidCard");
+                if (("Any".equals(dest) || "Hand".equals(dest)) && valid != null && valid.startsWith("Card.Self")) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // an own-bounce card (Mischievous Pup, Stonecloaker, Kor Skyfisher, Stockpiling Celebrant, Stickytongue
+        // Sentinel, another Exosuit Savior): a Self enters trigger whose ability or a sub of it moves a battlefield
+        // permanent to a hand
+        private static boolean bouncesOwn(final Card c) {
+            for (final Trigger t : c.getTriggers()) {
+                final String valid = t.getParam("ValidCard");
+                if (t.getMode() != TriggerType.ChangesZone || !"Battlefield".equals(t.getParam("Destination"))
+                        || valid == null || !valid.startsWith("Card.Self")) {
+                    continue;
+                }
+                for (SpellAbility part = t.ensureAbility(); part != null; part = part.getSubAbility()) {
+                    final String origin = part.getParam("Origin");
+                    if (part.getApi() == ApiType.ChangeZone && origin != null && origin.contains("Battlefield")
+                            && "Hand".equals(part.getParam("Destination"))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
     // Extraplanar Lens
     public static class ExtraplanarLens {
         public static boolean consider(final Player ai, final SpellAbility sa) {
