@@ -113,6 +113,31 @@ public class DividedDamageShareAiTest extends AITest {
         assertEquals(20, opp.getLife());
     }
 
+    // The last resort for an ability that needs two targets: each of the two has a share, the first all the damage
+    // and the second none (a share of 0 deals nothing; no share at all ended the game).
+    @Test
+    public void everyLastResortTargetHasAShare() {
+        board();
+        addCard("Leyline of Sanctity", opp);
+        final Card first = addCard("Craw Wurm", opp);
+        final Card second = addCard("Craw Wurm", opp);
+        game.getAction().checkStateEffects(true);
+        final SpellAbility three = AbilityFactory.getAbility(
+                "DB$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | TargetMin$ 2 | TargetMax$ 3 | DividedAsYouChoose$ 3",
+                addCard("Grizzly Bears", p));
+        three.setActivatingPlayer(p);
+
+        ((PlayerControllerAi) p.getController()).getAi().doTrigger(three, true);
+
+        assertEquals(List.of(first, second), targetCards(three));
+        assertEquals(Integer.valueOf(3), three.getDividedValue(first));
+        assertEquals(Integer.valueOf(0), three.getDividedValue(second));
+
+        AbilityUtils.resolve(three);
+        assertEquals(3, first.getDamage());
+        assertEquals(0, second.getDamage());
+    }
+
     // A guard, green before the change too: a target the damage does kill takes exactly what kills it, and what is left
     // goes on. Three damage, two creatures of toughness 2 with nothing special: one dies, the other is not touched (one
     // damage would not kill it), and the last damage goes to the player.

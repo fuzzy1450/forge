@@ -11,6 +11,7 @@ import forge.ai.ComputerUtil;
 import forge.game.Game;
 import forge.game.card.Card;
 import forge.game.card.CardCollectionView;
+import forge.game.card.CardCopyService;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
@@ -104,6 +105,19 @@ public class ImprintedCardLeavesExileTest extends AITest {
         assertEquals("so it gives nothing, with three Plains on the battlefield", 2, bears.getNetPower());
     }
 
+    // The property itself, asked of a copy of the card as it last was in exile (such a copy is in no zone, and the
+    // question ended the game): yes for the card that exiled it, no for another one.
+    @Test
+    public void aCopyOfTheExiledCardAnswersForTheCardThatExiledItAndForNoOther() {
+        board();
+        final Card plains = scytheWithItsPlains();
+        final Card anotherScythe = addCard("Strata Scythe", opp);
+        final Card asItWasInExile = CardCopyService.getLKICopy(plains);
+
+        assertTrue(asItWasInExile.isValid("Card.ExiledWithSourceLKI", opp, scythe, null));
+        assertFalse(asItWasInExile.isValid("Card.ExiledWithSourceLKI", opp, anotherScythe, null));
+    }
+
     /** A guard, green before the change too: the way out of exile that already worked. */
     @Test
     public void theScytheForgetsItsLandWhenThatGoesFromExileToTheGraveyard() {
@@ -119,9 +133,10 @@ public class ImprintedCardLeavesExileTest extends AITest {
         assertEquals(2, bears.getNetPower());
     }
 
-    // A guard, green before the change too: a trigger for a permanent that ENTERS from exile still looks at the
-    // permanent as it enters. Faldorn's "a land you control enters from exile" sees the land under its new
-    // controller, who is not its owner.
+    // A guard, green before the change too: a trigger for a permanent that ENTERS from exile still triggers. Faldorn's
+    // "a land you control enters from exile" makes its Wolf for a land that enters under a new controller. (It does
+    // not tell which copy of the land the trigger is handed: the effect gives the land its new controller before it
+    // moves, so the card as it last was in exile and the permanent as it enters both name that player.)
     @Test
     public void aLandThatEntersFromExileIsSeenUnderItsNewController() {
         board();

@@ -84,6 +84,18 @@ public class StationCostAiTest extends AITest {
         assertEquals(dork, chosen.get(0));
     }
 
+    /** A guard, green before the change too: with one creature set aside, another one with power is still chosen. */
+    @Test
+    public void withTheManaCreatureSetAsideAnotherCreatureWithPowerIsChosen() {
+        board();
+        final Card bears = addCard("Grizzly Bears", ai);
+
+        final CardCollection chosen = ComputerUtil.chooseTapType(ai, "Creature.Other", ship, false, 1, only(dork), station);
+
+        assertEquals(1, chosen.size());
+        assertEquals(bears, chosen.get(0));
+    }
+
     @Test
     public void theCostCheckSaysNoWhenTheOnlyCreatureWithPowerIsSetAside() {
         board();
