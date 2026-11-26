@@ -32888,6 +32888,126 @@ public class SpecialCardAi {
         }
     }
 
+    // Jace's Archivist (dead-card batch 5, row 19)
+    // "{U}, {T}: Each player discards their hand, then draws cards equal to the greatest number of
+    // cards a player discarded this way." ({1}{U}{U} creature, 2/2 Vedalken Wizard.) AI:RemoveDeck:All
+    // dropped both of its abilities in the RemoveDeck filter, and under Flat MC the walk never
+    // approved either (isFlatMcOnlyPlay): held 386 times, cast 0 times on 2.0.15+71ae1d774df
+    // (precon:Seize Control 1994b531, precon:Mind Seize 01486360). The hint is KEPT, so the -10 sort
+    // and every other isCardRemAIDeck reader still refuse it, and the G3 dispatcher
+    // (RemoveDeckFilter.readmit) lets exactly two abilities through, Magus of the Wheel's shape, for
+    // the player who both owns and controls the Archivist:
+    // - the creature spell from our own hand (not a Play-effect cast, not a copy), in our own Main 2
+    //   at sorcery speed, with no mana held and {1}{U}{U} within G2: the stock PermanentCreatureAi
+    //   path then casts a vanilla 2/2 on the floor every creature has;
+    // - the wheel (isOwnWheel), only in the end step of the opponent whose turn is right before
+    //   ours, on an empty stack, the Archivist untapped and not sick (the cards arrive for our untap;
+    //   the {U} was idle), and only for a real refill (worthWheel): the greatest hand at the table, g,
+    //   at least MIN_REFILL more than ours (what we draw is g, uncapped, what we throw away ours), and
+    //   every opponent's kept hand (capped at its maximum hand size) at least MIN_EDGE bigger than
+    //   ours (each player nets g minus its own hand, so our edge over that opponent is its kept hand
+    //   minus ours); all g draws reaching us with MIN_LIBRARY_LEFT behind them; {U} within G2 with no
+    //   mana held; and nothing at the table profiting from the draws or the discards
+    //   (KnollspineDragon's scan for our side, MagusOfTheWheel's opponentsProfit for theirs, both
+    //   called unchanged; opponentsProfit's Sacrificed clause cannot match, nothing is sacrificed).
+    // DiscardAi.checkApiLogic asks worthWheel of the wheel under isOwnWheel (the floor for a path that
+    // does not go through the filter), and AiController.isLegalDiscovery refuses the wheel by
+    // isOwnWheel, so the rollouts never wheel outside the readmit's window, where the walk approves it.
+    // A thief's Play-effect cast and a thief's control fail the owner test and keep the filter; a
+    // Clone of it reads Clone's rules and keeps the stock path. Reads counts, phases, statics and
+    // trigger/replacement params: no random number, nothing held or remembered. Its only writes are
+    // setActivatingPlayer on the mana abilities G2 reads.
+    public static class JacesArchivist {
+        public static final String NAME = "Jace's Archivist";
+        static final int MIN_EDGE = 2;           // per opponent: their kept hand minus ours (Magus's MIN_EDGE)
+        static final int MIN_REFILL = 3;         // we draw at least three more than we throw away
+        static final int MIN_LIBRARY_LEFT = 10;  // Magus's margin
+
+        // RemoveDeckFilter.readmit's case, cheapest checks first
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            if (host == null || !ai.equals(host.getController()) || !ai.equals(host.getOwner())) {
+                return false; // a theft keeps the filter
+            }
+            if (sa.isSpell()) {
+                if (sa.getApi() != ApiType.PermanentCreature || sa.isCastFromPlayEffect() || sa.isCopied()
+                        || !host.isInZone(ZoneType.Hand)) {
+                    return false;
+                }
+                if (!ai.canCastSorcery() || !ai.getGame().getPhaseHandler().is(PhaseType.MAIN2, ai)
+                        || !RemoveDeckFilter.noManaHeld(ai, true)) {
+                    return false;
+                }
+                return fits(ai, sa);
+            }
+            return isOwnWheel(ai, sa) && worthWheel(ai, sa);
+        }
+
+        // the root activation on a battlefield host whose PAPER card is the Archivist, owned and
+        // controlled by ai: the key of the readmit, of the DiscardAi floor and of the discovery refusal
+        public static boolean isOwnWheel(final Player ai, final SpellAbility sa) {
+            if (sa == null || sa instanceof AbilitySub || !sa.isActivatedAbility() || sa.getApi() != ApiType.Discard) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            return host != null && host.isInPlay() && ai.equals(host.getController()) && ai.equals(host.getOwner())
+                    && host.getRules() != null && NAME.equals(host.getRules().getName());
+        }
+
+        public static boolean worthWheel(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            // 1. the window, O(1): AtOppEOT before our turn, empty stack, the Archivist able to tap
+            if (!ph.is(PhaseType.END_OF_TURN) || ph.isPlayerTurn(ai) || !ai.equals(ph.getNextTurn())
+                    || !game.getStack().isEmpty() || !host.isUntapped() || host.isSick()) {
+                return false;
+            }
+            // 2. the hands (public counts): g is what every player draws, the greatest hand discarded
+            final int ours = ai.getCardsIn(ZoneType.Hand).size();
+            int g = ours;
+            for (final Player p : game.getPlayers()) {
+                g = Math.max(g, p.getCardsIn(ZoneType.Hand).size());
+            }
+            if (g - ours < MIN_REFILL) {
+                return false;
+            }
+            for (final Player opp : ai.getOpponents()) {
+                int kept = opp.getCardsIn(ZoneType.Hand).size();
+                if (!opp.isUnlimitedHandSize()) {
+                    kept = Math.min(kept, opp.getMaxHandSize());
+                }
+                if (kept - ours < MIN_EDGE) {
+                    return false;
+                }
+            }
+            // 3. all g reach us (Narset, Leovold, Spirit of the Labyrinth) and the library survives
+            if (!ai.canDraw() || StaticAbilityCantDraw.canDrawAmount(ai, g) < g
+                    || ai.getCardsIn(ZoneType.Library).size() - g < MIN_LIBRARY_LEFT) {
+                return false;
+            }
+            // 4. {U} as the engine prices it, within G2, nothing held
+            if (!RemoveDeckFilter.noManaHeld(ai, false) || !fits(ai, sa)) {
+                return false;
+            }
+            // 5. our draws and our discards (batch 1's scan, unchanged), then theirs (Magus's, unchanged)
+            return !KnollspineDragon.drawOrDiscardIsPunished(ai, host) && !MagusOfTheWheel.opponentsProfit(ai, host);
+        }
+
+        // Shaper Parasite's fits (a private copy, per the frozen-infrastructure rule), blue: the cost
+        // in test mode (CostAdjustment only) within G2, held sources skipped
+        private static boolean fits(final Player ai, final SpellAbility sa) {
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final int total = cost.getConvertedManaCost();
+            final int blue = cost.getUnpaidShards(forge.card.mana.ManaCostShard.BLUE);
+            if (total <= 0 && blue <= 0) {
+                return true; // free: nothing to count
+            }
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            return mana.total() >= total && mana.colour(MagicColor.BLUE) >= blue;
+        }
+    }
+
     // Jolted Awake (dead-card batch 3, row 14)
     // "Choose up to one target artifact or creature card in your graveyard. You get {E}{E}. Then
     // you may pay an amount of {E} equal to that card's mana value. If you do, return it from
@@ -50660,6 +50780,8 @@ public class SpecialCardAi {
                     return LimDulsVault.readmit(ai, sa);
                 case MercifulMandate.NAME:               // batch 5, row 14
                     return MercifulMandate.readmit(ai, sa);
+                case JacesArchivist.NAME:                // batch 5, row 19
+                    return JacesArchivist.readmit(ai, sa);
                 default:
                     return false;
             }

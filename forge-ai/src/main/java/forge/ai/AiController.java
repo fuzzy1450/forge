@@ -4137,6 +4137,12 @@ public class AiController {
 
         sa.setActivatingPlayer(player);
 
+        if (SpecialCardAi.JacesArchivist.isOwnWheel(player, sa)) {
+            // Dead-card batch 5, row 19: the wheel's only window is its readmit's, where the walk approves it
+            // (an approved line, never a discovered one); outside it the rollouts would wheel into a bigger hand
+            return false;
+        }
+
         if (!sa.checkRestrictions(player)) {
             return false;
         }

@@ -40,6 +40,16 @@ public class DiscardAi extends SpellAbilityAi {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
 
+        if (SpecialCardAi.JacesArchivist.isOwnWheel(ai, sa)) {
+            // Dead-card batch 5, row 19: the readmit's floor for a path that does not go through the RemoveDeck
+            // filter (end step of the player before us, a real refill); stock's "Defined$ Player" branch has no
+            // floor at all. It does not steer discovery (AiController.isLegalDiscovery refuses the wheel by name).
+            // Asked again, RNG-free.
+            return SpecialCardAi.JacesArchivist.worthWheel(ai, sa)
+                    ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                    : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+
         if ("Path of the Pyromancer".equals(sourceName)) {
             return SpecialCardAi.PathOfThePyromancer.consider(ai, sa, false);
         }
