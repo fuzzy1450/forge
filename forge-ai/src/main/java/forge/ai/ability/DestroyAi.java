@@ -133,6 +133,12 @@ public class DestroyAi extends SpellAbilityAi {
         if (SpecialCardAi.WildMagicSurge.isOwnHandCast(ai, sa)) {
             return SpecialCardAi.WildMagicSurge.consider(ai, sa, stock);
         }
+        // Immoral Bargain (dead-card batch 5, row 46): the stock body above ran first (A's draws kept: setMaxXValue and
+        // the useRemovalNow roll); the owner's hand cast then answers with its plan's X and targets, or declines with
+        // neither left on the SA. Root spell's paper name only.
+        if (SpecialCardAi.ImmoralBargain.isOwnHandCast(ai, sa)) {
+            return SpecialCardAi.ImmoralBargain.consider(ai, sa, stock);
+        }
         return stock;
     }
 

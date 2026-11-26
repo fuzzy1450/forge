@@ -472,6 +472,13 @@ public class ComputerUtil {
                 // chooseSacrificeType alike, ahead of the SacMe shuffle, for whoever controls the Leap
                 return SpecialCardAi.EvolutionaryLeap.chooseSacrifice(ai, sa, typeList);
             }
+            if (SpecialCardAi.ImmoralBargain.handles(ai, activate)) {
+                // the plan's fodder, worst first: serves SpellAbilityAi.willPayCosts (checkSacrificeCost, one call per
+                // sacrifice of X) and the payment's chooseSacrificeType loop alike, ahead of the SacMe shuffle. Also
+                // reached with sa == null from ComputerUtilCost.setMaxXValue (the 4-argument getCardPreference):
+                // fodder(ai, null) is safe there and caps the stock X at the fodder count, which consider then overrides.
+                return SpecialCardAi.ImmoralBargain.chooseSacrifice(ai, sa, typeList);
+            }
             if (SpecialCardAi.GhoulcallerGisa.handles(sa)) {
                 // its activation priced exactly one creature; sacrifice that one (serves both
                 // ComputerUtilCost.checkSacrificeCost and chooseSacrificeType's payment), ahead of the

@@ -1169,6 +1169,11 @@ public class AiController {
             // the additional cost against it before chooseX runs again
             sa.setXManaCostPaid(null);
         }
+        if (sa.isSpell() && host != null && SpecialCardAi.ImmoralBargain.NAME.equals(host.getName())) {
+            // Immoral Bargain (dead-card batch 5, row 46): drop a sacrifice X left by a decline (ImmoralBargain.consider)
+            // or by the stock setMaxXValue, before canPlayFromHost checks the Sac<X/Creature> cost against it
+            sa.setXManaCostPaid(null);
+        }
 
         if (sa instanceof Spell sp) {
             Card altHost = sp.canPlayFromHost();

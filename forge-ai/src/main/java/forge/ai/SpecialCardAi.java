@@ -30819,6 +30819,166 @@ public class SpecialCardAi {
         }
     }
 
+    // Immoral Bargain (dead-card batch 5, row 46; Witherbloom Pestilence)
+    // "As an additional cost to cast this spell, sacrifice X creatures. Destroy X target nonland permanents." Kept off by
+    // AI:RemoveDeck:All; under Flat MC never approved (isFlatMcOnlyPlay) nor discovered (an X cost part). The plan pairs
+    // our cheapest fodder, worst first, with the opponents' best removable nonland permanents, best first, and takes the
+    // leading pairs whose target is worth at least MARGIN more than its fodder and at least TARGET_FLOOR: X is that count.
+    // Fodder: our creatures we may sacrifice that are tokens or worth at most FODDER_CEILING, never a commander. No plan
+    // when the opponents' remaining attackers would deal our life unblocked and a planned fodder could block (principle 1).
+    // Draws nothing: every read is the board's (evaluateCreature, getTargetableCards, canBeSacrificedBy,
+    // canAttackNextTurn, damageIfUnblocked without abilities, CombatUtil.canBlock, AiCardMemory, HonestMana); no test
+    // payment, no MyRandom, no setActivatingPlayer on anyone else's ability.
+    public static class ImmoralBargain {
+        public static final String NAME = "Immoral Bargain";
+        // fodder: a token, a SacMe card, or a nontoken body evaluateCreature scores 160 or less (a vanilla 2/1 one-drop
+        // scores about 146; an untapped vanilla 2/2 two-drop scores 161 and is not fodder)
+        static final int FODDER_CEILING = 160;
+        static final int TARGET_FLOOR = 150;
+        static final int MARGIN = 60;
+
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && sa.isSpell() && sa.getParent() == null && !sa.isCastFromPlayEffect() && !sa.isCopied()
+                    && !sa.hasParam("WithoutManaCost") && sa.getApi() == ApiType.Destroy
+                    && ai.equals(host.getOwner()) && ai.equals(host.getController()) && host.isInZone(ZoneType.Hand);
+        }
+
+        // the card (stack or hand) for the payment-side routes: our own cast of this card
+        public static boolean handles(final Player ai, final Card activate) {
+            return activate != null && activate.getRules() != null && NAME.equals(activate.getRules().getName())
+                    && ai.equals(activate.getOwner()) && ai.equals(activate.getController());
+        }
+
+        static int targetValue(final Card c) {
+            if (c.isCreature()) {
+                return ComputerUtilCard.evaluateCreature(c);
+            }
+            return c.isToken() && c.getCMC() == 0 ? 0 : 60 + 40 * c.getCMC();
+        }
+
+        // sa may be null (ComputerUtilCost.setMaxXValue's 4-argument getCardPreference, through the SacCost hook):
+        // canBeSacrificedBy takes a null cause (Card.canBeSacrificedBy)
+        static List<Card> fodder(final Player ai, final SpellAbility sa) {
+            final List<Card> out = new ArrayList<>();
+            for (final Card c : ai.getCreaturesInPlay()) {
+                if (c.isCommander() || !CardPredicates.canBeSacrificedBy(sa, false).test(c)) {
+                    continue;
+                }
+                if (c.isToken() || ComputerUtilCard.evaluateCreature(c) <= FODDER_CEILING || c.hasSVar("SacMe")) {
+                    out.add(c);
+                }
+            }
+            // worst first; ties: tokens first, then the lower card id (deterministic). An explicit lambda: evaluateCreature
+            // is overloaded, so a method reference here does not compile.
+            out.sort(Comparator.comparingInt((Card c) -> ComputerUtilCard.evaluateCreature(c))
+                    .thenComparingInt(c -> c.isToken() ? 0 : 1).thenComparingInt(Card::getId));
+            return out;
+        }
+
+        static List<Card> targets(final Player ai, final SpellAbility sa) {
+            CardCollection list = CardLists.getTargetableCards(ai.getOpponents().getCardsIn(ZoneType.Battlefield), sa);
+            // no ComputerUtil.canRegenerate here: it test-pays the opponent's regenerate ability
+            list = CardLists.filter(list, c -> !c.isLand() && !c.hasKeyword(Keyword.INDESTRUCTIBLE)
+                    && c.getShieldCount() == 0 && c.getCounters(CounterEnumType.SHIELD) == 0);
+            list = ComputerUtil.filterCreaturesThatWillDieThisTurn(ai, list);
+            final List<Card> out = new ArrayList<>(list);
+            out.sort(Comparator.comparingInt(ImmoralBargain::targetValue).reversed().thenComparingInt(Card::getId));
+            return out;
+        }
+
+        // the plan: fodder.subList(0, x) paid for targets.subList(0, x); null when x would be 0 or the floor refuses
+        static Plan plan(final Player ai, final SpellAbility sa) {
+            final List<Card> f = fodder(ai, sa);
+            final List<Card> t = targets(ai, sa);
+            int x = 0;
+            while (x < f.size() && x < t.size()) {
+                final int tv = targetValue(t.get(x));
+                if (tv < TARGET_FLOOR || tv < ComputerUtilCard.evaluateCreature(f.get(x)) + MARGIN) {
+                    break;
+                }
+                x++;
+            }
+            if (x == 0) {
+                return null;
+            }
+            final List<Card> sacrifice = f.subList(0, x);
+            final List<Card> destroy = t.subList(0, x);
+            return leavesUsOpen(ai, sacrifice, destroy) ? null : new Plan(sacrifice, destroy);
+        }
+
+        // principle 1's blocker floor: the opponents' creatures that can attack us next turn and that the plan does not
+        // destroy, their unblocked damage summed WITHOUT their activated pumps (damageIfUnblocked's withoutAbilities
+        // true: the pump branch test-pays with canPayCost), at or above our life while a planned fodder could block
+        // (CombatUtil.canBlock(Card): untapped, not phased out). Never aiLifeInDanger, lifeInDanger or
+        // predictNextCombatsRemainingLife (they draw MyRandom).
+        static boolean leavesUsOpen(final Player ai, final List<Card> sacrifice, final List<Card> destroy) {
+            int damage = 0;
+            for (final Player opp : ai.getOpponents()) {
+                for (final Card c : opp.getCreaturesInPlay()) {
+                    if (!destroy.contains(c) && ComputerUtilCombat.canAttackNextTurn(c, ai)) {
+                        damage += ComputerUtilCombat.damageIfUnblocked(c, ai, null, true);
+                    }
+                }
+            }
+            if (damage < ai.getLife()) {
+                return false;
+            }
+            for (final Card c : sacrifice) {
+                if (CombatUtil.canBlock(c)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        record Plan(List<Card> sacrifice, List<Card> destroy) { }
+
+        static boolean inWindow(final Player ai) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            return game.getStack().isEmpty() && ph.isPlayerTurn(ai) && (ph.is(PhaseType.MAIN1) || ph.is(PhaseType.MAIN2));
+        }
+
+        // the readmit's and consider's one window: our main phase, empty stack, no live reservation, {1}{B}{G} payable
+        static boolean castWindow(final Player ai, final SpellAbility sa) {
+            return inWindow(ai) && RemoveDeckFilter.noManaHeld(ai, true) && CommanderCastCeiling.affordable(ai, sa);
+        }
+
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            return isOwnHandCast(ai, sa) && castWindow(ai, sa) && plan(ai, sa) != null;
+        }
+
+        // DestroyAi.checkApiLogic's route, after the stock body (its draws kept): the plan's X and targets, or a decline
+        // that leaves no X and no target on the hand SA. WillPlay only inside readmit's own window, so canPayCost never
+        // runs for a play isFlatMcOnlyPlay then throws away.
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa, final AiAbilityDecision stock) {
+            sa.resetTargets();
+            final Plan p = castWindow(ai, sa) ? plan(ai, sa) : null;
+            if (p == null) {
+                sa.getRootAbility().setXManaCostPaid(null);
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            sa.getRootAbility().setXManaCostPaid(p.destroy().size());
+            for (final Card c : p.destroy()) {
+                sa.getTargets().add(c);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the payment's pick (and checkSacrificeCost's): the plan's next fodder still in typeList, else the worst
+        // fodder there, else null (the payment then falls to getWorstAI, which only happens if the board moved)
+        public static Card chooseSacrifice(final Player ai, final SpellAbility sa, final CardCollectionView typeList) {
+            for (final Card c : fodder(ai, sa)) {
+                if (typeList.contains(c)) {
+                    return c;
+                }
+            }
+            return null;
+        }
+    }
+
     // Imposing Grandeur
     // Each player may discard their hand and draw cards equal to the greatest
     // mana value of a commander they own on the battlefield or in the command
@@ -52293,6 +52453,8 @@ public class SpecialCardAi {
                     return EngineeredExplosives.readmit(ai, sa);
                 case GoblinWelder.NAME:                  // batch 5, row 40
                     return GoblinWelder.readmit(ai, sa);
+                case ImmoralBargain.NAME:                // batch 5, row 46
+                    return ImmoralBargain.readmit(ai, sa);
                 default:
                     return false;
             }
