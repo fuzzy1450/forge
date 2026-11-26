@@ -1550,6 +1550,18 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 5, row 35: Phyrexian Reclamation. ChangeZoneAi's full-hand wait for a Graveyard-to-Hand
+        // return reads our own turn only (ChangeZoneAi.checkPhaseRestrictions, ph.isPlayerTurn(ai) && handSize >=
+        // max); on the opponent's turn a return plus our next draw can be discarded at our cleanup. Wait there while
+        // the hand plus the returned card would reach the maximum. A name compare, after canPlaySa, before canPayCost,
+        // drawing nothing; A never activated it (the hinted enchantment was never cast), so no deal A played reaches it.
+        if (sa.isActivatedAbility() && !sa.isSpell() && host != null && "Phyrexian Reclamation".equals(host.getName())
+                && !game.getPhaseHandler().isPlayerTurn(player) && !player.isUnlimitedHandSize()
+                && player.getCardsIn(ZoneType.Hand).size() + 1 >= player.getMaxHandSize()) {
+            sa.resetTargets();
+            return AiPlayDecision.AnotherTime;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {
