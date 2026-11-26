@@ -250,6 +250,11 @@ public final class LegalityGuard {
             if (forge.ai.SpecialCardAi.ThorGodOfThunder.NAME.equals(card.getName())) {
                 continue;
             }
+            // Phantom Steed (dead-card batch 5, row 45): its exile of our own creature is an engine, not hostile removal;
+            // SpecialCardAi.PhantomSteed judges it in checkETBEffects' dry run, which declines with no worthy target
+            if (forge.ai.SpecialCardAi.PhantomSteed.NAME.equals(card.getName())) {
+                continue;
+            }
             final SpellAbility ability = t.ensureAbility();
             if (ability == null || !ability.usesTargeting()) {
                 continue;

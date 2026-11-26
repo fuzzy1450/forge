@@ -845,6 +845,12 @@ public class ChangeZoneAi extends SpellAbilityAi {
             return SpecialCardAi.TitansPresence.consider(aiPlayer, sa, true);
         }
 
+        // Phantom Steed (dead-card batch 5, row 45): its own-creature exile is judged by the rule, at the cast-time dry
+        // run and on the stack, where the stock path would exile our best creature (isUnpreferredTarget's removal pick)
+        if (SpecialCardAi.PhantomSteed.handles(sa)) {
+            return SpecialCardAi.PhantomSteed.chooseExile(aiPlayer, sa, mandatory);
+        }
+
         if (sa.isHidden() && "Library".equals(sa.getParam("Destination")) && sa.hasParam("ChangeType")
                 && forge.ai.simulation.GoblinPlan.fetch(aiPlayer, sa, aiPlayer.getCardsIn(ZoneType.Library)) != null) {
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay); // Boggart Harbinger for Conspicuous Snoop

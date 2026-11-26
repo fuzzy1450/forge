@@ -50731,6 +50731,146 @@ public class SpecialCardAi {
         }
     }
 
+    // Phantom Steed (dead-card batch 5, row 45). "When it enters, exile another target creature you control until it
+    // leaves the battlefield. Whenever it attacks, create a tapped and attacking token copy of the exiled card,
+    // sacrificed at end of combat." Its exile is an engine, not removal: the copy re-enters at every attack, so the
+    // exiled creature's enters trigger repeats. Never AILogic$ Always (b77ebab5a70: TargetMin 1).
+    public static class PhantomSteed {
+        public static final String NAME = "Phantom Steed";
+
+        /** The enters exile of this card (structural, so a Clone or copy of the trigger matches too). */
+        public static boolean handles(final SpellAbility sa) {
+            return sa != null && NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))
+                    && sa.getApi() == ApiType.ChangeZone && sa.usesTargeting()
+                    && "Battlefield".equals(sa.getParam("Origin")) && "Exile".equals(sa.getParam("Destination"))
+                    && "UntilHostLeavesPlay".equals(sa.getParam("Duration"));
+        }
+
+        /** !mandatory = the cast-time dry run (checkETBEffects); mandatory = the trigger going on the stack. */
+        public static AiAbilityDecision chooseExile(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            sa.resetTargets();
+            final CardCollection legal = CardUtil.getValidCardsToTarget(sa);    // our other creatures it can target
+            // once per call, not once per candidate
+            final List<GameObject> threats = ComputerUtil.predictThreatenedObjects(ai, null);
+            // each candidate's enters triggers judged once
+            final Set<Card> harmful = new HashSet<>();
+            for (final Card c : legal) {
+                // another Phantom Steed (a Phantasmal Image or a Clone copying one): its own exile is this rule's, so
+                // judging its trigger would ask this rule again with this Steed among the candidates, without end. It
+                // counts as harmful: never an engine, never saved, never tier 2; the last resort only
+                if (NAME.equals(c.getName()) || harmfulEtb(ai, c)) {
+                    harmful.add(c);
+                }
+            }
+            // a creature an opposing stack item is about to remove: exiling it saves it (a returned theft would go
+            // back on its death as well, so returnsSomething does not apply here)
+            final CardCollection threatened = CardLists.filter(legal,
+                    c -> base(ai, c) && !harmful.contains(c) && threats.contains(c));
+            // the engine
+            final CardCollection engines = CardLists.filter(legal,
+                    c -> base(ai, c) && !returnsSomething(c) && !harmful.contains(c) && hasEnabledEtb(ai, c));
+            Card pick = null;
+            if (!threatened.isEmpty()) {
+                pick = ComputerUtilCard.getBestCreatureAI(threatened);
+            } else if (!engines.isEmpty()) {
+                // prefer a body that carries none of our Auras, no Equipment and no counters (they are lost on the
+                // exile); isModified counts only Auras its controller controls, so an opposing curse does not count
+                final CardCollection plain = CardLists.filter(engines, c -> !c.isModified());
+                pick = ComputerUtilCard.getWorstCreatureAI(plain.isEmpty() ? engines : plain);   // body matters least
+            } else if (mandatory && !legal.isEmpty()) {
+                // forced (the board changed after the cast, or a desperation cast): the least valuable creature of
+                // the first non-empty tier
+                final CardCollection tier1 = CardLists.filter(legal,
+                        c -> base(ai, c) && !returnsSomething(c) && !harmful.contains(c));
+                final CardCollection tier2 = CardLists.filter(legal,
+                        c -> !c.isToken() && !c.isCommander() && !harmful.contains(c));
+                pick = ComputerUtilCard.getWorstCreatureAI(!tier1.isEmpty() ? tier1 : !tier2.isEmpty() ? tier2 : legal);
+            }
+            if (pick == null) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);   // the dry run declines: no cast
+            }
+            sa.getTargets().add(pick);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // a nontoken, non-commander creature we own, with no mana ability, not another Phantom Steed, and not one
+        // that is sacrificed when targeted (Phantasmal Image: the exile would find nothing)
+        private static boolean base(final Player ai, final Card c) {
+            return !c.isToken() && !c.isCommander() && ai.equals(c.getOwner()) && c.getManaAbilities().isEmpty()
+                    && !NAME.equals(c.getName()) && !"Dies".equals(c.getSVar("Targeting"));
+        }
+
+        // its leaving the battlefield gives something back (Hostage Taker, Banisher Priest, Nihiloor, an exile
+        // "with" it)
+        private static boolean returnsSomething(final Card c) {
+            return c.getUntilLeavesBattlefield().iterator().hasNext() || c.hasGainControlTarget() || c.hasExiledCard();
+        }
+
+        // a self-enters trigger no static disables (Torpor Orb)
+        private static boolean hasEnabledEtb(final Player ai, final Card c) {
+            for (final Trigger t : selfEtbTriggers(c)) {
+                final Map<forge.game.ability.AbilityKey, Object> run = forge.game.ability.AbilityKey.mapFromCard(c);
+                run.put(forge.game.ability.AbilityKey.Destination, ZoneType.Battlefield.name());
+                if (!forge.game.staticability.StaticAbilityDisableTriggers.disabled(ai.getGame(), t, run)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static List<Trigger> selfEtbTriggers(final Card c) {
+            final List<Trigger> out = new ArrayList<>();
+            for (final Trigger t : c.getTriggers()) {
+                if (t.getMode() == TriggerType.ChangesZone
+                        && ZoneType.Battlefield.toString().equals(t.getParam("Destination"))
+                        && (!t.hasParam("ValidCard") || t.getParam("ValidCard").contains("Self"))) {
+                    out.add(t);
+                }
+            }
+            return out;
+        }
+
+        // a self-enters trigger whose repeat at every attack can hurt us
+        private static boolean harmfulEtb(final Player ai, final Card c) {
+            for (final Trigger t : selfEtbTriggers(c)) {
+                final SpellAbility root = t.ensureAbility();
+                if (root == null) {
+                    continue;
+                }
+                boolean targeted = false;
+                for (SpellAbility s = root; s != null; s = s.getSubAbility()) {
+                    final ApiType api = s.getApi();
+                    if (api == ApiType.DestroyAll || api == ApiType.DamageAll || api == ApiType.SacrificeAll
+                            || api == ApiType.ChangeZoneAll || api == ApiType.Balance) {
+                        return true;                               // Sunblast Angel, Gearhulk's SacAllOthers
+                    }
+                    if ((api == ApiType.Sacrifice || api == ApiType.ChooseCard) && "Player".equals(s.getParam("Defined"))) {
+                        return true;                               // Plaguecrafter, Gearhulk's TrigChoose
+                    }
+                    targeted |= s.usesTargeting();
+                }
+                // a targeted one must be one the AI would aim now (the checkETBEffects test)
+                if (targeted && root instanceof AbilitySub) {
+                    if (!(ai.getController() instanceof PlayerControllerAi)) {
+                        return true;
+                    }
+                    final SpellAbility ex = root.copy(ai);
+                    ex.setTrigger(t);
+                    ex.setTriggeringObject(forge.game.ability.AbilityKey.Card, c);
+                    // a trigger this rule judges is never asked from inside it (the second fence beside the name
+                    // check above: a granted copy whose original host is a Steed); it counts as harmful
+                    if (handles(ex)) {
+                        return true;
+                    }
+                    if (!((PlayerControllerAi) ai.getController()).getAi().doTrigger(ex, false)) {
+                        return true;                               // Shriekmaw with no opposing target
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
     // Phyrexian Dreadnought
     public static class PhyrexianDreadnought {
         public static CardCollection reviseCreatureSacList(final Player ai, final SpellAbility sa, final CardCollection choices) {
