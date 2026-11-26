@@ -68,6 +68,15 @@ public class TreacherousTerrainCastAiTest extends AITest {
     }
 
     @Test
+    public void theFaceFloorIsSix() {
+        // the face floor on its boundary (MIN_FACE 6): five face damage at 20 life declines, six casts
+        Player five = setup(CARD, 5, 20);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, brains(five).canPlaySa(spell(five, CARD)));
+        Player six = setup(CARD, 6, 20);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, brains(six).canPlaySa(spell(six, CARD)));
+    }
+
+    @Test
     public void castsWhenLethal() {
         // four damage to an opponent at three life, below the face floor
         Player ai = setup(CARD, 4, 3);
