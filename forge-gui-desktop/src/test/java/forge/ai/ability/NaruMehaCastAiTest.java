@@ -10,6 +10,7 @@ import forge.ai.AiPlayDecision;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
+import forge.ai.SpecialCardAi;
 import forge.ai.SpellApiToAi;
 import forge.ai.simulation.StackLoops;
 import forge.game.Game;
@@ -177,6 +178,28 @@ public class NaruMehaCastAiTest extends AITest {
         castOntoStack(ai, "Divination");
         assertNoCast(canPlayAndPayFor(ai, spell(ai, CARD)));
         assertNoNaruCast(ai);
+    }
+
+    @Test
+    public void threeIslandsTimingRefusesBeforeThePayment() throws ReflectiveOperationException {
+        // the timing gate's own affordable floor: with three Islands (the total short) and with one Island beside three
+        // Mountains (four mana, one blue for {2}{U}{U}), considerCastTiming refuses before judgeCopy, so canPlayAndPayFor
+        // never reaches canPayCost's isManaSourceReserved roll and draws nothing
+        for (int mountains : new int[] {0, 3}) {
+            Player ai = setup(mountains == 0 ? 3 : 1, 20, Window.OPPONENTS_END);
+            if (mountains > 0) {
+                addCards("Mountain", mountains, ai);
+                ai.getGame().getAction().checkStateEffects(true);
+            }
+            String board = (mountains == 0 ? "three Islands" : "one Island, three Mountains");
+            castOntoStack(ai, "Divination");
+            SpellAbility naru = spell(ai, CARD);
+            AssertJUnit.assertFalse(board + ": the timing gate approved an unpayable cast",
+                    SpecialCardAi.NaruMeha.considerCastTiming(ai, naru));
+            long before = MyRandom.callCount();
+            assertNoCast(canPlayAndPayFor(ai, naru));
+            AssertJUnit.assertEquals(board + ": the refusal drew", before, MyRandom.callCount());
+        }
     }
 
     @Test
