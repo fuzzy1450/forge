@@ -9614,6 +9614,48 @@ public class SpecialCardAi {
         }
     }
 
+    // Cloud of Faeries (dead-card batch 5, row 17; held 408 times and never cast, in two anchor precons: Divine
+    // Convocation (MOC, b64a6d27) and Fae Dominion (WOC, 997a4ac5))
+    // {1}{U} Creature 1/1, flying. "When Cloud of Faeries enters, untap up to two lands." Cycling {2}. Its TrigUntap
+    // is a DB$ Untap with UntapUpTo$ and no Defined$ (for an UntapUpTo untap Defined$ names the choosing players,
+    // UntapEffect.untapChoose), which UntapAi.doTriggerNoCost misreads as Defined Self: the spell's own untapped LKI
+    // copy, so MissingNeededCards. The cast-time dry run (AiController.checkETBEffectsPreparedCard, doTrigger(exSA,
+    // false)) failed and saSideEffects vetoed every cast BadEtbEffects; the BadETB rescue there needs
+    // !isFullyTargetable, which an untargeted trigger never is. The windows where A said yes all the same, and went on
+    // to canPayCost: a full_sim seat and a hybrid_sim seat whose safety check accepts (saSideEffects answers WillPlay
+    // before the dry run), and an ETB-disabling static (Torpor Orb and its kin: checkETBEffectsPreparedCard answers
+    // true before the dry run).
+    // The script's AILogic$ Always on SVar:TrigUntap (Palinchron's, Nadaar's and Cyberdrive Awakener's idiom) lets the
+    // dry run through (SpellAbilityAi.doTriggerNoCostWithSubs: not willing, but Always and no sub, so WillPlay). The
+    // other readers of AILogic on an Untap do not change: UntapAi's "Never" test, and untapPrefTargeting's "Always"
+    // (targeted untaps only; this one is untargeted). The real trigger is mandatory (WillPlay before any AILogic read),
+    // and its choice is UntapAi.chooseSingleCard's: our team's best tapped lands, null once none is left, never an
+    // opponent's. What resolves, and what it draws, is unchanged.
+    // Floor, in AiController.canPlayAndPayForFace after canPlaySa (B3x-3's placement for new rows), RNG-free, and only
+    // in the windows where A vetoed: a seat on neither simulation, with the trigger not disabled (triggerDisabled).
+    // - castAffordable: G1 (CommanderCastCeiling.affordable, called, never edited), the total and {U}. CantAfford.
+    // The stock creature checks judge the rest: our own Main 2 unless castPermanentInMain1, as for any 2-mana flyer.
+    // RNG parity: the floor binds only where A declined inside canPlaySa, and A drew nothing after canPlaySa on that
+    // decline; B makes A's whole evaluation first (its draws, the LKI copy and checkETBEffectsPreparedCard's exSA
+    // copy), then only reads, so a held window the floor declines keeps A's stream. B's first new draw is
+    // canPayCost's isManaSourceReserved, in a window A vetoed that G1 passes: a removed decline, divergent by design.
+    // Called, never edited: CommanderCastCeiling.affordable and CyberdriveAwakener.triggerDisabled. Residual, as
+    // Cyberdrive's: a hybrid_sim seat whose game copy fails is a window A vetoed that the block skips, so B reaches
+    // canPayCost there with no floor. G2 (HonestMana) under-counts filter mana, so G1 may decline a window canPayCost
+    // would pay: the cast waits a phase, never a wrong cast. Peregrine Drake and Great Whale (the same untap shape, no
+    // AILogic) stay vetoed: neither is in a registered deck. Holds nothing, remembers nothing.
+    public static class CloudOfFaeries {
+        public static final String NAME = "Cloud of Faeries";
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa);
+        }
+
+        public static boolean triggerDisabled(final Card host) {
+            return CyberdriveAwakener.triggerDisabled(host);
+        }
+    }
+
     // Sudden Spoiling, Polymorphist's Jest, Flatline
     // A combat trick for "until end of turn, creatures target player controls lose all abilities
     // and have base power and toughness N/M". Cast only after blocks are locked in (declare-blockers

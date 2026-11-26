@@ -1357,6 +1357,19 @@ public class AiController {
             }
         }
 
+        // Dead-card batch 5, row 17: Cloud of Faeries. canPlaySa approved the cast now that the script's AILogic$ Always
+        // lets its enters-trigger untap through checkETBEffectsPreparedCard's dry run; A declined it inside canPlaySa
+        // (BadEtbEffects), so canPayCost never ran for it. Only where A vetoed (neither simulation, trigger not
+        // disabled), refuse a window real mana cannot pay (G1, CantAfford) before canPayCost's isManaSourceReserved
+        // rolls, drawing nothing. After canPlaySa (B3x-3's rule for new rows) and after the Cyberdrive block; a
+        // Play-effect cast never comes here. A name compare: inert for every other SA. See the class comment.
+        if (sa.isSpell() && host != null && SpecialCardAi.CloudOfFaeries.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CloudOfFaeries.triggerDisabled(host)
+                && !SpecialCardAi.CloudOfFaeries.castAffordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {
