@@ -810,6 +810,17 @@ public class ComputerUtil {
             // the board changed between decision and payment: fall through to the stock chooser
         }
 
+        if (amount == 1 && !effect && SpecialCardAi.GoblinBombardment.isOwnAbility(ai, ability)
+                && !typeList.anyMatch(c -> c.hasSVar("SacMeWas"))) {
+            // Goblin Bombardment (dead-card batch 5, row 1) pays with the creature GoblinBombardment.consider priced.
+            // A loop plan's mark (SacMarks: SacMe 6 with SacMeWas, upstream's Krenko loop) is left to the stock
+            // SacMe pick below, so the plan's token is the one paid.
+            final Card pick = SpecialCardAi.GoblinBombardment.chooseSacrifice(ai, ability, typeList);
+            if (pick != null) {
+                return new CardCollection(pick);
+            }
+        }
+
         if (amount == 1 && effect && SpecialCardAi.ReadTheRunes.handles(ability)) {
             // Read the Runes' "discard a card unless you sacrifice a permanent" (an unless cost, so
             // effect is true): only the worst token or SacMe permanent that is not a land, a

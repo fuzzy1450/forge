@@ -199,6 +199,34 @@ public class FlatMonteCarloSpecialScenarioTest extends AITest {
     }
 
     @Test(timeOut = LONG)
+    public void aBombardmentIsCastInMainTwo() {
+        // dead-card batch 5, row 1: the hinted enchantment's cast is readmitted in our Main 2 with {1}{R} and fodder
+        setUp();
+        addCards("Mountain", 2, ai);
+        addCardToZone("Goblin Bombardment", ai, ZoneType.Hand);
+        ready("Grizzly Bears", ai);
+        ready("Hill Giant", opp);
+        final SpellAbility play = choose(PhaseType.MAIN2, ai, null);
+        AssertJUnit.assertTrue("the two lands cast the Bombardment: " + show(play),
+                isHost(play, "Goblin Bombardment") && play.isSpell());
+    }
+
+    @Test(timeOut = LONG)
+    public void aBombardmentChainsToLethal() {
+        // dead-card batch 5, row 1: three free pings over three Goblin tokens kill an opponent at 3
+        setUp();
+        addCardToZone("Goblin Bombardment", ai, ZoneType.Battlefield);
+        for (int i = 0; i < 3; i++) {
+            addToken("r_1_1_goblin", ai);
+        }
+        opp.setLife(3, null);
+        final SpellAbility play = choose(PhaseType.MAIN2, ai, null);
+        AssertJUnit.assertTrue("the ping at the opponent at 3: " + show(play),
+                isHost(play, "Goblin Bombardment") && play.isActivatedAbility()
+                        && opp.equals(play.getTargets().getFirstTargetedPlayer()));
+    }
+
+    @Test(timeOut = LONG)
     public void anEquipDoesNotTakeTheManaOfACreatureInHand() {
         setUp();
         addCards("Plains", 2, ai);

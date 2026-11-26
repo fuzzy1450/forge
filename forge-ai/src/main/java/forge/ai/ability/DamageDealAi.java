@@ -370,6 +370,12 @@ public class DamageDealAi extends DamageAiBase {
             return SpecialCardAi.BloodRites.consider(ai, sa);
         }
 
+        if (SpecialCardAi.GoblinBombardment.isOwnAbility(ai, sa)) {
+            // Goblin Bombardment (dead-card batch 5, row 1): its free Sacrifice-a-creature ping, behind G3's readmit
+            // with the readmit's own key. Every other host and every other DamageDeal card keeps its path.
+            return SpecialCardAi.GoblinBombardment.consider(ai, sa);
+        }
+
         final String damage = sa.getParam("NumDmg");
         int dmg = calculateDamageAmount(sa, source, damage);
 

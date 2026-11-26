@@ -26130,6 +26130,158 @@ public class SpecialCardAi {
         }
     }
 
+    // Goblin Bombardment (dead-card batch 5, row 1; precon:Power Hungry (C13), Goblin Storm (SLD), 13 more decks)
+    // "Sacrifice a creature: Goblin Bombardment deals 1 damage to any target." ({1}{R} enchantment.) AI:RemoveDeck:All
+    // made both the cast and the ping rollouts-only plays under Flat MC (AiController.isFlatMcOnlyPlay: no readmit
+    // row), and the cast, of play kind OTHER, is never discovered either: 0 owner casts in 1,001 holds. The hint is
+    // KEPT (the -10 sort and every other isCardRemAIDeck reader). The G3 readmit lets through the owner's own hand cast
+    // in our own Main 2 on an empty stack, nothing held, honest mana for {1}{R} in total and red and a creature to feed
+    // it (Blood Rites' cast floor), and the card's own ping while its controller has a creature. DamageDealAi routes
+    // the ping to consider, Blood Rites' tiers with no mana gate (the ping costs no mana, so the affordable chain is the
+    // fodder): A, a creature leaving anyway; B, a lethal chain on one opponent with no LifeReduced replacement on
+    // their cards (Worship: the damage predictor does not read it, and a free chain would eat the board); C, a token
+    // for a real kill. ComputerUtil.chooseSacrificeType pays with the creature consider priced, and steps aside for a
+    // loop plan's mark (SacMarks: SacMe 6 with SacMeWas, upstream's Krenko loop). Blood Rites, Viscera Seer and
+    // Artillerize are called, not changed. RNG-free: every decline returns before canPayCost and draws nothing; the
+    // ping has no mana cost; targets are reset first and set only on a WillPlay; nothing is held or remembered.
+    public static class GoblinBombardment {
+        public static final String NAME = "Goblin Bombardment";
+
+        private static boolean isGoblinBombardment(final Card host) {
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName());
+        }
+
+        // the owner's own spell from hand that pays its mana cost (BloodRites.isOwnHandCast with this name)
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            if (sa == null || !sa.isSpell() || sa.isCastFromPlayEffect() || sa.isCopied() || sa.isCastFaceDown()
+                    || sa.hasParam("WithoutManaCost")) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            final Player activator = sa.getActivatingPlayer();
+            return isGoblinBombardment(host) && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner())
+                    && (activator == null || ai.equals(activator));
+        }
+
+        // the card's own sacrifice-another DealDamage AB on the battlefield, asked by its controller
+        public static boolean isOwnAbility(final Player ai, final SpellAbility sa) {
+            if (sa == null || !sa.isActivatedAbility() || sa.getApi() != ApiType.DealDamage) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            if (!isGoblinBombardment(host) || !host.isInPlay() || !ai.equals(host.getController())) {
+                return false;
+            }
+            final CostSacrifice sac = sa.getPayCosts() == null ? null
+                    : sa.getPayCosts().getCostPartByType(CostSacrifice.class);
+            return sac != null && !sac.payCostFromSource();
+        }
+
+        // RemoveDeckFilter.readmit's case: RNG-free, holds nothing
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            if (sa.isSpell()) {
+                return isOwnHandCast(ai, sa) && castFloor(ai, sa);
+            }
+            return isOwnAbility(ai, sa) && !ai.getCreaturesInPlay().isEmpty(); // the ping costs no mana: no hold test
+        }
+
+        // own Main 2, empty stack (canCastSorcery), nothing held, honest mana pays {1}{R} at the adjusted cost in
+        // total and red, and a creature to feed it (BloodRites.fodderProspect, unchanged)
+        static boolean castFloor(final Player ai, final SpellAbility sa) {
+            if (!ai.getGame().getPhaseHandler().is(PhaseType.MAIN2, ai) || !ai.canCastSorcery()
+                    || !RemoveDeckFilter.noManaHeld(ai, true) || !BloodRites.fodderProspect(ai)) {
+                return false;
+            }
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            return mana.total() >= cost.getConvertedManaCost()
+                    && mana.colour(MagicColor.RED) >= cost.getUnpaidShards(forge.card.mana.ManaCostShard.RED);
+        }
+
+        // DamageDealAi.canPlay's route (isOwnAbility). BloodRites.consider's tiers with no mana gate: every
+        // activation costs only a creature, so the affordable chain is the fodder
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            sa.resetTargets();
+            final Game game = ai.getGame();
+            final Card host = sa.getHostCard();
+            final int dmg = AbilityUtils.calculateAmount(host, sa.getParam("NumDmg"), sa);
+            final CardCollection opts = BloodRites.fodderOptions(ai, sa);
+            if (dmg <= 0 || opts.isEmpty()) {
+                return BloodRites.no(AiPlayDecision.CantAfford);
+            }
+            // windows: BloodRites.consider's, copied (not called: its HonestMana/activations block is left out)
+            final PhaseHandler ph = game.getPhaseHandler();
+            final Combat combat = game.getCombat();
+            final boolean stackLive = !game.getStack().isEmpty();
+            final boolean ownTurn = ph.isPlayerTurn(ai);
+            final boolean ownMain2 = ph.is(PhaseType.MAIN2, ai);
+            final boolean blockStep = combat != null && ph.is(PhaseType.COMBAT_DECLARE_BLOCKERS);
+            final boolean oppEnd = !ownTurn && ph.is(PhaseType.END_OF_TURN) && ai.equals(ph.getNextTurn());
+            final boolean defensive = !ownTurn && combat != null
+                    && (ph.is(PhaseType.COMBAT_DECLARE_ATTACKERS) || blockStep)
+                    && !combat.getAttackersOf(ai).isEmpty();
+            final boolean killWindow = !stackLive && (ownMain2 || oppEnd || defensive);
+            final boolean leaverWindow = stackLive || blockStep || ownMain2; // VisceraSeer.chooseSacrifice's own
+            final boolean lethalReach = lethalChain(ai, sa, host, dmg, opts.size()) != null;
+            if (!killWindow && !leaverWindow && !lethalReach) {
+                return BloodRites.no(AiPlayDecision.AnotherTime);
+            }
+            // A: a creature leaving anyway
+            if (leaverWindow && VisceraSeer.chooseSacrifice(ai, sa, opts) != null) {
+                final GameEntity t = BloodRites.freeTarget(ai, sa, host, dmg);
+                return t == null ? BloodRites.no(AiPlayDecision.TargetingFailed) : BloodRites.target(sa, t);
+            }
+            // B: lethal on one opponent over the whole fodder
+            if (lethalReach) {
+                final Player lethal = lethalChain(ai, sa, host, dmg, opts.size());
+                return lethal == null ? BloodRites.no(AiPlayDecision.AnotherTime) : BloodRites.target(sa, lethal);
+            }
+            // C: a token for a real kill
+            if (!killWindow) {
+                return BloodRites.no(AiPlayDecision.AnotherTime);
+            }
+            final Card token = Artillerize.chooseSacrifice(ai, opts);
+            if (token == null) {
+                return BloodRites.no(AiPlayDecision.CantAfford);
+            }
+            final GameEntity kill = BloodRites.killTarget(ai, sa, host, dmg, ComputerUtilCard.evaluateCreature(token),
+                    defensive ? combat : null);
+            return kill == null ? BloodRites.no(AiPlayDecision.CantPlayAi) : BloodRites.target(sa, kill);
+        }
+
+        // a lethal chain only into an opponent with no LifeReduced replacement on their own cards (Worship, Ali from
+        // Cairo): ComputerUtilCombat.predictDamageTo reads staticReplaceDamage and staticDamagePrevention only, and
+        // Player.staticReplaceDamage says "// TODO handle life loss replacement", so such a floor reads as lethal on
+        // every pass of a free chain
+        private static Player lethalChain(final Player ai, final SpellAbility sa, final Card host, final int dmg,
+                final int k) {
+            final Player opp = BloodRites.lethalOpponent(ai, sa, host, dmg, k);
+            if (opp == null) {
+                return null;
+            }
+            for (final Card c : opp.getCardsIn(ZoneType.Battlefield)) {
+                for (final ReplacementEffect re : c.getReplacementEffects()) {
+                    if (re.getMode() == ReplacementType.LifeReduced) {
+                        return null;
+                    }
+                }
+            }
+            for (final Card c : opp.getCardsIn(ZoneType.Command)) {
+                for (final ReplacementEffect re : c.getReplacementEffects()) {
+                    if (re.getMode() == ReplacementType.LifeReduced) {
+                        return null;
+                    }
+                }
+            }
+            return opp;
+        }
+
+        // the payment's pick, in the decision's order (BloodRites.chooseSacrifice, unchanged)
+        public static Card chooseSacrifice(final Player ai, final SpellAbility sa, final CardCollection typeList) {
+            return BloodRites.chooseSacrifice(ai, sa, typeList);
+        }
+    }
+
     // Goblin Cadets (dead-card batch 2, row 82)
     // "Whenever Goblin Cadets blocks or becomes blocked, target opponent gains control of it.
     // (This removes Goblin Cadets from combat.)" Neither combat AI models that trigger: the
@@ -51363,6 +51515,8 @@ public class SpecialCardAi {
                     return WhirlpoolWhelm.readmit(ai, sa);
                 case NightmareUnmaking.NAME:             // batch 5, row 18
                     return NightmareUnmaking.readmit(ai, sa);
+                case GoblinBombardment.NAME:             // batch 5, row 1
+                    return GoblinBombardment.readmit(ai, sa);
                 default:
                     return false;
             }
