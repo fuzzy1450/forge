@@ -9159,6 +9159,304 @@ public class SpecialCardAi {
         }
     }
 
+    // Champion of Stray Souls (dead-card batch 5, row 36; precon:Plunder the Graves (C15), precon:Merciless Rage
+    // (C19)). {4}{B}{B} 4/4: "{3}{B}{B}, {T}, Sacrifice X other creatures: Return X target creature cards from your
+    // graveyard to the battlefield." The script keeps AI:RemoveDeck:All and its AIPreference
+    // (SacCost$Creature.token,Creature.cmcLE3). Under Flat MC a hinted card with no readmit row is a rollouts-only play
+    // and neither ability is ever discovered (a creature with broad discovery off; an X cost), so the owner never cast
+    // it. Behind the filter the stock activation sized X by setMaxXValue's test payments, returned the most expensive
+    // cards with no comparison against what it gave up, and paid through getCardPreference, whose AIPreference block
+    // takes a commander of mana value 3 (Anje Falkenrath).
+    // RemoveDeckFilter.readmit's case lets exactly two abilities through, for the player who owns and controls the
+    // Champion:
+    // - the hand cast, in our own Main 2 at sorcery speed with no mana held, {4}{B}{B} within HonestMana (G2);
+    // - the activation, at the END_OF_TURN step of the opponent whose turn comes right before ours (empty stack, the
+    //   Champion untapped and not sick, no mana held, {3}{B}{B} within G2), while plan() finds one. The bodies come
+    //   back untapped for our turn and the Champion stays up to block through theirs; the fodder is spent after their
+    //   turn has shown what dies.
+    // The plan pairs our cheapest eligible fodder (SacrificeWorth.cost ascending; never the host, our commander, a
+    // deck-plan key card or a creature carrying our Aura) with the best returns (evaluateCreature descending; never a
+    // card that dies on arrival, leaves at the end step or on its own, a second card of one legendary name or a legend
+    // already in play), pair i with pair i, while a return beats its fodder by PAIR_MARGIN, and stands when the pairs
+    // gain MIN_GAIN in total. Nothing while a CantHappen Moved replacement stops creature cards entering from a
+    // graveyard (Grafdigger's Cage): the fodder would be paid and every return prevented. The fodder cannot be a target
+    // too: targets are chosen before the cost is paid.
+    // ChangeZoneAi.checkApiLogic routes the activation to consider (X = k and the k targets, after the AI's own
+    // checkETBEffects on each enters-trigger return), ChangeZoneAi.willPayCosts to planPays (the targets consider chose
+    // against the fodder on the battlefield, so the AIPreference picks never judge the cost) and
+    // ComputerUtil.chooseSacrificeType to payment (the planned fodder, all at once). plan, readmit, planPays and payment
+    // read counts, evaluations, params and replacement effects only: no random number, nothing held or remembered.
+    // checkETBEffects can draw; it runs in consider alone, after the window and the plan, as in HourOfEternity.
+    public static class ChampionOfStraySouls {
+        public static final String NAME = "Champion of Stray Souls";
+        static final int PAIR_MARGIN = 60;     // a returned creature beats its fodder by more than a token's worth
+        static final int MIN_GAIN = 150;       // the activation's total: more than a card for {3}{B}{B} and the tap
+
+        // RemoveDeckFilter.readmit's case, cheapest checks first
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            if (host == null || !ai.equals(host.getController()) || !ai.equals(host.getOwner())
+                    || host.getRules() == null || !NAME.equals(host.getRules().getName())) {
+                return false; // a theft keeps the filter
+            }
+            if (sa.isSpell()) {
+                if (sa.getApi() != ApiType.PermanentCreature || sa.isCastFromPlayEffect() || sa.isCopied()
+                        || !host.isInZone(ZoneType.Hand)) {
+                    return false;
+                }
+                if (!ai.canCastSorcery() || !ai.getGame().getPhaseHandler().is(PhaseType.MAIN2, ai)
+                        || !RemoveDeckFilter.noManaHeld(ai, true)) {
+                    return false;
+                }
+                return fits(ai, sa);
+            }
+            return isOwnReanimate(ai, sa) && inWindow(ai, sa) && plan(ai, sa) != null;
+        }
+
+        // the root graveyard -> battlefield activation on a battlefield host whose PAPER card is the Champion, owned
+        // and controlled by ai: the key of the readmit, the ChangeZoneAi route, willPayCosts and the payment hook. The
+        // graveyard -> library ability (Origin$ Graveyard too) fails the Destination test. A Clone of it reads Clone's
+        // rules and keeps the stock path.
+        public static boolean isOwnReanimate(final Player ai, final SpellAbility sa) {
+            if (ai == null || sa == null || sa instanceof AbilitySub || !sa.isActivatedAbility()
+                    || sa.getApi() != ApiType.ChangeZone || !"Graveyard".equals(sa.getParam("Origin"))
+                    || !"Battlefield".equals(sa.getParam("Destination"))) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            return host != null && host.isInPlay() && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && ai.equals(host.getController()) && ai.equals(host.getOwner());
+        }
+
+        // ChangeZoneAi.checkApiLogic's route: X and the X targets from one plan
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            sa.resetTargets();
+            sa.setXManaCostPaid(null);
+            if (!inWindow(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+            }
+            final CardCollection[] p = plan(ai, sa);
+            if (p == null) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            // the only call here that can draw: an enters trigger the AI would not want (Cloudthresher over our flier)
+            final AiController aic = ((PlayerControllerAi) ai.getController()).getAi();
+            final List<Card> live = new ArrayList<>();
+            for (final Card c : p[1]) {
+                if (c.hasETBTrigger(false) && !aic.checkETBEffects(c, sa, null)) {
+                    continue;
+                }
+                live.add(c);
+            }
+            final int k = pairs(ai, new ArrayList<>(p[0]), live);
+            if (k < 1) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            sa.setXManaCostPaid(k);
+            for (int i = 0; i < k; i++) {
+                sa.getTargets().add(live.get(i));
+            }
+            if (!sa.isTargetNumberValid()) {
+                sa.resetTargets();
+                sa.setXManaCostPaid(null);
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // ChangeZoneAi.willPayCosts: the cost judged by the plan's rule on the targets consider chose (never by
+        // checkSacrificeCost's AIPreference picks); RNG-free, so it never re-runs the enters-trigger check
+        public static boolean planPays(final Player ai, final SpellAbility sa) {
+            final Integer x = sa.getXManaCostPaid();
+            if (x == null || x < 1 || sa.getTargets().size() != x || sa.getTargets().getTargetCards().size() != x) {
+                return false;
+            }
+            final List<Card> rets = new ArrayList<>(sa.getTargets().getTargetCards());
+            sortByValue(rets);
+            final List<Card> fod = fodder(ai, sa, ai.getCardsIn(ZoneType.Battlefield));
+            return fod.size() >= x && pairs(ai, fod, rets) == x;
+        }
+
+        // ComputerUtil.chooseSacrificeType: the amount cheapest eligible fodder of typeList, all at once; null (the
+        // stock chooser) when fewer are left, the board having changed between decision and payment
+        public static CardCollection payment(final Player ai, final SpellAbility sa, final CardCollectionView typeList,
+                final int amount) {
+            if (amount < 1) {
+                return null;
+            }
+            final List<Card> fod = fodder(ai, sa, typeList);
+            return fod.size() < amount ? null : new CardCollection(fod.subList(0, amount));
+        }
+
+        // {fodder, returns} of the k pairs, or null; recomputed each time, nothing remembered
+        private static CardCollection[] plan(final Player ai, final SpellAbility sa) {
+            final Game game = ai.getGame();
+            if (returnsPrevented(game)) {
+                return null;
+            }
+            final List<Card> fod = fodder(ai, sa, ai.getCardsIn(ZoneType.Battlefield));
+            if (fod.isEmpty()) {
+                return null;
+            }
+            final List<Card> cands = new ArrayList<>();
+            for (final Card c : ai.getCardsIn(ZoneType.Graveyard)) {
+                if (!c.isCreature() || !ai.equals(c.getOwner()) || !sa.canTarget(c) || c.getNetToughness() <= 0
+                        || c.hasSVar("EndOfTurnLeavePlay") || leavesOnItsOwn(c)) {
+                    continue;
+                }
+                if (!c.ignoreLegendRule() && ai.isCardInPlay(c.getName())) {
+                    continue; // the legend rule would bin it (or ours) on arrival
+                }
+                cands.add(c);
+            }
+            sortByValue(cands);
+            final List<Card> rets = new ArrayList<>();
+            final Set<String> legends = new HashSet<>();
+            for (final Card c : cands) {
+                if (!c.ignoreLegendRule() && !legends.add(c.getName())) {
+                    continue; // two returns of one legendary name: one would die
+                }
+                rets.add(c);
+            }
+            final int k = pairs(ai, fod, rets);
+            if (k < 1) {
+                return null;
+            }
+            return new CardCollection[] {new CardCollection(fod.subList(0, k)), new CardCollection(rets.subList(0, k))};
+        }
+
+        // pair return i with fodder i while the return beats it by PAIR_MARGIN (fodder ascending, returns descending,
+        // so the margins only fall); k, or 0 when no pair is found or the pairs gain less than MIN_GAIN
+        private static int pairs(final Player ai, final List<Card> fod, final List<Card> rets) {
+            int k = 0;
+            int gain = 0;
+            while (k < fod.size() && k < rets.size()) {
+                final int d = ComputerUtilCard.evaluateCreature(rets.get(k))
+                        - forge.ai.ability.SacrificeWorth.cost(ai, fod.get(k));
+                if (d < PAIR_MARGIN) {
+                    break;
+                }
+                gain += d;
+                k++;
+            }
+            return k >= 1 && gain >= MIN_GAIN ? k : 0;
+        }
+
+        // our creatures other than the host that this ability can sacrifice, never our commander, a deck-plan key
+        // card or a creature carrying our Aura, ascending by SacrificeWorth.cost (ties by id)
+        private static List<Card> fodder(final Player ai, final SpellAbility sa, final Iterable<Card> from) {
+            final List<Card> out = new ArrayList<>();
+            if (!(ai.getController() instanceof PlayerControllerAi)) {
+                return out;
+            }
+            final AiController brain = ((PlayerControllerAi) ai.getController()).getAi();
+            final Card host = sa.getHostCard();
+            final Map<Card, Integer> cost = new HashMap<>();
+            for (final Card c : from) {
+                if (c.equals(host) || !c.isCreature() || !ai.equals(c.getController()) || !c.canBeSacrificedBy(sa, false)
+                        || c.isCommander() || brain.deckPlan(ai).combos.isKeyCard(c)
+                        || brain.deckPlan(ai).commander.isKeyCard(c)
+                        || !CardLists.filterControlledBy(c.getEnchantedBy(), ai).isEmpty()) {
+                    continue;
+                }
+                out.add(c);
+                cost.put(c, forge.ai.ability.SacrificeWorth.cost(ai, c));
+            }
+            out.sort((a, b) -> {
+                final int ca = cost.get(a);
+                final int cb = cost.get(b);
+                return ca != cb ? Integer.compare(ca, cb) : Integer.compare(a.getId(), b.getId());
+            });
+            return out;
+        }
+
+        // descending by evaluateCreature, ties by id
+        private static void sortByValue(final List<Card> cards) {
+            final Map<Card, Integer> value = new HashMap<>();
+            for (final Card c : cards) {
+                value.put(c, ComputerUtilCard.evaluateCreature(c));
+            }
+            cards.sort((a, b) -> {
+                final int va = value.get(a);
+                final int vb = value.get(b);
+                return va != vb ? Integer.compare(vb, va) : Integer.compare(a.getId(), b.getId());
+            });
+        }
+
+        // Magus of the Wheel's window: the END_OF_TURN step of the opponent whose turn is right before ours, empty
+        // stack, the Champion able to tap, no mana held, {3}{B}{B} within G2
+        private static boolean inWindow(final Player ai, final SpellAbility sa) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            final Card host = sa.getHostCard();
+            if (!ph.is(PhaseType.END_OF_TURN) || ph.isPlayerTurn(ai) || !ai.equals(ph.getNextTurn())
+                    || !game.getStack().isEmpty() || !host.isUntapped() || host.isSick()) {
+                return false;
+            }
+            return RemoveDeckFilter.noManaHeld(ai, false) && fits(ai, sa);
+        }
+
+        // a CantHappen Moved replacement working where it sits that stops a card going from a graveyard to the
+        // battlefield (Grafdigger's Cage)
+        private static boolean returnsPrevented(final Game game) {
+            for (final Card card : game.getCardsIn(Arrays.asList(ZoneType.Battlefield, ZoneType.Command))) {
+                for (final ReplacementEffect re : card.getReplacementEffects()) {
+                    if (re.getMode() != ReplacementType.Moved || re.getLayer() != ReplacementLayer.CantHappen
+                            || !re.zonesCheck(game.getZoneOf(card))) {
+                        continue;
+                    }
+                    final String origin = re.getParam("Origin");
+                    final String destination = re.getParam("Destination");
+                    if (origin != null && origin.contains("Graveyard")
+                            && destination != null && destination.contains("Battlefield")) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // A phase trigger whose root sacrifices or exiles the creature itself (Ball Lightning without the hint): a
+        // private copy of HourOfEternity.leavesOnItsOwn. Read from the SVar text, never built.
+        private static boolean leavesOnItsOwn(final Card c) {
+            for (final Trigger t : c.getTriggers()) {
+                if (t.getKeyword() != null || t.getMode() != TriggerType.Phase || !t.hasParam("Execute")) {
+                    continue;
+                }
+                final String text = t.getSVar(t.getParam("Execute"));
+                if (text.isEmpty()) {
+                    continue;
+                }
+                final Map<String, String> p = FileSection.parseToMap(text, FileSection.DOLLAR_SIGN_KV_SEPARATOR);
+                if (p.containsKey("UnlessCost")) {
+                    continue; // an upkeep tax, not a certain loss
+                }
+                final String api = p.get("DB");
+                if ("Sacrifice".equals(api) && "Self".equals(p.getOrDefault("SacValid", p.getOrDefault("Defined", "")))) {
+                    return true;
+                }
+                if ("ChangeZone".equals(api) && "Self".equals(p.get("Defined"))
+                        && !"Battlefield".equals(p.get("Destination"))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // the SA's own mana cost as the engine prices it, within G2, black pips included: a copy of
+        // MagusOfTheWheel.fits with BLACK for RED; serves the cast ({4}{B}{B}) and the activation ({3}{B}{B})
+        private static boolean fits(final Player ai, final SpellAbility sa) {
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final int total = cost.getConvertedManaCost();
+            final int black = cost.getUnpaidShards(forge.card.mana.ManaCostShard.BLACK);
+            if (total <= 0 && black <= 0) {
+                return true; // free: nothing to count
+            }
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            return mana.total() >= total && mana.colour(MagicColor.BLACK) >= black;
+        }
+    }
+
     // Chromeshell Crab (dead-card batch 2, row 63)
     // {4}{U} 3/3, "Morph {4}{U}. When Chromeshell Crab is turned face up, you may exchange control
     // of target creature you control and target creature an opponent controls." The hard cast is a
@@ -52828,6 +53126,8 @@ public class SpecialCardAi {
                     return ImmoralBargain.readmit(ai, sa);
                 case Willbender.NAME:                    // batch 5, row 5
                     return Willbender.readmit(ai, sa);
+                case ChampionOfStraySouls.NAME:          // batch 5, row 36
+                    return ChampionOfStraySouls.readmit(ai, sa);
                 default:
                     return false;
             }

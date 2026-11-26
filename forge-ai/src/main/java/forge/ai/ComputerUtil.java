@@ -828,6 +828,17 @@ public class ComputerUtil {
             }
         }
 
+        if (!effect && SpecialCardAi.ChampionOfStraySouls.isOwnReanimate(ai, ability)) {
+            // Champion of Stray Souls (dead-card batch 5, row 36) pays its X with the fodder its plan priced, all at once.
+            // Here, not in getCardPreference, whose AIPreference block (SacCost$Creature.token,Creature.cmcLE3) returns
+            // first and would sacrifice a commander of mana value 3 (Anje Falkenrath).
+            final CardCollection pick = SpecialCardAi.ChampionOfStraySouls.payment(ai, ability, typeList, amount);
+            if (pick != null) {
+                return pick;
+            }
+            // the board changed between decision and payment: fall through to the stock chooser
+        }
+
         if (amount == 1 && effect && SpecialCardAi.ReadTheRunes.handles(ability)) {
             // Read the Runes' "discard a card unless you sacrifice a permanent" (an unless cost, so
             // effect is true): only the worst token or SacMe permanent that is not a land, a

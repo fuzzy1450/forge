@@ -71,6 +71,10 @@ public class ChangeZoneAi extends SpellAbilityAi {
     }
 
     protected boolean willPayCosts(Player payer, SpellAbility sa, Cost cost, Card source) {
+        if (SpecialCardAi.ChampionOfStraySouls.isOwnReanimate(payer, sa)) {
+            // row 36: the stock checkSacrificeCost asks getCardPreference, whose AIPreference picks are not the plan's
+            return SpecialCardAi.ChampionOfStraySouls.planPays(payer, sa);
+        }
         if (sa.isHidden()) {
             if (!ComputerUtilCost.checkSacrificeCost(payer, cost, source, sa)
                     && !"Battlefield".equals(sa.getParam("Destination")) && !source.isLand()) {
@@ -479,6 +483,14 @@ public class ChangeZoneAi extends SpellAbilityAi {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             }
             return SpecialCardAi.DiabolicIntent.consider(aiPlayer, sa);
+        }
+
+        if (SpecialCardAi.ChampionOfStraySouls.isOwnReanimate(aiPlayer, sa)) {
+            // Dead-card batch 5, row 36: X and the X targets come from one plan (fodder that is worth less than
+            // what it brings back); the stock path sizes X by setMaxXValue's test payments and returns the most
+            // expensive cards with no comparison. RNG-free but for checkETBEffects on an enters-trigger return, after
+            // the window and the plan; every other ChangeZone ability is unchanged.
+            return SpecialCardAi.ChampionOfStraySouls.consider(aiPlayer, sa);
         }
 
         if (SpecialCardAi.DanceOfTheManse.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa)) && !(sa instanceof AbilitySub)) {
