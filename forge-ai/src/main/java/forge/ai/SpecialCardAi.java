@@ -26845,6 +26845,231 @@ public class SpecialCardAi {
         }
     }
 
+    // Goblin Welder (dead-card batch 5, row 40; precon:Built from Scratch (C14))
+    // "{T}: Choose target artifact a player controls and target artifact card in that player's
+    // graveyard. If both targets are still legal as this ability resolves, that player simultaneously
+    // sacrifices the artifact and returns the artifact card to the battlefield." ({R} 1/1.) Its
+    // AI:RemoveDeck:All hint kept the cast off the heuristics, and under Flat MC the walk never
+    // approved it (isFlatMcOnlyPlay: hinted, no readmit row) nor discovered it (a creature spell is
+    // PlayKind.CREATURE, offered only with broad discovery). Behind the hint TargetOnlyAi had no logic
+    // for the swap: checkPhaseRestrictions refused it in every main phase and end step on an empty
+    // stack, and generic aimed it at our own best artifact (aimedAtOpponents walks getSubAbility only,
+    // and the SacrificeAll sits under the Branch's TrueSubAbility).
+    // The G3 readmit case admits the owner's own hand cast in our own Main 2 when a swap is already
+    // waiting (castFloor), and the card's own ability; TargetOnlyAi.canPlay asks consider for that
+    // ability, and TargetOnlyAi.chkDrawback keeps the graveyard target consider aimed. The swap:
+    // - our own main phases, or the end step of the opponent before our turn, empty stack: our
+    //   lowest-worth artifact for the artifact card of our graveyard worth MIN_GAIN more;
+    // - in response to a targeted top stack object that destroys, exiles or steals one of our
+    //   artifacts, no mass effect anywhere on the stack: that artifact for our best artifact card in
+    //   the graveyard (it was leaving anyway).
+    // Never a commander, a Vault-loop piece (VaultLoop drives those), an artifact land or the
+    // opponent's side; never an AI:RemoveDeck:All card back, nor a legend whose name we control.
+    // Worth: a noncreature token 0, a creature token half its body, any other card its mana value plus
+    // the most mana one of its mana abilities makes. Reads only: no random number, no SVar, no memo;
+    // the cast floor writes no target on the in-hand ability.
+    public static class GoblinWelder {
+        public static final String NAME = "Goblin Welder";
+        static final int MIN_GAIN = 2; // mana value the swap must gain
+        private static final EnumSet<ApiType> MASS = EnumSet.of(ApiType.DestroyAll, ApiType.ChangeZoneAll,
+                ApiType.DamageAll, ApiType.SacrificeAll);
+
+        // the paper card (rule B3-3), as RemoveDeckFilter.paperName reads it
+        private static boolean isWelder(final Card host) {
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName());
+        }
+
+        // the owner's own hand cast that pays its mana cost (BloodRites.isOwnHandCast's key with this name)
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            if (sa == null || !sa.isSpell() || sa.isCastFromPlayEffect() || sa.isCopied() || sa.isCastFaceDown()
+                    || sa.hasParam("WithoutManaCost")) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            final Player activator = sa.getActivatingPlayer();
+            return isWelder(host) && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner())
+                    && (activator == null || ai.equals(activator));
+        }
+
+        // the card's own TargetOnly AB (the root, with its graveyard TargetOnly sub), on the battlefield, its
+        // controller asking
+        public static boolean isOwnAbility(final Player ai, final SpellAbility sa) {
+            return sa != null && sa.isActivatedAbility() && sa.getApi() == ApiType.TargetOnly
+                    && sa.getSubAbility() != null && sa.getSubAbility().getApi() == ApiType.TargetOnly
+                    && isWelder(sa.getHostCard()) && sa.getHostCard().isInPlay()
+                    && ai.equals(sa.getHostCard().getController());
+        }
+
+        // what an artifact is worth to its controller here: a noncreature token 0; a creature token
+        // (netPower + netToughness + 1) / 2; any other card its mana value plus the most mana one activation of
+        // one of its mana abilities makes
+        static int worth(final Card c) {
+            if (c.isToken()) {
+                return c.isCreature()
+                        ? (Math.max(0, c.getNetPower()) + Math.max(0, c.getNetToughness()) + 1) / 2 : 0;
+            }
+            int mana = 0;
+            for (final SpellAbility ma : c.getManaAbilities()) {
+                mana = Math.max(mana, ma.amountOfManaGenerated(true));
+            }
+            return c.getCMC() + mana;
+        }
+
+        // fodder's skip filters: our own artifact, never a commander, a Vault-loop piece or an artifact land
+        private static boolean givable(final Player ai, final Card c) {
+            return c.isArtifact() && ai.equals(c.getController()) && !c.isCommander() && !c.isLand()
+                    && !forge.ai.simulation.VaultLoop.isVault(c)
+                    && !(c.isArtifact() && forge.ai.simulation.VaultLoop.isUntapper(c));
+        }
+
+        // bestReturn's skip filters: an artifact card, never an AI:RemoveDeck:All card, never a legend whose name
+        // we control on the battlefield (give, the artifact we give up, aside)
+        private static boolean returnable(final Player ai, final Card c, final Card give) {
+            if (!c.isArtifact() || ComputerUtilCard.isCardRemAIDeck(c)) {
+                return false;
+            }
+            if (c.getType().isLegendary()) {
+                for (final Card own : ai.getCardsIn(ZoneType.Battlefield)) {
+                    if (own != give && c.getName().equals(own.getName())) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // our artifact to give up: with the stack live only a threatened one (it leaves anyway); the lowest worth,
+        // then the lowest id
+        static Card fodder(final Player ai, final SpellAbility sa, final boolean stackLive) {
+            Card best = null;
+            int bestWorth = 0;
+            for (final Card c : CardLists.filter(ai.getCardsIn(ZoneType.Battlefield), CardPredicates.ARTIFACTS)) {
+                if (!givable(ai, c) || (stackLive && !threatened(ai, c))) {
+                    continue;
+                }
+                final int w = worth(c);
+                if (best == null || w < bestWorth || (w == bestWorth && c.getId() < best.getId())) {
+                    best = c;
+                    bestWorth = w;
+                }
+            }
+            return best;
+        }
+
+        // the artifact card of our graveyard to return: the highest worth the sub can target, then the lowest id
+        static Card bestReturn(final Player ai, final SpellAbility sub) {
+            final SpellAbility parent = sub.getParent();
+            final Card give = parent == null ? null : parent.getTargets().getFirstTargetedCard();
+            Card best = null;
+            int bestWorth = 0;
+            for (final Card c : CardLists.filter(ai.getCardsIn(ZoneType.Graveyard), CardPredicates.ARTIFACTS)) {
+                if (!returnable(ai, c, give) || !sub.canTarget(c)) {
+                    continue;
+                }
+                final int w = worth(c);
+                if (best == null || w > bestWorth || (w == bestWorth && c.getId() < best.getId())) {
+                    best = c;
+                    bestWorth = w;
+                }
+            }
+            return best;
+        }
+
+        // a mass effect anywhere on the stack (a charm's chosen modes ride on the sub-ability chain)
+        public static boolean massOnStack(final Game game) {
+            for (final SpellAbilityStackInstance si : game.getStack()) {
+                SpellAbility s = si.getSpellAbility();
+                if (s.isWrapper()) {
+                    s = ((WrappedAbility) s).getWrappedAbility();
+                }
+                for (; s != null; s = s.getSubAbility()) {
+                    if (MASS.contains(s.getApi())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // c is what the targeted top stack object destroys, exiles or steals
+        static boolean threatened(final Player ai, final Card c) {
+            final SpellAbility top = ai.getGame().getStack().peekAbility();
+            return top != null && top.usesTargeting()
+                    && ComputerUtil.predictThreatenedObjects(ai, null, true).contains(c);
+        }
+
+        // the cast: own Main 2, canCastSorcery, nothing held, and a swap already waiting -- judged on plain card
+        // lists, never by canTarget or a target write on the in-hand ability -- and honest mana pays {R}
+        static boolean castFloor(final Player ai, final SpellAbility sa) {
+            if (!ai.getGame().getPhaseHandler().is(PhaseType.MAIN2, ai) || !ai.canCastSorcery()
+                    || !RemoveDeckFilter.noManaHeld(ai, true)) {
+                return false;
+            }
+            final Card give = fodder(ai, sa, false);
+            if (give == null) {
+                return false;
+            }
+            int back = -1;
+            for (final Card c : CardLists.filter(ai.getCardsIn(ZoneType.Graveyard), CardPredicates.ARTIFACTS)) {
+                if (returnable(ai, c, give)) {
+                    back = Math.max(back, worth(c));
+                }
+            }
+            return back >= worth(give) + MIN_GAIN && HonestMana.of(ai, sa, true).colour(MagicColor.RED) >= 1;
+        }
+
+        // RemoveDeckFilter.readmit's case
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            if (sa.isSpell()) {
+                return isOwnHandCast(ai, sa) && castFloor(ai, sa);
+            }
+            return isOwnAbility(ai, sa); // consider decides the window and the targets
+        }
+
+        // TargetOnlyAi.canPlay's route (isOwnAbility). RNG-free: no predict call that pays, no shuffle.
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            sa.resetTargets();
+            final SpellAbility sub = sa.getSubAbility();
+            sub.resetTargets();
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            final boolean stackLive = !game.getStack().isEmpty();
+            final boolean ownMain = ph.isPlayerTurn(ai) && (ph.is(PhaseType.MAIN1) || ph.is(PhaseType.MAIN2))
+                    && !stackLive;
+            final boolean oppEnd = !ph.isPlayerTurn(ai) && ph.is(PhaseType.END_OF_TURN) && ai.equals(ph.getNextTurn())
+                    && !stackLive;
+            // in response: the TOP stack object, a targeted one, destroys, exiles or steals one of our artifacts,
+            // and no stack object is a mass effect
+            if (!ownMain && !oppEnd && !stackLive) {
+                return no(AiPlayDecision.AnotherTime);
+            }
+            if (stackLive && massOnStack(game)) {
+                return no(AiPlayDecision.AnotherTime);
+            }
+            final Card give = fodder(ai, sa, stackLive);
+            if (give == null && stackLive) {
+                return no(AiPlayDecision.AnotherTime); // the window, not the targets, is missing
+            }
+            if (give == null || !sa.canTarget(give)) {
+                return no(AiPlayDecision.TargetingFailed);
+            }
+            sa.getTargets().add(give);
+            final Card back = bestReturn(ai, sub);
+            if (back == null || !sub.canTarget(back)
+                    || (!stackLive && worth(back) < worth(give) + MIN_GAIN) // a leaver needs only a card back
+                    || (stackLive && worth(back) <= 0)) {
+                sa.resetTargets();
+                return no(AiPlayDecision.TargetingFailed);
+            }
+            sub.getTargets().add(back);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        private static AiAbilityDecision no(final AiPlayDecision why) {
+            return new AiAbilityDecision(0, why);
+        }
+    }
+
     // Grab the Reins (dead-card batch 2, row 36)
     // "Choose one - Until end of turn, you gain control of target creature and it gains haste; or
     // sacrifice a creature, then Grab the Reins deals damage equal to that creature's power to any
@@ -51993,6 +52218,8 @@ public class SpecialCardAi {
                     return DiscipleOfBolas.readmit(ai, sa);
                 case EngineeredExplosives.NAME:          // batch 5, row 29
                     return EngineeredExplosives.readmit(ai, sa);
+                case GoblinWelder.NAME:                  // batch 5, row 40
+                    return GoblinWelder.readmit(ai, sa);
                 default:
                     return false;
             }

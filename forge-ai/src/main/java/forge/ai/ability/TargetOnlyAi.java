@@ -51,6 +51,19 @@ public class TargetOnlyAi extends SpellAbilityAi {
     // ------------------------------------------------------------------------------------------ entry points
 
     @Override
+    protected AiAbilityDecision canPlay(final Player ai, final SpellAbility sa) {
+        if (SpecialCardAi.GoblinWelder.isOwnAbility(ai, sa)) {
+            // Goblin Welder (dead-card batch 5, row 40): its swap, behind G3's readmit with the readmit's key. The stock
+            // phase test refuses it in every main phase and the stock choice aims it at our best artifact.
+            if (sa.getRestrictions() != null && !sa.getRestrictions().canPlay(sa.getHostCard(), sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlaySa);
+            }
+            return SpecialCardAi.GoblinWelder.consider(ai, sa);
+        }
+        return super.canPlay(ai, sa);
+    }
+
+    @Override
     protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
         final Game game = ai.getGame();
         final String logic = logic(sa);
@@ -77,6 +90,10 @@ public class TargetOnlyAi extends SpellAbilityAi {
 
     @Override
     public AiAbilityDecision chkDrawback(final Player ai, final SpellAbility sa) {
+        if (sa.getParent() != null && SpecialCardAi.GoblinWelder.isOwnAbility(ai, sa.getRootAbility())
+                && sa.getTargets().size() > 0) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay); // consider aimed the graveyard target: keep it
+        }
         return choose(ai, sa, false, true);
     }
 
