@@ -50828,6 +50828,8 @@ public class SpecialCardAi {
                     return MercifulMandate.readmit(ai, sa);
                 case JacesArchivist.NAME:                // batch 5, row 19
                     return JacesArchivist.readmit(ai, sa);
+                case WhirlpoolWhelm.NAME:                // batch 5, row 39
+                    return WhirlpoolWhelm.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -70861,6 +70863,97 @@ public class SpecialCardAi {
 
         private static AiAbilityDecision no(final AiPlayDecision why) {
             return new AiAbilityDecision(0, why);
+        }
+    }
+
+    // Whirlpool Whelm (dead-card batch 5, row 39; Political Puppets)
+    // "Clash with an opponent, then return target creature to its owner's hand. If you win, you may put that creature
+    // on top of its owner's library instead." ClashAi's stock pick (Springjack Knight's) aims at our own best creature,
+    // and AI:RemoveDeck:All keeps it off; under Flat MC it is never approved (isFlatMcOnlyPlay) nor discovered
+    // (PlayKind.OTHER). Readmitted only as the owner's own paid hand cast on an empty stack in two windows, always aimed
+    // at an opponent's creature that carries no Aura of ours and, unless it is a token, does not enter with value
+    // (BounceValue.entersWithValue: they would cast it again for a second trigger):
+    // - DEFEND: an opponent's declare-attackers step of an attack on us: the attacker of ours to remove, the one with the
+    //   most value (tokens first, they never come back), only if it is a token, or worth at least ATTACKER_FLOOR and
+    //   either costs more than one mana or loses something by the bounce;
+    // - END: an opponent's end step before our turn: an opposing creature that loses something for good by the bounce
+    //   (BounceValue.losesSomething: a token, an Aura of theirs, +1/+1 or keyword counters).
+    // Both windows draw nothing: BounceValue.worthBouncing is never asked (its savesTheCombat reaches
+    // ComputerUtilCombat.lifeInDanger, which draws MyRandom).
+    public static class WhirlpoolWhelm {
+        public static final String NAME = "Whirlpool Whelm";
+        static final int ATTACKER_FLOOR = 150;
+
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && sa.isSpell() && sa.getParent() == null && !sa.isCastFromPlayEffect() && !sa.isCopied()
+                    && !sa.hasParam("WithoutManaCost") && sa.getApi() == ApiType.Clash
+                    && ai.equals(host.getOwner()) && ai.equals(host.getController()) && host.isInZone(ZoneType.Hand);
+        }
+
+        static boolean opposing(final Player ai, final Card c) {
+            return c.getController() != null && c.getController().isOpponentOf(ai);
+        }
+
+        // a bounce would send our own Aura (Pacifism on their creature) to the graveyard and free the creature
+        static boolean noAuraOfOurs(final Player ai, final Card c) {
+            for (final Card a : c.getEnchantedBy()) {
+                if (a.getController() == null || !a.getController().isOpponentOf(ai)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        static int value(final Card c) {
+            return ComputerUtilCard.evaluateCreature(c) + (c.isToken() ? 100 : 0);
+        }
+
+        // the creature to aim at in this priority, or null; draws nothing
+        public static Card bestTarget(final Player ai, final SpellAbility sa) {
+            final Game game = ai.getGame();
+            if (!game.getStack().isEmpty()) {
+                return null;
+            }
+            final PhaseHandler ph = game.getPhaseHandler();
+            final Player active = ph.getPlayerTurn();
+            if (active == null || !active.isOpponentOf(ai)) {
+                return null;
+            }
+            final List<Card> pool = new ArrayList<>();
+            final Combat combat = game.getCombat();
+            if (ph.is(PhaseType.COMBAT_DECLARE_ATTACKERS) && combat != null && active.equals(combat.getAttackingPlayer())) {
+                for (final Card a : combat.getAttackersOf(ai)) {
+                    if (opposing(ai, a) && sa.canTarget(a) && noAuraOfOurs(ai, a)
+                            && (a.isToken()
+                                || !BounceValue.entersWithValue(a)
+                                    && (BounceValue.losesSomething(ai, a) || a.getCMC() > 1)
+                                    && ComputerUtilCard.evaluateCreature(a) >= ATTACKER_FLOOR)) {
+                        pool.add(a);
+                    }
+                }
+            } else if (ph.is(PhaseType.END_OF_TURN) && ai.equals(ph.getNextTurn())) {
+                for (final Card c : CardLists.filter(game.getCardsIn(ZoneType.Battlefield), CardPredicates.CREATURES)) {
+                    if (opposing(ai, c) && sa.canTarget(c) && noAuraOfOurs(ai, c)
+                            && BounceValue.losesSomething(ai, c)
+                            && (c.isToken() || !BounceValue.entersWithValue(c))) {
+                        pool.add(c);
+                    }
+                }
+            }
+            Card best = null;
+            for (final Card c : pool) {
+                if (best == null || value(c) > value(best) || (value(c) == value(best) && c.getId() < best.getId())) {
+                    best = c;
+                }
+            }
+            return best;
+        }
+
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            return isOwnHandCast(ai, sa) && bestTarget(ai, sa) != null
+                    && RemoveDeckFilter.noManaHeld(ai, false) && CommanderCastCeiling.affordable(ai, sa);
         }
     }
 

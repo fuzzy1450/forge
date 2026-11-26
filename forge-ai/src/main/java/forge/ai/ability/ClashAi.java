@@ -5,6 +5,7 @@ import com.google.common.collect.Iterables;
 import forge.ai.AiAbilityDecision;
 import forge.ai.AiPlayDecision;
 import forge.ai.ComputerUtilCard;
+import forge.ai.SpecialCardAi;
 import forge.ai.SpellAbilityAi;
 import forge.game.card.Card;
 import forge.game.card.CardCollectionView;
@@ -43,6 +44,19 @@ public class ClashAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // Whirlpool Whelm (dead-card batch 5, row 39): the owner's hand cast aims at an opposing creature in its two
+        // windows (SpecialCardAi.WhirlpoolWhelm), never at our own best creature as selectTarget's Springjack Knight
+        // branch would. It answers only when a window has a target, where the stock body would also have answered
+        // WillPlay with a target written, so the rest of canPlayAndPayFor (canPayCost and its draws) runs as before;
+        // outside the windows it falls through to the stock body unchanged. bestTarget draws nothing.
+        if (SpecialCardAi.WhirlpoolWhelm.isOwnHandCast(ai, sa)) {
+            final Card t = SpecialCardAi.WhirlpoolWhelm.bestTarget(ai, sa);
+            if (t != null) {
+                sa.resetTargets();
+                sa.getTargets().add(t);
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+        }
         boolean legalAction = true;
 
         if (sa.usesTargeting()) {
