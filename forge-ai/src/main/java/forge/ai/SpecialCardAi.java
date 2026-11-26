@@ -14833,6 +14833,8 @@ public class SpecialCardAi {
                     return RicochetTrap.consider(ai, sa);
                 case BoltBend.NAME:          // batch 4's row 49
                     return BoltBend.consider(ai, sa);
+                case Willbender.NAME:        // batch 5's row 5: its TurnFaceUp trigger
+                    return Willbender.trigger(ai, sa);
                 default:
                     return null;
             }
@@ -14853,6 +14855,8 @@ public class SpecialCardAi {
                 case RicochetTrap.NAME:      // batch 4's row 43
                     return true;
                 case BoltBend.NAME:          // batch 4's row 49
+                    return true;
+                case Willbender.NAME:        // batch 5's row 5
                     return true;
                 default:
                     return false;
@@ -52653,6 +52657,8 @@ public class SpecialCardAi {
                     return GoblinWelder.readmit(ai, sa);
                 case ImmoralBargain.NAME:                // batch 5, row 46
                     return ImmoralBargain.readmit(ai, sa);
+                case Willbender.NAME:                    // batch 5, row 5
+                    return Willbender.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -73894,6 +73900,300 @@ public class SpecialCardAi {
                     if (t.getMode() == TriggerType.Shuffled && t.matchesValidParam("ValidPlayer", ai)) {
                         return true;
                     }
+                }
+            }
+            return false;
+        }
+    }
+
+    // Willbender (dead-card batch 5, row 5; held 813 times in three anchor precons, cast once)
+    // {1}{U} 1/2, "Morph {1}{U}. When Willbender is turned face up, change the target of target spell or
+    // ability with a single target." The script keeps AI:RemoveDeck:All, so the face-up cast, the -10 sort
+    // and every other isCardRemAIDeck reader stay as they were, and the G3 dispatcher
+    // (RemoveDeckFilter.readmit) lets exactly two abilities through AiController's filter, for the player
+    // who both owns and controls the card (a thief keeps the filter):
+    // - the face-down cast ({3}) from our own hand: our own Main 2, or our Main 1 only at a reduced cost of
+    //   0 (Kheru Spellsnatcher's window), never while an instant or flash card in hand that the mana pays
+    //   now would go unpaid after the face-down price (printed mana value: a read, no cost adjustment);
+    // - the turn-face-up special action ({1}{U}, morph, manifest or cloak alike: no cheaper-flip
+    //   step-aside, so no activating player is written here), only while the top of the stack is an
+    //   opponent's spell or ability with exactly one target in its chain, whose part harms that target
+    //   (Deflecting Swat's list), aims at something of ours worth saving (Deflecting Swat's floor, or this
+    //   face-down Willbender itself, a 2/2 under that floor), is predicted to remove it, and has a legal
+    //   new target an opponent controls or is.
+    // Both need RemoveDeckFilter.noManaHeld and the cost as the engine prices it (test-mode
+    // calculateManaCost) within HonestMana (G2), in total and in blue. SetStateAi.checkPhaseRestrictions
+    // asks readmit again for the flip (isOwnFlip), in place of compareCards, which is blind to the trigger,
+    // and AiController's candidate filter does not hold a readmitted flip for combat. The trigger
+    // (SwatFamily.consider, trigger) targets the top on the post-flip board without the floor or the threat
+    // prediction; a decline drops the mandatory trigger as before (doTriggerNoCost tries players only).
+    // The resolution moves only a single-target harmful part aimed at ours, through
+    // DeflectingSwat.chooseNewTargets (SwatFamily.retargets). Swat's private helpers are copied here
+    // (frozen batch-1 code). Reads only in the readmit: no random number, no held mana, no memory write,
+    // so a refusal is the old filter and the first new draw is canPayCost's reservation roll in a window G2
+    // judged payable.
+    public static class Willbender {
+        public static final String NAME = "Willbender";
+
+        // RemoveDeckFilter.readmit's case, cheapest checks first
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            // face down, getName() is "": judge the paper card, as isCardRemAIDeck does
+            if (host == null || host.getRules() == null || !NAME.equals(host.getRules().getName())
+                    || !ai.equals(host.getController()) || !ai.equals(host.getOwner())) {
+                return false; // a Play-effect theft or a stolen face-down Willbender keeps the filter
+            }
+            return sa.isSpell() ? readmitFaceDownCast(ai, sa, host) : readmitFlip(ai, sa, host);
+        }
+
+        // our own flip of our own Willbender (SetStateAi's route, AiController's waits-for-combat exemption)
+        public static boolean isOwnFlip(final Player ai, final SpellAbility sa) {
+            if (sa == null || !sa.isTurnFaceUp()) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && ai.equals(host.getController()) && ai.equals(host.getOwner());
+        }
+
+        // the face-down cast from our hand: our Main 2, or our Main 1 at a reduced cost of 0
+        private static boolean readmitFaceDownCast(final Player ai, final SpellAbility sa, final Card host) {
+            if (!sa.isCastFaceDown() || sa.isCastFromPlayEffect() || sa.isCopied()
+                    || !host.isInZone(ZoneType.Hand)) {
+                return false; // the face-up hard cast stays filtered
+            }
+            if (!ai.canCastSorcery() || !RemoveDeckFilter.noManaHeld(ai, true)) {
+                return false;
+            }
+            final ManaCostBeingPaid cost = price(ai, sa);
+            if (!ai.getGame().getPhaseHandler().is(PhaseType.MAIN2, ai) && cost.getConvertedManaCost() > 0) {
+                return false; // Main 1 only when free: then it starves nothing
+            }
+            if (cost.getConvertedManaCost() > 0) {
+                final HonestMana mana = HonestMana.of(ai, sa, true);
+                for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+                    if (c.equals(host) || c.isLand() || !(c.isInstant() || c.hasKeyword(Keyword.FLASH))) {
+                        continue;
+                    }
+                    final int mv = c.getCMC();
+                    if (mv <= mana.total() && mv + cost.getConvertedManaCost() > mana.total()) {
+                        return false; // a 2/2 for {3} does not take the mana of an instant we could cast on their turn
+                    }
+                }
+            }
+            return fits(ai, sa, cost);
+        }
+
+        // the turn-face-up special action, only into an opponent's single-target removal of ours on top
+        private static boolean readmitFlip(final Player ai, final SpellAbility sa, final Card host) {
+            if (!sa.isTurnFaceUp() || !host.isFaceDown() || !host.isInPlay()) {
+                return false;
+            }
+            final Game game = ai.getGame();
+            if (game.getStack().isEmpty()) {
+                return false; // the trigger would have no target: {1}{U} for a 1/2
+            }
+            if (!worthRedirecting(ai, game.getStack().peekAbility(), host)) {
+                return false;
+            }
+            return RemoveDeckFilter.noManaHeld(ai, false) && fits(ai, sa, price(ai, sa));
+        }
+
+        // Deflecting Swat's cast floor (DeflectingSwat.consider), RNG-free, with no target written and no copy
+        // made: the top is an opponent's, its chain has one target, and that part harms ours worth saving (or
+        // this face-down Willbender), is predicted to remove it and has a legal opponent-side redirect
+        private static boolean worthRedirecting(final Player ai, final SpellAbility top, final Card host) {
+            if (top == null) {
+                return false;
+            }
+            final Player caster = top.getActivatingPlayer();
+            if (caster == null || !caster.isOpponentOf(ai) || ai.getYourTeam().contains(caster)) {
+                return false;
+            }
+            final SpellAbility root = top.isWrapper() ? ((WrappedAbility) top).getWrappedAbility() : top;
+            if (targetCount(root) != 1) {
+                return false; // TargetType$ SpellAbility.singleTarget: the trigger could not target it
+            }
+            final List<GameObject> threatened = ComputerUtil.predictThreatenedObjects(ai, null, true);
+            for (SpellAbility part = root; part != null; part = part.getSubAbility()) {
+                final GameObject old = singleTarget(part);
+                if (old == null || part.getActivatingPlayer() == null || !harmsItsTarget(part)
+                        || !threatened.contains(old) || !isOurs(ai, old)
+                        || !(old.equals(host) || worthSaving(old))) {
+                    continue;
+                }
+                if (hasRedirect(ai, part, old)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // SwatFamily.consider's case: the TurnFaceUp trigger targets the top on the post-flip board, with no
+        // floor and no threat prediction (the flip is paid and targeting costs nothing); null for any other
+        // ability, which keeps the stock path
+        public static AiAbilityDecision trigger(final Player ai, final SpellAbility sa) {
+            if (!sa.isTrigger() && !sa.getRootAbility().isTrigger()) {
+                return null;
+            }
+            final Card host = sa.getHostCard();
+            if (host == null || host.getRules() == null || !NAME.equals(host.getRules().getName())
+                    || !ai.equals(host.getController())) {
+                return null;
+            }
+            final Game game = ai.getGame();
+            if (game.getStack().isEmpty()) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            final SpellAbility top = ComputerUtilAbility.getTopSpellAbilityOnStack(game, sa);
+            if (top == null) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            final Player caster = top.getActivatingPlayer();
+            if (caster == null || !caster.isOpponentOf(ai) || ai.getYourTeam().contains(caster)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            final SpellAbility root = top.isWrapper() ? ((WrappedAbility) top).getWrappedAbility() : top;
+            if (targetCount(root) != 1) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            boolean moves = false;
+            for (SpellAbility part = root; part != null && !moves; part = part.getSubAbility()) {
+                final GameObject old = singleTarget(part);
+                if (old == null || part.getActivatingPlayer() == null || !harmsItsTarget(part)
+                        || !isOurs(ai, old)) {
+                    continue;
+                }
+                moves = hasRedirect(ai, part, old);
+            }
+            if (!moves) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            sa.resetTargets();
+            if (!sa.canTargetSpellAbility(top)) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            sa.getTargets().add(top);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the chain's targets in total, as SpellAbilityProperty's singleTarget counts them
+        private static int targetCount(final SpellAbility root) {
+            int num = 0;
+            for (final TargetChoices tc : root.getAllTargetChoices()) {
+                num += tc.size();
+            }
+            return num;
+        }
+
+        // the cost as the engine prices it, RNG-free (test mode: CostAdjustment only)
+        private static ManaCostBeingPaid price(final Player ai, final SpellAbility sa) {
+            return ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+        }
+
+        // G2 (HonestMana, held sources skipped) covers the price in total and in blue
+        private static boolean fits(final Player ai, final SpellAbility sa, final ManaCostBeingPaid cost) {
+            final int total = cost.getConvertedManaCost();
+            final int blue = cost.getUnpaidShards(forge.card.mana.ManaCostShard.BLUE);
+            if (total <= 0 && blue <= 0) {
+                return true; // free (Kadena's first face-down spell): nothing to count
+            }
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            return mana.total() >= total && mana.colour(MagicColor.BLUE) >= blue;
+        }
+
+        // private copies of DeflectingSwat's helpers (batch 1, frozen)
+        private static GameObject singleTarget(final SpellAbility part) {
+            if (!part.usesTargeting() || part.isDividedAsYouChoose() || part.getTargets().size() != 1) {
+                return null;
+            }
+            return part.getTargets().get(0);
+        }
+
+        private static boolean isOurs(final Player ai, final GameObject o) {
+            if (o instanceof Player p) {
+                return ai.equals(p);
+            }
+            return o instanceof Card c && c.isInPlay() && ai.equals(c.getController());
+        }
+
+        private static boolean worthSaving(final GameObject o) {
+            if (o instanceof Player) {
+                return true; // predictThreatenedObjects only flags a player for lethal damage or poison
+            }
+            if (!(o instanceof Card c)) {
+                return false;
+            }
+            if (c.isCommander() || c.isPlaneswalker()) {
+                return true;
+            }
+            if (c.isCreature()) {
+                return ComputerUtilCard.evaluateCreature(c) >= DeflectingSwat.MIN_CREATURE_VALUE;
+            }
+            return !c.isLand() && c.getCMC() >= DeflectingSwat.MIN_PERMANENT_CMC;
+        }
+
+        private static boolean harmsItsTarget(final SpellAbility part) {
+            final ApiType api = part.getApi();
+            if (api == null) {
+                return false;
+            }
+            switch (api) {
+                case DealDamage:
+                case Destroy:
+                case GainControl:
+                    return true;
+                case ChangeZone: {
+                    final String dest = part.getParamOrDefault("Destination", "");
+                    if (dest.equals("Exile")) {
+                        return !returnsLater(part);
+                    }
+                    return dest.equals("Graveyard") || dest.equals("Library") || dest.equals("Hand");
+                }
+                case Pump:
+                    return part.isCurse() || part.getParamOrDefault("NumDef", "").startsWith("-")
+                            || part.getParamOrDefault("NumAtt", "").startsWith("-");
+                case Attach:
+                    return part.isCurse() || "Curse".equals(part.getParam("AILogic"))
+                            || "GainControl".equals(part.getParam("AILogic"));
+                default:
+                    return false;
+            }
+        }
+
+        private static boolean returnsLater(final SpellAbility part) {
+            for (AbilitySub sub = part.getSubAbility(); sub != null; sub = sub.getSubAbility()) {
+                if (sub.getApi() == ApiType.DelayedTrigger
+                        || (sub.getApi() == ApiType.ChangeZone && "Battlefield".equals(sub.getParam("Destination")))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static List<GameEntity> opponentCandidates(final Player ai, final SpellAbility part,
+                                                           final GameObject old) {
+            final List<GameEntity> result = new ArrayList<>();
+            for (GameEntity ge : part.getTargetRestrictions().getAllCandidates(part, false)) {
+                if (ge.equals(old)) {
+                    continue;
+                }
+                if (ge instanceof Card c) {
+                    final Player ctrl = c.getController();
+                    if (c.isInPlay() && ctrl != null && ctrl.isOpponentOf(ai) && !ai.getYourTeam().contains(ctrl)) {
+                        result.add(c);
+                    }
+                } else if (ge instanceof Player p && p.isOpponentOf(ai) && !ai.getYourTeam().contains(p)) {
+                    result.add(p);
+                }
+            }
+            return result;
+        }
+
+        private static boolean hasRedirect(final Player ai, final SpellAbility part, final GameObject old) {
+            for (GameEntity ge : opponentCandidates(ai, part, old)) {
+                if (ge instanceof Card || old instanceof Player || part.getApi() == ApiType.DealDamage) {
+                    return true;
                 }
             }
             return false;

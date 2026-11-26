@@ -58,6 +58,12 @@ public class SetStateAi extends SpellAbilityAi {
 
     @Override
     protected boolean checkPhaseRestrictions(Player ai, SpellAbility sa, PhaseHandler ph) {
+        if (SpecialCardAi.Willbender.isOwnFlip(ai, sa)) {
+            // Dead-card batch 5, row 5: the readmit judged this flip on its trigger (Deflecting Swat's
+            // floor); compareCards, blind to the trigger, would refuse a 1/2 for a 2/2. Asked again here,
+            // RNG-free, so a flip outside the window is refused as before.
+            return SpecialCardAi.Willbender.readmit(ai, sa);
+        }
         final String mode = sa.getParam("Mode");
         final Card source = sa.getHostCard();
         final String logic = sa.getParamOrDefault("AILogic", "");
