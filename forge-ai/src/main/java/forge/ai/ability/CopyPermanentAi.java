@@ -12,6 +12,8 @@ import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.player.PlayerActionConfirmMode;
 import forge.game.player.PlayerCollection;
+import forge.game.spellability.OptionalCost;
+import forge.game.spellability.OptionalCostValue;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
 
@@ -153,6 +155,15 @@ public class CopyPermanentAi extends SpellAbilityAi {
             // mandatory ETB never reached the stack (prepareSingleSa false). Every other CopyPermanent
             // card is unchanged.
             return SpecialCardAi.WeddingRing.consider(aiPlayer, sa, mandatory);
+        }
+
+        if (SpecialCardAi.MirrorUniverseIntrusion.NAME.equals(sourceName) && sa.usesTargeting() && sa.getMaxTargets() > 0) {
+            // Dead-card batch 5, row 20: the plain cast's one creature target, screened as Clone Legion screens a copy
+            // (base P/T, the legend rule, harmful self-ETBs). The kicked root (TargetMax 0) takes the stock path below.
+            final AiAbilityDecision pick = SpecialCardAi.MirrorUniverseIntrusion.pickCopy(aiPlayer, sa, mandatory);
+            if (pick != null) {
+                return pick;
+            }
         }
 
         if (sa.usesTargeting()) {
@@ -309,7 +320,26 @@ public class CopyPermanentAi extends SpellAbilityAi {
             // CopyPermanent sub takes exactly the path it took before this override.
             return SpecialCardAi.HereComesANewHero.considerCopy(aiPlayer, sa);
         }
+        if (SpecialCardAi.MirrorUniverseIntrusion.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))
+                && sa.usesTargeting()) {
+            // Dead-card batch 5, row 20: the "for each creature target opponent controls" half is present in the
+            // plain cast too, with zero targets, and the inherited chkDrawback refused it there and kicked alike.
+            // Every other CopyPermanent sub takes exactly the path it took before.
+            return SpecialCardAi.MirrorUniverseIntrusion.considerPlayerCopy(aiPlayer, sa);
+        }
         return super.chkDrawback(aiPlayer, sa);
+    }
+
+    @Override
+    public List<OptionalCostValue> chooseOptionalCosts(Player payer, SpellAbility chosen, List<OptionalCostValue> optionalCostValues) {
+        final List<OptionalCostValue> costs = super.chooseOptionalCosts(payer, chosen, optionalCostValues);
+        if (SpecialCardAi.MirrorUniverseIntrusion.NAME.equals(ComputerUtilAbility.getAbilitySourceName(chosen))
+                && !SpecialCardAi.MirrorUniverseIntrusion.kickPays(payer, chosen)) {
+            // Dead-card batch 5, row 20: only one variant is judged (ComputerUtilAbility:439-442). Drop a kick that
+            // Clone Legion's floors would refuse, so the plain cast is the one offered. Every other card keeps super's list.
+            costs.removeIf(c -> c.getType() == OptionalCost.Kicker1);
+        }
+        return costs;
     }
 
     /* (non-Javadoc)

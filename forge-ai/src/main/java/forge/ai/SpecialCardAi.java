@@ -9658,6 +9658,24 @@ public class SpecialCardAi {
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
 
+        // consider's floors for one player, read without writing a target: no creature with a harmful self-ETB, and
+        // at least MIN_COPIES creatures worth copying worth MIN_COPY_VALUE together. Mirror Universe Intrusion's kicker
+        // choice (dead-card batch 5, row 20) asks it; consider itself is unchanged.
+        private static boolean qualifies(final Player ai, final Player p) {
+            int value = 0;
+            int count = 0;
+            for (final Card c : p.getCreaturesInPlay()) {
+                if (hasHarmfulSelfETB(c)) {
+                    return false;
+                }
+                if (worthCopying(ai, c)) {
+                    value += copyValue(c);
+                    count++;
+                }
+            }
+            return count >= MIN_COPIES && value >= MIN_COPY_VALUE;
+        }
+
         // Left out of both count and value (still copied, just not worth
         // paying for): a 0-toughness body that gets its size from counters
         // (the copy enters as a 0/0 and dies), a card the AI cannot play, and
@@ -42314,6 +42332,69 @@ public class SpecialCardAi {
                     if (re.getMode() == ReplacementType.Draw || re.getMode() == ReplacementType.DrawCards) {
                         return true;
                     }
+                }
+            }
+            return false;
+        }
+    }
+
+    // Mirror Universe Intrusion (dead-card batch 5, row 20; held 357 times and never cast, in Dimir Dilemma Control
+    // (8b6e4685) and Borg Queen, Hateful Legacy (2cd9160f))
+    // {1}{U}{B} Sorcery, kicker {4}{U}{B}: a token copy, with menace, of target creature an opponent controls; kicked,
+    // instead one of each creature target opponent controls. Both halves are in both variants and the kicker only moves
+    // the target counts (plain: one creature, no player; kicked: no creature, one opponent). The inherited
+    // SpellAbilityAi.chkDrawback refused the player half in both (CantPlayAi). CopyPermanentAi calls this class from
+    // three name-gated places: doTriggerNoCost (the plain root's pick, pickCopy), chkDrawback (the sub,
+    // considerPlayerCopy) and chooseOptionalCosts (the kick only when it pays, kickPays). Clone Legion's screens and
+    // floors are called, never edited. Draws no random numbers.
+    public static class MirrorUniverseIntrusion {
+        public static final String NAME = "Mirror Universe Intrusion";
+        public static final int MIN_COPY_VALUE = 190; // copyValue of a vanilla nontoken 3/3 at mana value 3, tapped
+
+        // The sub of either variant. Plain (TargetMax 0): no player target; the root has already picked and
+        // screened its creature (pickCopy). Kicked (TargetMax 1): Clone Legion's player pick, the opponent with two
+        // or more creatures worth copying and a sum of at least 400, with its harmful-ETB veto. Draws no random
+        // numbers.
+        public static AiAbilityDecision considerPlayerCopy(final Player ai, final SpellAbility sa) {
+            if (sa.getMaxTargets() <= 0) {
+                sa.resetTargets();
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            return CloneLegion.consider(ai, sa, false);
+        }
+
+        // The plain cast's target. null = mandatory with nothing screened: the caller falls through to the stock pick.
+        // Mandatory with a screened pick below the floor: that pick. Draws no random numbers.
+        public static AiAbilityDecision pickCopy(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            sa.resetTargets();
+            final CardCollection list = ComputerUtilCard.filterOutFatalCopies(CardUtil.getValidCardsToTarget(sa), ai, true);
+            Card best = null;
+            int bestValue = Integer.MIN_VALUE;
+            for (final Card c : list) {
+                if (!c.isCreature() || !sa.canTarget(c) || !CloneLegion.worthCopying(ai, c) || CloneLegion.hasHarmfulSelfETB(c)) {
+                    continue;
+                }
+                final int value = CloneLegion.copyValue(c);
+                if (value > bestValue) { // strict: the first of equals in list order
+                    best = c;
+                    bestValue = value;
+                }
+            }
+            if (best == null) {
+                return mandatory ? null : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (bestValue < MIN_COPY_VALUE && !mandatory) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            sa.getTargets().add(best);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // Some opponent we can target passes Clone Legion's floors. Reads the board only and writes no target.
+        public static boolean kickPays(final Player ai, final SpellAbility sa) {
+            for (final Player p : ai.getOpponents()) {
+                if (p.canBeTargetedBy(sa) && CloneLegion.qualifies(ai, p)) {
+                    return true;
                 }
             }
             return false;
