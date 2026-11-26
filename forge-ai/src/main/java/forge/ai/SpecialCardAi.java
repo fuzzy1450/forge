@@ -46491,6 +46491,109 @@ public class SpecialCardAi {
         }
     }
 
+    // Nightmare Unmaking (dead-card batch 5, row 18; Merciless Rage, Fae Dominion, Obscura Operation)
+    // "Choose one: exile each creature with power greater than the number of cards in your hand; or each creature with
+    // power less than that number." Kept off by AI:RemoveDeck:All, and under Flat MC never approved
+    // (AiController.isFlatMcOnlyPlay) nor discovered (a Charm of ChangeZoneAll is PlayKind.OTHER). Readmitted only as the
+    // owner's own paid hand cast in our own main phase on an empty stack, when one mode exiles at least NET_FLOOR more
+    // creature value of the opponents' than of ours and ours is at most half of theirs. The hand count is the one the
+    // spell resolves with: our hand without this card. Draws nothing.
+    public static class NightmareUnmaking {
+        public static final String NAME = "Nightmare Unmaking";
+        static final String GT = "Creature.powerGTX";
+        static final String LT = "Creature.powerLTX";
+        // evaluateCreature units: a vanilla nontoken 2/2 is about 160, so one opposing 4/4 flyer clears it alone
+        static final int NET_FLOOR = 250;
+
+        // the owner's hand cast of the paper card, whatever its cost (a free alternative-cost copy included)
+        static boolean isHandCastShape(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && sa.isSpell() && sa.getParent() == null && !sa.isCastFromPlayEffect() && !sa.isCopied()
+                    && sa.getApi() == ApiType.Charm
+                    && ai.equals(host.getOwner()) && ai.equals(host.getController()) && host.isInZone(ZoneType.Hand);
+        }
+
+        // readmit's key: the paid hand cast only
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            return isHandCastShape(ai, sa) && !sa.hasParam("WithoutManaCost");
+        }
+
+        // the X the spell resolves with: cards we own in our hand, this one gone to the stack
+        public static int handAtResolution(final Player ai, final Card host) {
+            int n = CardLists.count(ai.getCardsIn(ZoneType.Hand), c -> ai.equals(c.getOwner()));
+            return host.isInZone(ZoneType.Hand) ? n - 1 : n;
+        }
+
+        // value(opponents' exiled) - value(ours exiled) for one mode; our commanders count double (tax, tempo)
+        static int[] values(final Player ai, final int h, final boolean greater) {
+            int opp = 0, ours = 0;
+            for (final Card c : CardLists.filter(ai.getGame().getCardsIn(ZoneType.Battlefield), CardPredicates.CREATURES)) {
+                final int p = c.getNetPower();
+                if (greater ? p <= h : p >= h) {
+                    continue;
+                }
+                final int v = ComputerUtilCard.evaluateCreature(c);
+                if (ai.equals(c.getController())) {
+                    ours += c.isCommander() ? 2 * v : v;
+                } else if (c.getController() != null && c.getController().isOpponentOf(ai)) {
+                    opp += v;
+                }
+            }
+            return new int[] { opp, ours };
+        }
+
+        // GT, LT, or null: the mode that clears both floors with the larger net (ties: GT)
+        public static String plan(final Player ai, final Card host) {
+            final int h = handAtResolution(ai, host);
+            final int[] g = values(ai, h, true);
+            final int[] l = values(ai, h, false);
+            final boolean gOk = g[0] - g[1] >= NET_FLOOR && 2 * g[1] <= g[0];
+            final boolean lOk = l[0] - l[1] >= NET_FLOOR && 2 * l[1] <= l[0];
+            if (gOk && (!lOk || g[0] - g[1] >= l[0] - l[1])) {
+                return GT;
+            }
+            return lOk ? LT : null;
+        }
+
+        static boolean inWindow(final Player ai) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            return game.getStack().isEmpty() && ph.isPlayerTurn(ai)
+                    && (ph.is(PhaseType.MAIN1) || ph.is(PhaseType.MAIN2));
+        }
+
+        // RemoveDeckFilter.readmit's case: shape, window, plan, no live reservation, real mana
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            return isOwnHandCast(ai, sa) && inWindow(ai) && plan(ai, sa.getHostCard()) != null
+                    && RemoveDeckFilter.noManaHeld(ai, true) && CommanderCastCeiling.affordable(ai, sa);
+        }
+
+        // CharmAi's route: the owner's hand cast, paid or free (the walk approves a free alternative-cost copy through
+        // its original's readmit, AiController 4322 via madeFrom), whatever the window (a decline is an empty list)
+        public static boolean routes(final Player ai, final SpellAbility sa) {
+            return isHandCastShape(ai, sa);
+        }
+
+        // the planned mode, or empty (CharmAi then answers CantPlayAi): never a random one
+        public static List<AbilitySub> chooseModes(final Player ai, final SpellAbility sa, final List<AbilitySub> choices) {
+            if (!inWindow(ai)) {
+                return new ArrayList<>();
+            }
+            final String mode = plan(ai, sa.getHostCard());
+            final List<AbilitySub> out = new ArrayList<>();
+            if (mode != null) {
+                for (final AbilitySub sub : choices) {
+                    if (mode.equals(sub.getParam("ChangeType"))) {
+                        out.add(sub);
+                        break;
+                    }
+                }
+            }
+            return out;
+        }
+    }
+
     // Not Dead After All (dead-card batch 3, row 88)
     // {B} Instant. "Until end of turn, target creature you control gains 'When this creature dies,
     // return it to the battlefield tapped under its owner's control, then create a Wicked Role token
@@ -51178,6 +51281,8 @@ public class SpecialCardAi {
                     return JacesArchivist.readmit(ai, sa);
                 case WhirlpoolWhelm.NAME:                // batch 5, row 39
                     return WhirlpoolWhelm.readmit(ai, sa);
+                case NightmareUnmaking.NAME:             // batch 5, row 18
+                    return NightmareUnmaking.readmit(ai, sa);
                 default:
                     return false;
             }

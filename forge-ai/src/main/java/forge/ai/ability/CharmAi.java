@@ -136,6 +136,17 @@ public class CharmAi extends SpellAbilityAi {
                 Collections.shuffle(choices, MyRandom.getRandom());
             }
             chosenList = SpecialCardAi.SecretIdentity.chooseModes(ai, sa, choices);
+        } else if (SpecialCardAi.NightmareUnmaking.routes(ai, sa)) {
+            // Dead-card batch 5, row 18. Under Flat MC A reached the stock else below for the owner's hand cast at
+            // every evaluation (canPlayAndPayFor runs before isFlatMcOnlyPlay): its shuffle, then chooseOptionsAi
+            // asking ChangeZoneAllAi.canPlay of each mode (run-away draw, value test, Main 1 refusal, coin), with X
+            // read one too high. This branch draws that same shuffle first, then the card's own chooser, which draws
+            // nothing, picks the planned mode or none; the stock path's later draws are dropped, which only this
+            // card's own paths take. A free alternative-cost copy routes here too; copies and Play-effect casts do not.
+            if (num < choices.size()) {
+                Collections.shuffle(choices, MyRandom.getRandom());
+            }
+            chosenList = SpecialCardAi.NightmareUnmaking.chooseModes(ai, sa, choices);
         } else {
             // only randomize if not all possible together
             if (num < choices.size()) {
