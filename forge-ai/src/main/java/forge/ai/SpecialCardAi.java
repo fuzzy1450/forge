@@ -62479,7 +62479,20 @@ public class SpecialCardAi {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlaySa);
             }
             if (game.getStack().isEmpty()) {
-                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                // Dead-card batch 5, row 11: the proactive trade, in our own Main 2 only, on Mass
+                // Polymorph's own floor (the same exile, the same DigUntil count; ours returns at this
+                // turn's end step, so nothing misses a combat). An Aura of ours on one of them would be
+                // lost for nothing the floor counts. RNG-free, as the rest of this rule.
+                final CardCollectionView board = AbilityUtils.filterListByType(
+                        ai.getCardsIn(ZoneType.Battlefield), sa.getParam("ChangeType"), sa);
+                for (final Card c : board) {
+                    for (final Card aura : c.getEnchantedBy()) {
+                        if (ai.equals(aura.getController())) {
+                            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                        }
+                    }
+                }
+                return MassPolymorph.consider(ai, sa);
             }
             final SpellAbility top = game.getStack().peekAbility();
             if (top == null || top.getActivatingPlayer() == null || !top.getActivatingPlayer().isOpponentOf(ai)) {

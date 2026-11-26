@@ -1959,11 +1959,60 @@ public final class FlatMonteCarloPicker {
                 playOut(simGame, simAi, playoutPlays);
             }
         }
+        playDestinyReturn(simGame, simAi);
         final Long own = valueAtSecondMain(simGame, simAi, cand, cfg, true);
         if (cfg.opponentLookaheadPercent <= 0 || own == null || own == WIN_VALUE || own == LOSS_VALUE) {
             return own;
         }
         return withOpponentTurn(simGame, simAi, cand, cfg, playoutPlays, own);
+    }
+
+    /** Dead-card batch 5, row 11: the card whose exile returns at the next end step. */
+    static final String SYNTHETIC_DESTINY = "Synthetic Destiny";
+
+    /**
+     * Whether the copy holds a Synthetic Destiny return of {@code simAi}'s that has not fired yet: a delayed
+     * Phase trigger for the end step, hosted by the card and spawned by a spell {@code simAi} cast. Read the way
+     * DelayedLoss reads its debts (DelayedLoss.java:384-397). No random draw, no write.
+     */
+    static boolean destinyReturnPending(final Game simGame, final Player simAi) {
+        for (final Trigger t : simGame.getTriggerHandler().getDelayedTriggersView()) {
+            if (t.getMode() != TriggerType.Phase || !"End of Turn".equals(t.getParam("Phase"))) {
+                continue;
+            }
+            final Card host = t.getHostCard();
+            if (host == null || !SYNTHETIC_DESTINY.equals(host.getName())) {
+                continue;
+            }
+            final SpellAbility spawn = t.getSpawningAbility();
+            if (spawn != null && simAi.equals(spawn.getActivatingPlayer())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Before a line is scored: when a Synthetic Destiny return of ours is pending and the copy is before an end
+     * step, play on to the end step and resolve the stack, so that the line is scored with the creatures it gets
+     * back and not with an exiled board. devAdvanceToPhase stops right after the end step's onPhaseBegin, where
+     * the delayed trigger has fired but not resolved (PhaseHandler.java:1379-1393 and :500-504), hence the one
+     * resolveStack after it (GameSimulator.java:450-483 puts the waiting triggers on the stack first).
+     */
+    static void playDestinyReturn(final Game simGame, final Player simAi) {
+        if (simGame.isGameOver() || !destinyReturnPending(simGame, simAi)) {
+            return;
+        }
+        final PhaseHandler ph = simGame.getPhaseHandler();
+        if (!ph.getPhase().isBefore(PhaseType.END_OF_TURN)) {
+            return; // in an end step or cleanup the return waits for the next end step: nothing to play now
+        }
+        final Player opp = simAi.getWeakestOpponent();
+        if (!ph.devAdvanceToPhase(PhaseType.END_OF_TURN, () -> GameSimulator.resolveStack(simGame, opp))
+                || simGame.isGameOver()) {
+            return;
+        }
+        GameSimulator.resolveStack(simGame, opp);
     }
 
     // ------------------------------------------------------------------------------------------------ attacks
@@ -2110,6 +2159,7 @@ public final class FlatMonteCarloPicker {
                 playOut(simGame, simAi, playoutPlays);
             }
         }
+        playDestinyReturn(simGame, simAi);
         return valueAtSecondMain(simGame, simAi, cand, cfg, true);
     }
 
@@ -2206,6 +2256,7 @@ public final class FlatMonteCarloPicker {
         if (!simGame.isGameOver()) {
             GameSimulator.resolveStack(simGame, simOpp);
         }
+        playDestinyReturn(simGame, simAi);
         final PhaseHandler ph = simGame.getPhaseHandler();
         if (!simGame.isGameOver() && ph.getPhase().isBefore(PhaseType.END_OF_TURN)) {
             ph.devAdvanceToPhase(PhaseType.END_OF_TURN, () -> GameSimulator.resolveStack(simGame, simOpp));
@@ -2238,6 +2289,7 @@ public final class FlatMonteCarloPicker {
             ph.devAdvanceToPhase(PhaseType.MAIN2, () -> GameSimulator.resolveStack(simGame, simOpp));
             playOut(simGame, simAi, playoutPlays);
         }
+        playDestinyReturn(simGame, simAi);
         return valueAtSecondMain(simGame, simAi, cand, cfg, true);
     }
 
@@ -3064,6 +3116,7 @@ public final class FlatMonteCarloPicker {
                 playOut(simGame, simAi, playoutPlays);
             }
         }
+        playDestinyReturn(simGame, simAi);
         return valueAtSecondMain(simGame, simAi, cand, cfg, true);
     }
 
