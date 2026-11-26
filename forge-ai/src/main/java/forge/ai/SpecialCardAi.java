@@ -65717,6 +65717,17 @@ public class SpecialCardAi {
         }
     }
 
+    // The Third Doctor (dead-card batch 5, row 32). The RNG-free cast ceiling for AiController's 5B block:
+    // G1 plus Hall's condition over {G}{U} (AniktheaHandOfErebos.castAffordable, called not edited).
+    // Holds nothing, remembers nothing, draws nothing.
+    public static class TheThirdDoctor {
+        public static final String NAME = "The Third Doctor";
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return AniktheaHandOfErebos.castAffordable(ai, sa);
+        }
+    }
+
     // The Water Crystal (dead-card batch 4, row 5; deck review 2026-10-17)
     // "{4}{U}{U}, {T}: Each opponent mills cards equal to the number of cards in your hand", and its own
     // replacement "If an opponent would mill one or more cards, they mill that many cards plus four

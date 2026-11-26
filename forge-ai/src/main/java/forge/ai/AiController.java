@@ -1533,6 +1533,18 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 5, row 32: The Third Doctor. canPlaySa approves the cast now that the script's AILogic$ Clue
+        // lets its enters-trigger token choice through checkETBEffectsPreparedCard's dry run; A declined it inside
+        // canPlaySa (BadEtbEffects at saSideEffects), so canPayCost never ran for it, and every window B now declines
+        // must draw nothing either. Binds only where A vetoed: neither simulation seat, the trigger not disabled. G1
+        // plus Hall over {G}{U}, CantAfford. A name compare: inert for every other SA.
+        if (sa.isSpell() && host != null && SpecialCardAi.TheThirdDoctor.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)
+                && !SpecialCardAi.TheThirdDoctor.castAffordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {
