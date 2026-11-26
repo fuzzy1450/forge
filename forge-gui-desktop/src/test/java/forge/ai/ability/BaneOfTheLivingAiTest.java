@@ -69,6 +69,45 @@ public class BaneOfTheLivingAiTest extends AITest {
     }
 
     @Test
+    public void faceDownCastRefusedWithTwoSwamps() {
+        // the face-down cast's mana floor: two Swamps do not pay {3}, so the cast stays a play for the rollouts and the
+        // refusal draws nothing
+        Game game = setup();
+        Player ai = ai(game);
+        Card bane = addCardToZone(CARD, ai, ZoneType.Hand);
+        swamps(ai, 2);
+        at(game, PhaseType.MAIN2, ai);
+        SpellAbility down = faceDownCastOf(bane, ai);
+        long draws = Scoped.under(new SimScope(1L), () -> {
+            long before = MyRandom.callCount();
+            AssertJUnit.assertFalse("the face-down cast is readmitted on two Swamps",
+                    SpecialCardAi.RemoveDeckFilter.readmit(ai, down));
+            return MyRandom.callCount() - before;
+        });
+        AssertJUnit.assertEquals("the refusal drew", 0L, draws);
+        AssertJUnit.assertTrue("the face-down cast is no Flat MC-only play", brains(ai).isFlatMcOnlyPlay(down));
+    }
+
+    @Test
+    public void faceDownCastWaitsInMainOne() {
+        // the face-down cast at full price waits for our Main 2: four Swamps in our Main 1, refused by the row and the
+        // walk; the same board in our Main 2 is readmitted
+        Game game = setup();
+        Player ai = ai(game);
+        Card bane = addCardToZone(CARD, ai, ZoneType.Hand);
+        swamps(ai, 4);
+        at(game, PhaseType.MAIN1, ai);
+        SpellAbility down = faceDownCastOf(bane, ai);
+        AssertJUnit.assertFalse("the face-down cast is readmitted in our Main 1", readmits(ai, down));
+        List<SpellAbility> extras = new ArrayList<>();
+        List<SpellAbility> approved = walk(ai, List.of(down), extras);
+        AssertJUnit.assertFalse("the walk approves the face-down cast in our Main 1", approved.contains(down));
+
+        at(game, PhaseType.MAIN2, ai);
+        AssertJUnit.assertTrue("the face-down cast in our Main 2 is not readmitted", readmits(ai, down));
+    }
+
+    @Test
     public void flipsAtXTwoIntoThreeOpposingTwoTwos() {
         // red before the row: canPlayAndPayFor approved the flip with no X chosen (-0/-0)
         Game game = setup();
