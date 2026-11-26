@@ -24,6 +24,7 @@ import forge.ai.ability.AnimateAi;
 import forge.ai.ability.CannotPlayAi;
 import forge.ai.ability.FightAi;
 import forge.ai.ability.ProtectAi;
+import forge.ai.ability.SacrificeWorth;
 import forge.ai.ability.TokenAi;
 import forge.ai.combo.ComboExecute;
 import forge.ai.combo.ComboFetch;
@@ -15812,6 +15813,160 @@ public class SpecialCardAi {
                 }
             }
             return false;
+        }
+    }
+
+    // Disciple of Bolas (dead-card batch 5, row 13)
+    // "When Disciple of Bolas enters, sacrifice another creature. You gain X life and draw X cards,
+    // where X is that creature's power." ({3}{B} 2/1.) Its AI:RemoveDeck:All hint kept it off the
+    // heuristics, and under Flat MC the walk never approved it (isFlatMcOnlyPlay: hinted, no readmit
+    // row) nor discovered it (a creature spell is PlayKind.CREATURE, offered only with broad
+    // discovery). Behind the hint the enters dry run (checkETBEffects -> SacrificeAi.doTriggerNoCost)
+    // approved only with another creature that has SacMe or evaluates <= 135, and the resolution
+    // chooser gave up our worst body, often a 0- or 1-power token, so X was 0 or 1.
+    // The G3 readmit case admits the owner's own hand cast in our own Main 2 with {3}{B} spare
+    // (HonestMana, held sources skipped) when pick names a creature; the SacrificeAi branch judges
+    // the dry run on that pick (no pick: the stock answer); the ComputerUtil branch sacrifices it at
+    // resolution (no pick: the stock pick, the sacrifice being mandatory).
+    // pick: over the candidates, skip our commander, a creature carrying our own Aura, a key card of
+    // our combo or commander plan, a creature whose draw would leave fewer than four cards in the
+    // library (DrawAi's own "don't deck yourself" margin) and one an opponent's Sacrificed trigger
+    // punishes (Tergrid, Mayhem Devil); take the highest gain = kept cards * CARD + power * LIFE -
+    // SacrificeWorth.cost, ties to the lower evaluation, then game order; null unless the gain and
+    // the power are both above 0. Kept cards are the drawn ones the hand keeps past cleanup.
+    // Reads only: no random number, no SVar, no memo.
+    public static class DiscipleOfBolas {
+        public static final String NAME = "Disciple of Bolas";
+        static final int CARD = 110;           // SacrificeWorth.CARD (package-private there): a card drawn
+        static final int LIFE = 4;             // SacrificeWorth.LIFE: a point of life
+
+        // RemoveDeckFilter.readmit's case, cheapest checks first
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            if (host == null || !ai.equals(host.getController()) || !ai.equals(host.getOwner())
+                    || host.getRules() == null || !NAME.equals(host.getRules().getName())) {
+                return false; // a theft keeps the filter
+            }
+            if (!sa.isSpell() || sa.getApi() != ApiType.PermanentCreature || sa.isCastFromPlayEffect()
+                    || sa.isCopied() || !host.isInZone(ZoneType.Hand)) {
+                return false;
+            }
+            if (!ai.canCastSorcery() || !ai.getGame().getPhaseHandler().is(PhaseType.MAIN2, ai)
+                    || !RemoveDeckFilter.noManaHeld(ai, true)) {
+                return false;
+            }
+            if (!fits(ai, sa)) {
+                return false;
+            }
+            return pick(ai, host, candidates(ai, sa)) != null;
+        }
+
+        // the root trigger ability on a host whose PAPER card is the Disciple (a Clone copying it reads
+        // Clone's rules: the stock path), controlled by ai: the key of the SacrificeAi and ComputerUtil
+        // branches; the dry run's copy (AiController.checkETBEffectsPreparedCard sets its trigger) and the
+        // resolving TrigSac both answer to it
+        public static boolean isOwnTrigger(final Player ai, final SpellAbility sa) {
+            if (sa == null || sa.getApi() != ApiType.Sacrifice || sa.getRootAbility() != sa || !sa.isTrigger()) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && ai.equals(host.getController());
+        }
+
+        // the enters dry run: WillPlay when pick names a creature, else null (the caller's stock answer)
+        public static AiAbilityDecision considerTrigger(final Player ai, final SpellAbility sa) {
+            if (pick(ai, sa.getHostCard(), candidates(ai, sa)) != null) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            return null;
+        }
+
+        // the resolution's pick among the effect's own list; null falls through to the stock pick
+        public static Card chooseSacrifice(final Player ai, final SpellAbility sa, final CardCollectionView cardlist) {
+            return pick(ai, sa.getHostCard(), cardlist);
+        }
+
+        // the creature to give up, or null
+        public static Card pick(final Player ai, final Card host, final Iterable<Card> candidates) {
+            final int library = ai.getCardsIn(ZoneType.Library).size();
+            int others = 0;
+            for (final Card h : ai.getCardsIn(ZoneType.Hand)) {
+                if (host == null || h.getId() != host.getId()) {
+                    others++;
+                }
+            }
+            final AiController brain = ai.getController() instanceof PlayerControllerAi
+                    ? ((PlayerControllerAi) ai.getController()).getAi() : null;
+            Card best = null;
+            int bestGain = 0;
+            int bestEval = 0;
+            for (final Card c : candidates) {
+                if (c.isCommander() || !CardLists.filterControlledBy(c.getEnchantedBy(), ai).isEmpty()) {
+                    continue;
+                }
+                if (brain != null && (brain.deckPlan(ai).combos.isKeyCard(c) || brain.deckPlan(ai).commander.isKeyCard(c))) {
+                    continue;
+                }
+                final int power = Math.max(0, c.getNetPower());
+                final int drawn = ai.canDraw() ? StaticAbilityCantDraw.canDrawAmount(ai, power) : 0;
+                if (drawn > 0 && drawn >= library - 3) {
+                    continue; // DrawAi's "don't deck yourself" margin
+                }
+                if (punished(ai, c)) {
+                    continue;
+                }
+                final int kept = ai.isUnlimitedHandSize() ? drawn : Math.min(drawn, Math.max(0, ai.getMaxHandSize() - others));
+                final int gain = kept * CARD + power * LIFE - SacrificeWorth.cost(ai, c);
+                final int eval = ComputerUtilCard.evaluateCreature(c);
+                if (best == null || gain > bestGain || (gain == bestGain && eval < bestEval)) {
+                    best = c;
+                    bestGain = gain;
+                    bestEval = eval;
+                }
+            }
+            if (best == null || bestGain <= 0 || best.getNetPower() <= 0) {
+                return null;
+            }
+            return best;
+        }
+
+        // another creature of ours the Sacrifice can take, built as SacrificeWorth.confirm builds its list
+        private static CardCollection candidates(final Player ai, final SpellAbility sa) {
+            return CardLists.filter(AbilityUtils.filterListByType(new CardCollection(ai.getCardsIn(ZoneType.Battlefield)),
+                    "Creature.Other", sa), CardPredicates.canBeSacrificedBy(sa, true));
+        }
+
+        // an opponent's Sacrificed trigger, on the battlefield or in the Command zone and working where it
+        // sits, that matches us sacrificing c (Tergrid takes a nontoken one, Mayhem Devil pings for any)
+        private static boolean punished(final Player ai, final Card c) {
+            final Game game = ai.getGame();
+            for (final Card p : game.getCardsIn(Arrays.asList(ZoneType.Battlefield, ZoneType.Command))) {
+                final Player opp = p.getController();
+                if (opp == null || !opp.isOpponentOf(ai)) {
+                    continue;
+                }
+                for (final Trigger t : p.getTriggers()) {
+                    if (t.zonesCheck(game.getZoneOf(p)) && t.getMode() == TriggerType.Sacrificed
+                            && t.matchesValidParam("ValidPlayer", ai) && t.matchesValidParam("ValidCard", c)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // Magus of the Wheel's fits (a private copy, per the frozen-infrastructure rule), black for red:
+        // the cost in test mode (CostAdjustment only) within G2, held sources skipped
+        private static boolean fits(final Player ai, final SpellAbility sa) {
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final int total = cost.getConvertedManaCost();
+            final int black = cost.getUnpaidShards(forge.card.mana.ManaCostShard.BLACK);
+            if (total <= 0 && black <= 0) {
+                return true; // free: nothing to count
+            }
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            return mana.total() >= total && mana.colour(MagicColor.BLACK) >= black;
         }
     }
 
@@ -51517,6 +51672,8 @@ public class SpecialCardAi {
                     return NightmareUnmaking.readmit(ai, sa);
                 case GoblinBombardment.NAME:             // batch 5, row 1
                     return GoblinBombardment.readmit(ai, sa);
+                case DiscipleOfBolas.NAME:               // batch 5, row 13
+                    return DiscipleOfBolas.readmit(ai, sa);
                 default:
                     return false;
             }

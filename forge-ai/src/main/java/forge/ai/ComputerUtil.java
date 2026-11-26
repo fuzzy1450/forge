@@ -1120,6 +1120,17 @@ public class ComputerUtil {
             }
         }
 
+        // Disciple of Bolas (dead-card batch 5, row 13): its own enters sacrifice gives up the creature
+        // whose power buys the most (DiscipleOfBolas.pick: power * (card + life) over what it is worth),
+        // the one its cast and its dry run were judged on, not the worst body. Deterministic, no draw.
+        if (amount == 1 && !destroy && !isOptional && SpecialCardAi.DiscipleOfBolas.isOwnTrigger(ai, source)) {
+            final Card pick = SpecialCardAi.DiscipleOfBolas.chooseSacrifice(ai, source, cardlist);
+            if (pick != null) {
+                sacrificed.add(pick);
+                return sacrificed;
+            }
+        }
+
         // Scapeshift (dead-card batch 4, wave 5, row 31): the owner's own resolution sacrifices only the
         // lands the swap can spare (tapped; no creature land, Field of the Dead, enchanted, multi-mana or
         // static-ability land; at most what the library replaces). The stock pick below takes every land.

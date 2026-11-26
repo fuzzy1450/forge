@@ -62,6 +62,15 @@ public class SacrificeAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision doTriggerNoCost(Player ai, SpellAbility sa, boolean mandatory) {
+        if (!mandatory && SpecialCardAi.DiscipleOfBolas.isOwnTrigger(ai, sa)) {
+            // Dead-card batch 5, row 13: the enters dry run (checkETBEffects) is judged on the creature the
+            // resolution chooser will give up (DiscipleOfBolas.pick), not on stock's "evaluates <= 135".
+            // No pick: the stock answer below, unchanged.
+            final AiAbilityDecision disciple = SpecialCardAi.DiscipleOfBolas.considerTrigger(ai, sa);
+            if (disciple != null) {
+                return disciple;
+            }
+        }
         if (!mandatory && sa.isKeyword(Keyword.EXPLOIT) && sa.getHostCard() != null
                 && SpecialCardAi.OverchargedAmalgam.NAME.equals(sa.getHostCard().getName())) {
             // Overcharged Amalgam: the optional exploit is decided again at resolution, where
