@@ -361,6 +361,9 @@ public final class StackLoops {
     static final String DUALCASTER = "Dualcaster Mage";
     static final String TWINFLAME = "Twinflame";
     private static final int DUAL_TOKENS = 40;
+    /** The Twinflame copies a turn at most (merge 2026-11-26, MR-15): the token count alone is the board's, which an
+     *  opponent's static that kills each token as it enters (Virulent Plague) holds at none. */
+    private static final int TWIN_COPIES = 40;
 
     private static int redSources(final Player ai) {
         int n = 0;
@@ -479,9 +482,12 @@ public final class StackLoops {
         for (SpellAbility s = copy; s != null; s = s.getSubAbility()) {
             s.clearTargets();
         }
-        final boolean go = dualcasterPower(ai) < dualcasterNeed(ai) && dualcasterTokens(ai) < DUAL_TOKENS;
+        final boolean go = dualcasterPower(ai) < dualcasterNeed(ai) && dualcasterTokens(ai) < DUAL_TOKENS
+                && rounds(ai, TWINFLAME) < TWIN_COPIES;
         if (go && (!copy.canTarget(mage) || !copy.getTargets().add(mage))) {
             copy.clearTargets();
+        } else if (go) {
+            noteRound(ai, TWINFLAME);
         }
         VetoLog.note(ai, "twinflame-loop | " + dualcasterTokens(ai) + " tokens, power " + dualcasterPower(ai) + " of "
                 + dualcasterNeed(ai) + (go ? ", one more" : ", the chain ends"));
@@ -492,13 +498,19 @@ public final class StackLoops {
 
     static final String WITHERBLOOM = "Witherbloom Apprentice";
     static final String CHAIN = "Chain of Smog";
+    /** The Chain copies a turn at most (merge 2026-11-26, MR-15). */
+    private static final int CHAIN_COPIES = 60;
 
     /**
      * Witherbloom Apprentice with Chain of Smog: the AI aims the Chain at itself with nothing else in hand, so nothing is
      * discarded, and copies it for itself again and again. Every copy is a spell copied, and Witherbloom drains one for it.
+     * Only against an opponent who can lose life (Platinum Emperion's cannot change), and for {@value #CHAIN_COPIES}
+     * copies a turn at most (MR-15).
      */
     public static boolean chainLoop(final Player ai) {
-        if (LoopRunner.inPlay(ai, WITHERBLOOM) == null || firstOpponentOf(ai) == null) {
+        final Player opp = firstOpponentOf(ai);
+        if (LoopRunner.inPlay(ai, WITHERBLOOM) == null || opp == null || !opp.canLoseLife()
+                || rounds(ai, CHAIN) >= CHAIN_COPIES) {
             return false;
         }
         for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
@@ -507,6 +519,14 @@ public final class StackLoops {
             }
         }
         return true;
+    }
+
+    /**
+     * Whether Witherbloom Apprentice's chain has gone its {@value #CHAIN_COPIES} copies this turn: the next copy is
+     * declined (SpecialCardAi.ChainOfSmog), where the stock row would copy again whenever the hand is empty (MR-15).
+     */
+    public static boolean chainSpent(final Player ai) {
+        return LoopRunner.inPlay(ai, WITHERBLOOM) != null && rounds(ai, CHAIN) >= CHAIN_COPIES;
     }
 
     private static SpellAbility chainStart(final Player ai, final List<SpellAbility> candidates, final Predicate<SpellAbility> approve) {
@@ -541,6 +561,7 @@ public final class StackLoops {
             copy.clearTargets();
             return false;
         }
+        noteRound(ai, CHAIN);
         return true;
     }
 
