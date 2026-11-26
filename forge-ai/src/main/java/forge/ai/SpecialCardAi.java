@@ -72001,6 +72001,45 @@ public class SpecialCardAi {
         }
     }
 
+    // World at War (dead-card batch 5, row 48)
+    // "After the second main phase this turn, there's an additional combat phase followed by an
+    // additional main phase. At the beginning of that combat, untap all creatures that attacked this
+    // turn. Rebound." A root AddPhase spell: AddPhaseAi.canPlay refused every one (CantPlayAi), so
+    // the paid hand cast was never approved and Flat MC never offered it. AddPhaseAi.canPlay hands
+    // this card alone to consider; the rebound cast from exile keeps its stock path (doTriggerNoCost,
+    // the default checkApiLogic). Draws no random numbers, writes no state.
+    public static class WorldAtWar {
+        public static final String NAME = "World at War";
+        public static final int MIN_ATTACKERS = 2;  // two creatures that attacked this turn ...
+        public static final int MIN_POWER = 4;      // ... or one hitting for 4 or more
+
+        // Our own first post-combat main phase, empty stack: the creatures that attacked this turn are known, the
+        // extra combat comes after this phase and untaps them. Draws no random numbers.
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            // the restriction check of SpellAbilityAi.canPlay, which AddPhaseAi's override replaces
+            if (sa.getRestrictions() != null && !sa.getRestrictions().canPlay(sa.getHostCard(), sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlaySa);
+            }
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            final Card host = sa.getHostCard();
+            if (host == null || !ph.isPlayerTurn(ai) || !ph.is(PhaseType.MAIN2) || !ph.beforeFirstPostCombatMainEnd()
+                    || !game.getStack().isEmpty()) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            final CardCollection again = CardLists.getValidCards(ai.getCreaturesInPlay(), "Creature.attackedThisTurn",
+                    ai, host, sa);
+            int power = 0;
+            for (final Card c : again) {
+                power += Math.max(0, c.getNetCombatDamage());
+            }
+            if (again.isEmpty() || (again.size() < MIN_ATTACKERS && power < MIN_POWER) || power <= 0) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+    }
+
     // Wrath of the Skies (dead-card batch 3, row 29)
     // "{X}{W}{W} Sorcery. You get X {E}, then you may pay any amount of {E}. Destroy each artifact,
     // creature, and enchantment with mana value less than or equal to the amount of {E} paid this
