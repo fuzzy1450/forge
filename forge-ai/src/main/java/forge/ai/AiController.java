@@ -1423,6 +1423,21 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 5, row 10: Blastoneuron. AITgtOwnCards$ True on its enters trigger lets
+        // checkETBEffectsPreparedCard's dry run take our own graveyard creature card (ChangeZoneAi.isPreferredTarget's
+        // opponents-only exile filter is skipped), so canPlaySa approves where A answered BadEtbEffects at saSideEffects
+        // after the same draws, and canPayCost never ran for it. The block binds only in those windows (neither
+        // simulation, trigger not disabled): there G1 refuses a window real mana cannot pay, drawing nothing, before
+        // canPayCost's isManaSourceReserved rolls. Placed after canPlaySa, so B has made exactly A's evaluation first,
+        // and after the Cyberdrive Awakener block. Own paid casts; a Play-effect cast never comes here. G1 under G4's
+        // contract, called not edited. A name compare: inert for every other SA. See the class comment.
+        if (sa.isSpell() && host != null && SpecialCardAi.Blastoneuron.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)
+                && !SpecialCardAi.CommanderCastCeiling.affordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {

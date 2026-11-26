@@ -5393,6 +5393,39 @@ public class SpecialCardAi {
         }
     }
 
+    // Blastoneuron (dead-card batch 5, row 10; five mono-black graveyard and aristocrats decks)
+    // {3}{B} Creature 2/2, flying. "When this creature enters, exile target creature card with mana value 3 or less
+    // from your graveyard. Create a token that's a copy of it. That token gains haste. Sacrifice it at the beginning of
+    // the next end step. Whenever one or more cards leave your graveyard, each opponent loses 1 life and you gain 1
+    // life." Held 572 times and never cast by its owner. The gate: the cast-time dry run of its enters trigger
+    // (AiController.checkETBEffectsPreparedCard, doTrigger(exSA, false) -> ChangeZoneAi.knownOriginTriggerAI ->
+    // isPreferredTarget) took the exile branch, whose opponents-only filter (ChangeZoneAi.isPreferredTarget, "if
+    // (!sa.hasParam("AITgtOwnCards")) list = CardLists.filterControlledBy(list, ai.getOpponents())") emptied a list of
+    // which every legal target is ours (ValidTgts$ Creature.YouOwn+cmcLE3), so the dry run failed and saSideEffects
+    // vetoed every cast with a target BadEtbEffects (with none, LegalityGuard.etbWithoutTarget refuses, unchanged).
+    // The script's AITgtOwnCards$ True (the hint of the own-graveyard exiles: Deathrite Shaman, Boneyard Parley, Grave
+    // Robbers) skips that filter; the pick is then getBestAI of our own creature cards of mana value 3 or less
+    // (isPreferredTarget's Graveyard-to-Exile branch, getBestCreatureAI), at cast time and on the stack alike.
+    // The floor, in AiController.canPlayAndPayForFace after canPlaySa and after the Cyberdrive Awakener block: G1
+    // (CommanderCastCeiling.affordable, called unchanged under G4's contract), CantAfford, only where A vetoed: a seat
+    // on neither simulation, the trigger not disabled (CyberdriveAwakener.triggerDisabled, called, not copied).
+    // RNG parity: the block binds only where A declined inside canPlaySa, after the same draws, and A drew nothing after
+    // that decline; B makes A's whole evaluation first, then only reads, and a G1 decline returns before canPayCost's
+    // isManaSourceReserved rolls, so a held unpayable window keeps A's stream. B's first new draw is canPayCost's, in a
+    // payable window A vetoed: a removed decline, divergent by design. Residual: a hybrid_sim seat whose game copy
+    // fails is a window A vetoed that the block skips, as in the Cyberdrive comment, so B reaches canPayCost there.
+    // Residuals: (R1) at low life prioritizeCreaturesWorthRemovingNow (Default.ai's ACTIVELY_DESTROY_IMMEDIATELY_*
+    // switches) runs on our own graveyard list and can keep an "unblockable threat" alone, so the pick can be weaker
+    // than getBestCreatureAI's: suboptimal, not losing. (a) The trigger is mandatory and single-target: a graveyard
+    // whose only target is a creature whose copy hurts us (an enters sweeper of mana value 3 or less) is still chosen.
+    // (b) The reanimation deck loses the exiled card as a reanimation target; the rollouts weigh the cast against
+    // holding. (e) Cast in our own Main 2 (PermanentAi's default wait) the token's haste is wasted: it is sacrificed at
+    // the end step without attacking; the value is the drain and the copy's own enters and dies triggers. Holds
+    // nothing, remembers nothing.
+    public static class Blastoneuron {
+        public static final String NAME = "Blastoneuron";
+    }
+
     // Blood Rites (dead-card batch 4, row 56, W8; precon:Power Hungry (C13), deck 211, an anchor)
     // "{1}{R}, Sacrifice a creature: Blood Rites deals 2 damage to any target." ({3}{R}{R} Enchantment.)
     // Never cast by its owner from hand on any engine, and never activated: AI:RemoveDeck:All dropped the
