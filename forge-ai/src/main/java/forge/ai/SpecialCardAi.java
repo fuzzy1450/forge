@@ -53937,6 +53937,8 @@ public class SpecialCardAi {
                     return ChampionOfStraySouls.readmit(ai, sa);
                 case BaneOfTheLiving.NAME:               // batch 5, row 28
                     return BaneOfTheLiving.readmit(ai, sa);
+                case TuvokChiefTacticalOfficer.NAME:     // batch 5, row 26
+                    return TuvokChiefTacticalOfficer.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -70636,6 +70638,152 @@ public class SpecialCardAi {
             sa.resetTargets();
             sa.getTargets().add(best);
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+    }
+
+    // Tuvok, Chief Tactical Officer (dead-card batch 5, row 26)
+    // {2}{U} Legendary Creature 2/3, Flash. "When Tuvok enters during the declare attackers step, choose up to two
+    // target attacking creatures. For each of them, you may reselect which player or permanent that creature is
+    // attacking." AI:RemoveDeck:All, kept: with no readmit row a Flat MC seat never approved the cast
+    // (AiController.isFlatMcOnlyPlay) and discovery filed it as a plain creature (broad discovery off); behind that,
+    // checkETBEffects' dry run of the trigger (DB$ ChangeCombatants, TargetMin$ 0, so fully targetable) met
+    // ChangeCombatantsAi's non-mandatory CantPlayAi: BadEtbEffects in every phase.
+    // readmit (RemoveDeckFilter's case): our own regular hand cast, {2}{U} of honest mana (G2, as Misleading
+    // Signpost's), in one of two windows, both on another player's turn with an empty stack. A: the end step of the
+    // player whose turn is right before ours, never our own (with an extra turn queued our own end step has
+    // getNextTurn() == us, and the approval path has no own-turn refusal of its own); the mana is lost at our untap,
+    // so the flash 2/3 a turn early costs nothing a Main 1 cast would not. B (pods): an opponent's declare-attackers
+    // step in which something attacks us, our planeswalker or our battle, and another opponent can take the attack.
+    // ChangeCombatantsAi's name-gated branch answers the trigger, the dry run and the real mandatory one alike, with
+    // chooseRedirects: up to two of those attackers, the most damage to us first;
+    // ChangeCombatantsAi.chooseSingleEntity's name-gated branch (chooseNewDefender) then puts each on the other
+    // opponent of the lowest life: choosing a new defender is not targeting, so the stock isTargetableBy filter, which
+    // refuses every player for this trigger, is skipped. Its confirmAction says yes to each.
+    // RNG-free: phases, zones, combat, damageIfUnblocked, CreatureEvaluator and HonestMana; nothing held or remembered.
+    public static class TuvokChiefTacticalOfficer {
+        public static final String NAME = "Tuvok, Chief Tactical Officer";
+
+        // O(1) key and phase tests first, then the scans
+        static boolean readmit(final Player ai, final SpellAbility sa) {
+            return isOwnHandCast(ai, sa) && (endStepWindow(ai) || attackWindow(ai)) && affordable(ai, sa);
+        }
+
+        // our own regular cast of the paper card from our own hand (Eye of Doom's key): a commander's command-zone
+        // cast, a Play-effect cast and a thief's exile cast keep the stock filter
+        static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && sa.isSpell() && !sa.isCastFromPlayEffect() && NAME.equals(paperName(host))
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner());
+        }
+
+        // G2, as MisleadingSignpost.consider: judged on this spell's own cost
+        static boolean affordable(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            final ManaCost cost = sa.getPayCosts() == null ? null : sa.getPayCosts().getTotalMana();
+            final int bluePips = cost == null ? 1 : cost.getShardCount(forge.card.mana.ManaCostShard.BLUE);
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            return mana.total() >= host.getCMC() && mana.colour(MagicColor.BLUE) >= bluePips;
+        }
+
+        // window A: the end step of the player right before our turn, never our own, the stack empty
+        static boolean endStepWindow(final Player ai) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            return ph.is(PhaseType.END_OF_TURN) && !ph.isPlayerTurn(ai) && ph.getNextTurn() == ai
+                    && game.getStack().isEmpty();
+        }
+
+        // window B: an opponent's declare-attackers step, the stack empty, an attacker at us another opponent can take
+        static boolean attackWindow(final Player ai) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            return ph.is(PhaseType.COMBAT_DECLARE_ATTACKERS) && ph.getPlayerTurn().isOpponentOf(ai)
+                    && game.getCombat() != null && game.getStack().isEmpty()
+                    && !redirectable(ai, game.getCombat()).isEmpty();
+        }
+
+        // the attackers whose defending player is us (we, or a planeswalker or battle of ours), the most damage to us
+        // first, then the best creature, then the lowest id; none unless another opponent can take an attack
+        static List<Card> redirectable(final Player ai, final Combat combat) {
+            final List<Card> out = new ArrayList<>();
+            if (newDefenders(ai, combat.getDefenders(), combat.getAttackingPlayer()).isEmpty()) {
+                return out;
+            }
+            final Map<Card, Integer> damage = new HashMap<>();
+            final Map<Card, Integer> value = new HashMap<>();
+            for (final Card a : combat.getAttackers()) {
+                if (ai.equals(combat.getDefenderPlayerByAttacker(a))) {
+                    out.add(a);
+                    damage.put(a, ComputerUtilCombat.damageIfUnblocked(a, ai, combat, false));
+                    value.put(a, ComputerUtilCard.evaluateCreature(a));
+                }
+            }
+            out.sort(Comparator.comparingInt((Card a) -> -damage.get(a))
+                    .thenComparingInt(a -> -value.get(a))
+                    .thenComparingInt(Card::getId));
+            return out;
+        }
+
+        // the players an attack can be turned onto: an opponent of ours among the options that is not the
+        // attacking player (choosing a new defender is not targeting: no isTargetableBy, unlike the stock choice)
+        static List<Player> newDefenders(final Player ai, final Iterable<? extends GameEntity> options,
+                final Player attacking) {
+            final List<Player> out = new ArrayList<>();
+            for (final GameEntity d : options) {
+                if (d instanceof Player p && p.isOpponentOf(ai) && !p.equals(attacking)) {
+                    out.add(p);
+                }
+            }
+            return out;
+        }
+
+        // the trigger's choice (ChangeCombatantsAi.doTriggerNoCost, mandatory or not): up to its maximum of the
+        // attackers coming at us, in redirectable's order. No target is a legal choice (TargetMin$ 0), and a redirect
+        // only ever moves an attack off us, so the answer is always yes
+        public static AiAbilityDecision chooseRedirects(final Player ai, final SpellAbility sa) {
+            sa.resetTargets();
+            final Game game = ai.getGame();
+            final Combat combat = game.getCombat();
+            if (combat != null && game.getPhaseHandler().is(PhaseType.COMBAT_DECLARE_ATTACKERS)) {
+                for (final Card c : redirectable(ai, combat)) {
+                    if (sa.getTargets().size() >= sa.getMaxTargets()) {
+                        break;
+                    }
+                    if (sa.canTarget(c)) {
+                        sa.getTargets().add(c);
+                    }
+                }
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the new defender of one reselected attacker (ChangeCombatantsAi.chooseSingleEntity's name-gated branch):
+        // only an attacker coming at us (we, or a planeswalker or battle of ours) is moved, onto the other opponent
+        // of the lowest life, the first in the options on a tie; null leaves it where it is (SpellAbilityEffect:1031)
+        public static <T extends GameEntity> T chooseNewDefender(final Player ai, final Collection<T> options,
+                final Map<String, Object> params) {
+            final Object o = params == null ? null : params.get("Attacker");
+            final Combat combat = ai.getGame().getCombat();
+            if (!(o instanceof Card attacker) || combat == null
+                    || !ai.equals(combat.getDefenderPlayerByAttacker(attacker))) {
+                return null;
+            }
+            Player best = null;
+            for (final Player p : newDefenders(ai, options, attacker.getController())) {
+                if (best == null || p.getLife() < best.getLife()) {
+                    best = p;
+                }
+            }
+            @SuppressWarnings("unchecked")
+            final T chosen = (T) best;
+            return chosen;
+        }
+
+        // the dispatcher's own key (RemoveDeckFilter.paperName), copied from EyeOfDoom: the host's rules name; a
+        // face-down host's getName() is ""
+        private static String paperName(final Card host) {
+            final forge.card.CardRules rules = host.getRules();
+            return rules == null ? null : rules.getName();
         }
     }
 
