@@ -290,6 +290,13 @@ public class CardPaperCardLookupTest extends AITest {
         // a fresh database's predicate is null, and setting null again writes nothing (upstream ec670ed5042): set one
         db.setPreferredLanguageAvailability((setCode, collectorNumber) -> false);
         count = assertCounted(count, "a preferred language");
+        // upstream's print exclusion (15118f582a3) changes what getCard(name) answers; merge 2026-11-26, MR-18
+        db.setPrintExclusion((edition, collectorNumber) -> false);
+        count = assertCounted(count, "a print exclusion");
+        db.setPrintExclusion(null);
+        count = assertCounted(count, "a print exclusion taken away");
+        db.setPrintExclusion(null);
+        Assert.assertEquals(CardDb.getChangeCount(), count, "no exclusion over none changes nothing");
         db.initialize(false, false, false);
         count = assertCounted(count, "initialize");
         Assert.assertNotNull(db.getCard("Sol Ring"));

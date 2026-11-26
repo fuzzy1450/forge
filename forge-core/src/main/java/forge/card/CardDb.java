@@ -983,6 +983,7 @@ public final class CardDb implements ICardDatabase, IDeckGenPool {
         if (initialized) {
             reIndex();
         }
+        noteChange(); // the exclusion changes what getCard(name) answers (merge 2026-11-26, MR-18)
     }
 
     /** Changes whenever the print exclusion is replaced, so cached print choices can tell they are stale. */
