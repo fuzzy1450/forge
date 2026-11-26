@@ -36,6 +36,12 @@ public class UntapAllAi extends SpellAbilityAi {
             return SpecialCardAi.DramaticReversal.consider(aiPlayer, sa);
         }
 
+        if (SpecialCardAi.MercifulMandate.isOwnHandCast(aiPlayer, sa)) {
+            // Dead-card batch 5, row 14: a fog that ends the opponent's combat, judged only as that
+            // (SpecialCardAi.MercifulMandate); a Play-effect cast or a copy keeps the stock path below.
+            return SpecialCardAi.MercifulMandate.consider(aiPlayer, sa);
+        }
+
         final AbilitySub abSub = sa.getSubAbility();
         if (abSub != null) {
         	if (ApiType.AddPhase == abSub.getApi() 

@@ -39278,6 +39278,136 @@ public class SpecialCardAi {
         }
     }
 
+    // Merciful Mandate (dead-card batch 5, row 14)
+    // "Untap all creatures you control. If it's a combat phase, you may end the combat phase." {1}{W} instant,
+    // AI:RemoveDeck:All (upstream's hint, kept). A fog that ends the opponent's combat: cast only in an opponent's
+    // declare-blockers step (the blocks are down, the attack cannot be re-planned), the stack empty (it would exile our
+    // own spells too), something attacking us (the test the RESPOND mode opens on and Mandate of Peace's branch makes),
+    // no extra combat queued (endCombatPhaseByEffect into a queued combat throws, PhaseHandler:306, as EndTurnAi's
+    // Mandate of Peace branch records), no fog already in place, {1}{W} from honest mana (G2), and the attack worth
+    // stopping: FogAi's SeriousDamage rungs plus the lethal check, except that outside serious danger a quarter of our
+    // life or less is not fogged while our blocks already kill an attacker (the fog would cancel the trades).
+    // Routes: RemoveDeckFilter.readmit (this class's readmit), UntapAllAi.canPlay for our own hand cast (consider), and
+    // EndTurnAi.chkDrawback and confirmAction for the Optional EndCombatPhase sub (endsCombatNow, the resolution-time
+    // question). All reads of the live game: phase, zones, combat, HonestMana and the deterministic combat predictors
+    // (lifeThatWouldRemain, lifeInSeriousDanger, attackerWouldBeDestroyed without abilities); never lifeInDanger, which
+    // draws MyRandom. No draw, nothing held.
+    public static class MercifulMandate {
+        public static final String NAME = "Merciful Mandate";
+        static final int SERIOUS_DAMAGE = 5;   // FogAi's AILogic$ SeriousDamage floor
+
+        // our own regular cast of the paper card from our own hand (EyeOfDoom.isOwnHandCast's key); a Play-effect cast
+        // or a copy keeps the stock path
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && sa.isSpell() && !sa.isCastFromPlayEffect() && NAME.equals(paperName(host))
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner());
+        }
+
+        // RemoveDeckFilter.readmit's case: the hand cast, in the window, payable
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            return isOwnHandCast(ai, sa) && inWindow(ai) && affordable(ai, sa);
+        }
+
+        // the root's judgment (UntapAllAi.canPlay, which has matched isOwnHandCast)
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            if (!inWindow(ai)) {
+                return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+            }
+            if (!affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            if (!worthFogging(ai)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the sub's question, at the cast (chkDrawback) and at resolution (confirmAction): a combat on an opponent's
+        // turn with something attacking us, and no extra combat queued after it
+        public static boolean endsCombatNow(final Player ai) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            final Combat combat = game.getCombat();
+            return combat != null && !ph.isPlayerTurn(ai) && !combat.getAttackersOf(ai).isEmpty()
+                    && !extraCombatQueued(ph);
+        }
+
+        static boolean inWindow(final Player ai) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            // O(1) tests first
+            if (!ph.is(PhaseType.COMBAT_DECLARE_BLOCKERS) || !ph.getPlayerTurn().isOpponentOf(ai)
+                    || game.getCombat() == null || !game.getStack().isEmpty()) {
+                return false;
+            }
+            if (extraCombatQueued(ph)) {
+                return false;
+            }
+            if (game.getReplacementHandler().isPreventCombatDamageThisTurn()) {
+                return false;
+            }
+            return !game.getCombat().getAttackersOf(ai).isEmpty();
+        }
+
+        // G2 on this spell's own cost: its mana value and its white shards
+        static boolean affordable(final Player ai, final SpellAbility sa) {
+            final ManaCost cost = sa.getPayCosts() == null ? null : sa.getPayCosts().getTotalMana();
+            final int total = cost == null ? 2 : cost.getCMC();
+            final int whitePips = cost == null ? 1 : cost.getShardCount(forge.card.mana.ManaCostShard.WHITE);
+            final HonestMana m = HonestMana.of(ai, sa, true);
+            return m.total() >= total && m.colour(MagicColor.WHITE) >= whitePips;
+        }
+
+        static boolean worthFogging(final Player ai) {
+            final Combat combat = ai.getGame().getCombat();
+            if (ComputerUtilCombat.lifeInSeriousDanger(ai, combat)) {
+                return true;
+            }
+            final int dmg = ai.getLife() - ComputerUtilCombat.lifeThatWouldRemain(ai, combat);
+            if (dmg <= 0) {
+                return false;
+            }
+            if (dmg * 4 <= ai.getLife() && blocksWinATrade(ai, combat)) {
+                return false;
+            }
+            return dmg >= SERIOUS_DAMAGE || dmg * 4 > ai.getLife() || ai.getLife() < ai.getStartingLife() / 3;
+        }
+
+        // some attacker on us is blocked by a creature of ours and would die (no regeneration asked: RNG-free)
+        private static boolean blocksWinATrade(final Player ai, final Combat combat) {
+            for (final Card attacker : combat.getAttackersOf(ai)) {
+                boolean ours = false;
+                for (final Card blocker : combat.getBlockers(attacker)) {
+                    if (ai.equals(blocker.getController())) {
+                        ours = true;
+                        break;
+                    }
+                }
+                if (ours && ComputerUtilCombat.attackerWouldBeDestroyed(ai, attacker, combat)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // the Mandate of Peace guard (EndTurnAi.chkDrawback): an extra combat step queued after this combat's end
+        private static boolean extraCombatQueued(final PhaseHandler ph) {
+            for (final PhaseType step : PhaseType.PHASE_GROUPS.get(2)) {
+                if (ph.hasExtraPhaseAfter(PhaseType.COMBAT_END, step)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // the dispatcher's own key (RemoveDeckFilter.paperName): the host's rules name
+        private static String paperName(final Card host) {
+            final forge.card.CardRules rules = host.getRules();
+            return rules == null ? null : rules.getName();
+        }
+    }
+
     // Meteor Blast
     // "X R R R: 4 damage to each of X targets" - the generic DamageDealAi
     // never announces this X (its X handling is keyed on NumDmg$ X, and here
@@ -50316,7 +50446,7 @@ public class SpecialCardAi {
     // 8, 10, 11, 16, 17, 19, 21, 23, 25, 27, 28, 30, 32, 33, 35, 36, 38, 39, 41, 48, 49, 50, 52,
     // 57, 58, 59, 60, 61, 63, 68, 69, 71, 73, 75, 76, 79, 80, 82, 83 and 84 and the extension's
     // rows 93, 101 and 111 and batch 4's rows 23, 51, 65, 15, 16, 28, 47, 58, 74, 53, 19, 40, 46, 24,
-    // 25, 31, 30, 42, 49, 52, 66, 67, 20, 21, 35, 50, 34, 41, 45, 55, 56 and 12, keepOff for batch 2's row 68 (Trench
+    // 25, 31, 30, 42, 49, 52, 66, 67, 20, 21, 35, 50, 34, 41, 45, 55, 56 and 12 and batch 5's row 14, keepOff for batch 2's row 68 (Trench
     // Gorger; batch 3's row 68 is Sunbird Standard, a readmit).
     // A case must draw no random number and hold nothing, so that its false is exactly the old
     // filter.
@@ -50499,6 +50629,8 @@ public class SpecialCardAi {
                     return BloodRites.readmit(ai, sa);
                 case LimDulsVault.NAME:                  // batch 4, row 12 (W9, the row's retry)
                     return LimDulsVault.readmit(ai, sa);
+                case MercifulMandate.NAME:               // batch 5, row 14
+                    return MercifulMandate.readmit(ai, sa);
                 default:
                     return false;
             }
