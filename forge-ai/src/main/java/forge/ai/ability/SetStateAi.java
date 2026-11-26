@@ -18,6 +18,11 @@ import java.util.Map;
 public class SetStateAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision checkApiLogic(final Player aiPlayer, final SpellAbility sa) {
+        if (SpecialCardAi.BaneOfTheLiving.isOwnFlip(aiPlayer, sa)) {
+            // Dead-card batch 5, row 28: the flip's window and X are BaneOfTheLiving's; X is written here, on the
+            // path canPlayAndPayFor reads, before the stock TurnFaceUp answer below would approve it at X = 0
+            return SpecialCardAi.BaneOfTheLiving.considerFlip(aiPlayer, sa);
+        }
         final Card source = sa.getHostCard();
         final String mode = sa.getParam("Mode");
 
@@ -63,6 +68,10 @@ public class SetStateAi extends SpellAbilityAi {
             // floor); compareCards, blind to the trigger, would refuse a 1/2 for a 2/2. Asked again here,
             // RNG-free, so a flip outside the window is refused as before.
             return SpecialCardAi.Willbender.readmit(ai, sa);
+        }
+        if (SpecialCardAi.BaneOfTheLiving.isOwnFlip(ai, sa)) {
+            // Dead-card batch 5, row 28: the flip is a sweeper; its window and X are BaneOfTheLiving's
+            return SpecialCardAi.BaneOfTheLiving.considerFlip(ai, sa).willingToPlay();
         }
         final String mode = sa.getParam("Mode");
         final Card source = sa.getHostCard();

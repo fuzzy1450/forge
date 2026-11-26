@@ -2724,6 +2724,375 @@ public class SpecialCardAi {
         public static final String NAME = "Assassin Gauntlet";
     }
 
+    // Bane of the Living (dead-card batch 5, row 28; precon:Faceless Menace (C19) and precon:Breed Lethality (C16))
+    // {2}{B}{B} 4/3 Insect, "Morph {X}{B}{B}. When Bane of the Living is turned face up, all creatures get -X/-X until
+    // end of turn." Held 285 times and never cast. The script keeps AI:RemoveDeck:All, so the face-up cast, the -10 sort
+    // and every other isCardRemAIDeck reader stay as they were, and the G3 dispatcher (RemoveDeckFilter.readmit) lets
+    // exactly two abilities through AiController's filter, for the player who both owns and controls the card:
+    // - the face-down cast ({3}) from our own hand: our own Main 2, or our Main 1 only at a reduced cost of 0 (Kheru
+    //   Spellsnatcher's window, a private copy);
+    // - the X-paying morph flip (isMorphUp with an X: a manifested or cloaked Bane's ManifestUp or CloakUp, {2}{B}{B}
+    //   with no X, keeps the filter and the stock route), only in the end step of the player whose next turn is ours,
+    //   with an empty stack (the -X/-X ends at that cleanup, so our survivors are whole for our turn, and the mana was
+    //   idle), and only at an X that bestX admits.
+    // bestX is a private adaptation of BlackSunsZenith.consider's floors for -X/-X until end of turn: (a) the opposing
+    // kills less ours clear MARGIN per opponent (the shrink of survivors lasts only to the cleanup and is not counted);
+    // (b) a card up: opposing cards lost >= ours + 1, tokens at half; (c) the kills are worth a card; (d) no death drain
+    // into danger; (e) no edict while a creature of ours survives; (f) no creature of ours stolen by a death trigger.
+    // Every creature is affected (PumpAll, no counters), so persist returns as undying does. Bane itself is counted once,
+    // at its face-up toughness (the lesser of its net toughness + 1 and its printed toughness with counters, so no
+    // static boost of the face-down state, Secret Plans', is counted) less marked damage, at no less than BANE_VALUE.
+    // A face-down creature of ours is valued by its Original state (AiBlockController's view). X is the best net, the
+    // smaller X on ties, capped by HonestMana (G2) less the X = 0 price; there is no determineLeftoverMana call.
+    // SetStateAi.checkPhaseRestrictions and checkApiLogic route the flip here (isOwnFlip, considerFlip): considerFlip
+    // clears X first and writes the chosen X on the flip, which ComputerUtilMana's test payment and the trigger's
+    // Count$xPaid read. Reads only in the readmit (it never writes X; bestX prices the X = 0 base with the ability's X
+    // set aside and restored): no random number, no held mana, no memory write, so a refusal is the old filter and the
+    // first new draw is canPayCost's reservation roll in a window G2 judged payable. Card.fromPaperCard (the face-down
+    // view) takes card ids from the game's scope, as the block AI does; it draws nothing.
+    public static class BaneOfTheLiving {
+        public static final String NAME = "Bane of the Living";
+        private static final int MARGIN = 200;             // DestroyAllAi CREATURE_EVAL_THRESHOLD, per opponent
+        private static final int MULTI_KILL_VALUE = 320;   // two or more kills worth this...
+        private static final int SINGLE_KILL_VALUE = 220;  // ...or one kill worth this, or an opposing commander
+        private static final int COMMANDER_TAX = 100;      // the recast tax, both sides
+        private static final int PILE_CARD = 100;          // each extra card of a mutated pile dies too
+        private static final int UNKNOWN_DRAIN = 3;        // a death drain whose amount is not a number
+        private static final int FACE_UP_TOUGHNESS_GAIN = 1; // a 2/2 face-down becomes a 4/3: toughness +1
+        private static final int BANE_VALUE = 210;         // evaluateCreature of a vanilla 4/3 for four, about
+        private static final int DRAIN = 0, EDICTS = 1, STEALS = 2; // deathScan's slots
+
+        // RemoveDeckFilter.readmit's case, cheapest checks first
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            // face down, getName() is "": judge the paper card, as isCardRemAIDeck does
+            if (host == null || host.getRules() == null || !NAME.equals(host.getRules().getName())
+                    || !ai.equals(host.getController()) || !ai.equals(host.getOwner())) {
+                return false; // a Play-effect theft or a stolen face-down Bane keeps the filter
+            }
+            return sa.isSpell() ? readmitFaceDownCast(ai, sa, host) : readmitFlip(ai, sa, host);
+        }
+
+        // our own X-paying morph flip of a Bane we control (SetStateAi's route)
+        public static boolean isOwnFlip(final Player ai, final SpellAbility sa) {
+            if (sa == null || !isXMorphUp(sa)) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && ai.equals(host.getController());
+        }
+
+        // SetStateAi's answer for the flip: X cleared first, then the window and bestX; X written only on WillPlay
+        public static AiAbilityDecision considerFlip(final Player ai, final SpellAbility sa) {
+            sa.setXManaCostPaid(null);
+            final Card host = sa.getHostCard();
+            final int x = host != null && readmitFlip(ai, sa, host) ? bestX(ai, sa) : 0;
+            if (x < 1) {
+                sa.setXManaCostPaid(null);
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            sa.setXManaCostPaid(x);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        private static boolean isXMorphUp(final SpellAbility sa) {
+            return sa.isMorphUp() && sa.getPayCosts() != null && sa.costHasManaX();
+        }
+
+        // the face-down cast from our hand: our Main 2, or our Main 1 at a reduced cost of 0 (Kheru's, a private copy)
+        private static boolean readmitFaceDownCast(final Player ai, final SpellAbility sa, final Card host) {
+            if (!sa.isCastFaceDown() || sa.isCastFromPlayEffect() || sa.isCopied()
+                    || !host.isInZone(ZoneType.Hand)) {
+                return false; // the face-up 4/3 hard cast stays filtered: its value is the flip
+            }
+            if (!ai.canCastSorcery() || !RemoveDeckFilter.noManaHeld(ai, true)) {
+                return false;
+            }
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            if (!ai.getGame().getPhaseHandler().is(PhaseType.MAIN2, ai) && cost.getConvertedManaCost() > 0) {
+                return false; // Main 1 only when free: then it starves nothing
+            }
+            final int total = cost.getConvertedManaCost();
+            return total <= 0 || HonestMana.of(ai, sa, true).total() >= total;
+        }
+
+        // the X-paying morph flip, only in the end step before our turn, on an empty stack, at an admissible X
+        private static boolean readmitFlip(final Player ai, final SpellAbility sa, final Card host) {
+            if (!isXMorphUp(sa) || !host.isFaceDown() || !host.isInPlay()) {
+                return false;
+            }
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            if (!ph.is(PhaseType.END_OF_TURN) || ph.isPlayerTurn(ai) || !ai.equals(ph.getNextTurn())
+                    || !game.getStack().isEmpty()) {
+                return false;
+            }
+            return RemoveDeckFilter.noManaHeld(ai, false) && bestX(ai, sa) >= 1;
+        }
+
+        // The best admissible X for -X/-X until end of turn, 0 for none. RNG-free; X on the ability is left as found.
+        static int bestX(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            final Integer prev = sa.getXManaCostPaid();
+            sa.setXManaCostPaid(null);
+            final ManaCostBeingPaid base;
+            try {
+                base = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            } finally {
+                sa.setXManaCostPaid(prev);
+            }
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            final int xCap = mana.total() - base.getConvertedManaCost();
+            if (xCap < 1 || mana.colour(MagicColor.BLACK) < base.getUnpaidShards(forge.card.mana.ManaCostShard.BLACK)) {
+                return 0;
+            }
+            final CardCollection theirs = ai.getOpponents().getCreaturesInPlay();
+            final TreeSet<Integer> xs = new TreeSet<>(); // each opposing kill threshold in reach, ascending
+            for (final Card c : theirs) {
+                final int k = killAt(c);
+                if (k >= 1 && k <= xCap && !returns(c)) {
+                    xs.add(k);
+                }
+            }
+            if (xs.isEmpty()) {
+                return 0;
+            }
+            final CardCollection ours = CardLists.filter(ai.getCreaturesInPlay(), c -> !c.equals(host));
+            // Bane once, at its face-up toughness less marked damage (BSZ.killAt's rule)
+            final int faceUpT = Math.min(host.getNetToughness() + FACE_UP_TOUGHNESS_GAIN,
+                    host.getState(forge.card.CardStateName.Original).getBaseToughness()
+                            + host.getToughnessBonusFromCounters());
+            final boolean destroyable = !host.hasKeyword(Keyword.INDESTRUCTIBLE) && host.getCounters(CounterEnumType.SHIELD) <= 0;
+            final int hostKillAt = destroyable && host.getDamage() > 0 ? Math.max(1, faceUpT - host.getDamage()) : faceUpT;
+            final boolean hostOnBattlefield = host.isInPlay() && host.isCreature();
+
+            final int margin = MARGIN / Math.max(1, ai.getOpponents().size());
+            final int safety = Math.max(4, AiProfileUtil.getIntProperty(ai, AiProps.AI_IN_DANGER_MAX_THRESHOLD));
+            final Map<Card, Integer> val = new HashMap<>(); // each creature evaluated once
+            Map<Card, int[]> deaths = null;                 // lazy: only once some X passes (a)-(c)
+            final TreeMap<Integer, Integer> admissible = new TreeMap<>(); // X -> net swing
+            for (final int x : xs) {
+                int killV = 0, myKillV = 0, oppC2 = 0, myC2 = 0, oppKills = 0;
+                boolean commanderKill = false;
+                final List<Card> dying = new ArrayList<>(); // every creature that dies at X, returners included
+                for (final Card c : theirs) {
+                    final boolean dies = killAt(c) <= x;
+                    if (dies) {
+                        dying.add(c);
+                    }
+                    if (returns(c)) {
+                        continue;
+                    }
+                    if (dies) {
+                        killV += val.computeIfAbsent(c, BaneOfTheLiving::value);
+                        oppC2 += cardsX2(c);
+                        oppKills++;
+                        commanderKill |= c.isCommander();
+                    }
+                }
+                for (final Card c : ours) {
+                    final boolean dies = killAt(c) <= x;
+                    if (dies) {
+                        dying.add(c);
+                    }
+                    if (returns(c)) {
+                        continue;
+                    }
+                    if (dies) {
+                        myKillV += val.computeIfAbsent(c, d -> ownValue(ai, d));
+                        myC2 += cardsX2(c);
+                    }
+                }
+                final boolean hostDies = hostOnBattlefield && hostKillAt <= x;
+                if (hostDies) {
+                    dying.add(host);
+                    myKillV += val.computeIfAbsent(host, h -> Math.max(BANE_VALUE, ComputerUtilCard.evaluateCreature(h)));
+                    myC2 += 2;
+                }
+                final int net = killV - myKillV;
+                if (net < margin) {
+                    continue; // (a) the wrath margin, kills only
+                }
+                if (oppC2 < myC2 + 2) {
+                    continue; // (b) a card up
+                }
+                if (!((oppKills >= 2 && killV >= MULTI_KILL_VALUE) || (oppKills == 1 && killV >= SINGLE_KILL_VALUE)
+                        || commanderKill)) {
+                    continue; // (c) the kills are worth a card
+                }
+                if (deaths == null) {
+                    deaths = new HashMap<>();
+                }
+                int drain = 0;
+                int edicts = 0;
+                boolean stolen = false;
+                for (final Card d : dying) {
+                    final int[] r = deaths.computeIfAbsent(d, c -> deathScan(ai, c));
+                    drain += r[DRAIN];
+                    edicts += r[EDICTS];
+                    stolen |= r[STEALS] > 0 && ai.equals(d.getController());
+                }
+                if (drain > 0 && ai.getLife() - drain < safety) {
+                    continue; // (d) no death-trigger drain into danger
+                }
+                if (edicts > 0 && (anySurvivor(ours, x) || (hostOnBattlefield && !hostDies))) {
+                    continue; // (e) no edict that takes a creature of ours
+                }
+                if (stolen) {
+                    continue; // (f) no creature of ours handed to an opponent
+                }
+                admissible.put(x, net);
+            }
+            int bestX = 0;
+            int bestNet = Integer.MIN_VALUE;
+            for (final Map.Entry<Integer, Integer> e : admissible.entrySet()) {
+                if (e.getValue() > bestNet) { // strict: ties keep the smaller X
+                    bestNet = e.getValue();
+                    bestX = e.getKey();
+                }
+            }
+            return bestX;
+        }
+
+        // Smallest X that kills c. Toughness 0 kills through indestructible, shields and regeneration; marked damage
+        // lowers the threshold only for what damage can destroy.
+        private static int killAt(final Card c) {
+            final int t = c.getNetToughness();
+            final boolean destroyable = !c.hasKeyword(Keyword.INDESTRUCTIBLE) && c.getCounters(CounterEnumType.SHIELD) <= 0;
+            return destroyable && c.getDamage() > 0 ? Math.max(1, t - c.getDamage()) : t;
+        }
+
+        // Comes back as a new object: undying without a +1/+1 counter, or persist without a -1/-1 counter (-X/-X puts
+        // no counter on it)
+        private static boolean returns(final Card c) {
+            return !c.isToken() && ((c.hasKeyword(Keyword.UNDYING) && c.getCounters(CounterEnumType.P1P1) == 0)
+                    || (c.hasKeyword(Keyword.PERSIST) && c.getCounters(CounterEnumType.M1M1) == 0));
+        }
+
+        private static int value(final Card c) {
+            if (c.hasSVar("SacMe")) {
+                return 0; // happy to die (the stock predicate)
+            }
+            return ComputerUtilCard.evaluateCreature(c) + (c.isCommander() ? COMMANDER_TAX : 0)
+                    + (c.hasMergedCard() ? PILE_CARD * Math.max(0, c.getMergedCards().size() - 1) : 0);
+        }
+
+        // a creature of ours other than Bane: a face-down creature card at no less than its Original state's value
+        private static int ownValue(final Player ai, final Card c) {
+            final int v = value(c);
+            if (!c.isFaceDown()) {
+                return v;
+            }
+            final CardState orig = c.getState(forge.card.CardStateName.Original);
+            if (orig == null || !orig.getType().isCreature() || c.getPaperCard() == null) {
+                return v;
+            }
+            return Math.max(v, ComputerUtilCard.evaluateCreature(Card.fromPaperCard(c.getPaperCard(), ai)));
+        }
+
+        private static int cardsX2(final Card c) { // cards lost, doubled: a creature token counts half
+            if (c.isToken()) {
+                return 1;
+            }
+            return 2 * (c.hasMergedCard() ? Math.max(1, c.getMergedCards().size()) : 1);
+        }
+
+        // (e) a creature of ours (Bane aside) an edict can still take: one this X does not kill, or a returner
+        private static boolean anySurvivor(final CardCollection ours, final int x) {
+            for (final Card c : ours) {
+                if (returns(c) || killAt(c) > x) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // What a death of d costs us, read off every opposing battlefield trigger that may fire on it (BlackSunsZenith
+        // .deathScan, a private copy without its -1/-1 counter clause: -X/-X puts no counter): ChangesZone ValidCard or
+        // ChangesZoneAll ValidCards, from the battlefield or Any to a graveyard or Any, summed over triggers and parts:
+        // [DRAIN] LoseLife its LifeAmount, DealDamage and DamageAll their NumDmg (a non-numeric or missing amount
+        // UNKNOWN_DRAIN); [EDICTS] each Sacrifice or SacrificeAll part; [STEALS] each ChangeZone part to the
+        // Battlefield with GainControl.
+        private static int[] deathScan(final Player ai, final Card d) {
+            final int[] r = new int[3];
+            for (final Card host : ai.getOpponents().getCardsIn(ZoneType.Battlefield)) {
+                for (final Trigger t : host.getTriggers()) {
+                    final String valid;
+                    if (t.getMode() == TriggerType.ChangesZone) {
+                        valid = "ValidCard";
+                    } else if (t.getMode() == TriggerType.ChangesZoneAll) {
+                        valid = "ValidCards";
+                    } else {
+                        continue;
+                    }
+                    final String origin = t.getParamOrDefault("Origin", "Any");
+                    final String destination = t.getParamOrDefault("Destination", "Any");
+                    if (!("Any".equals(origin) || origin.contains("Battlefield"))
+                            || !("Any".equals(destination) || destination.contains("Graveyard"))) {
+                        continue;
+                    }
+                    if (!t.matchesValidParam(valid, d)) {
+                        continue;
+                    }
+                    chain(t, r);
+                }
+            }
+            return r;
+        }
+
+        // The trigger's chain read without building it (BlackSunsZenith.chain, a private copy): the overriding
+        // ability when already built, else the Execute SVar text and its SubAbility chain
+        private static void chain(final Trigger t, final int[] r) {
+            final SpellAbility built = t.getOverridingAbility();
+            if (built != null) {
+                for (SpellAbility part = built; part != null; part = part.getSubAbility()) {
+                    final ApiType api = part.getApi();
+                    part(api == null ? null : api.name(), part.getParam("LifeAmount"), part.getParam("NumDmg"),
+                            part.getParam("Destination"), part.hasParam("GainControl"), r);
+                }
+                return;
+            }
+            final Set<String> seen = new HashSet<>();
+            String svar = t.hasParam("Execute") ? t.getParam("Execute") : null;
+            while (svar != null && seen.add(svar)) {
+                final String text = t.getSVar(svar);
+                if (text.isEmpty()) {
+                    break;
+                }
+                final Map<String, String> params = FileSection.parseToMap(text, FileSection.DOLLAR_SIGN_KV_SEPARATOR);
+                String api = params.get("DB");
+                if (api == null) {
+                    api = params.containsKey("AB") ? params.get("AB") : params.get("SP");
+                }
+                part(api, params.get("LifeAmount"), params.get("NumDmg"), params.get("Destination"),
+                        params.containsKey("GainControl"), r);
+                svar = params.get("SubAbility");
+            }
+        }
+
+        private static void part(final String api, final String lifeAmount, final String numDmg,
+                final String destination, final boolean gainControl, final int[] r) {
+            if (ApiType.LoseLife.name().equals(api)) {
+                r[DRAIN] += amount(lifeAmount);
+            } else if (ApiType.DealDamage.name().equals(api) || ApiType.DamageAll.name().equals(api)) {
+                r[DRAIN] += amount(numDmg);
+            } else if (ApiType.Sacrifice.name().equals(api) || ApiType.SacrificeAll.name().equals(api)) {
+                r[EDICTS]++;
+            } else if (ApiType.ChangeZone.name().equals(api) && gainControl
+                    && destination != null && destination.contains("Battlefield")) {
+                r[STEALS]++;
+            }
+        }
+
+        private static int amount(final String s) {
+            if (s == null || !s.trim().matches("\\d{1,6}")) {
+                return UNKNOWN_DRAIN;
+            }
+            return Integer.parseInt(s.trim());
+        }
+    }
+
     // Bathe in Light (dead-card batch 2, row 117; precon:Heavenly Inferno (CMA))
     // "Radiance - Choose a color. Target creature and each other creature that shares a color with
     // it gain protection from the chosen color until end of turn." ({1}{W} Instant.) Never cast by
@@ -53430,6 +53799,8 @@ public class SpecialCardAi {
                     return Willbender.readmit(ai, sa);
                 case ChampionOfStraySouls.NAME:          // batch 5, row 36
                     return ChampionOfStraySouls.readmit(ai, sa);
+                case BaneOfTheLiving.NAME:               // batch 5, row 28
+                    return BaneOfTheLiving.readmit(ai, sa);
                 default:
                     return false;
             }
