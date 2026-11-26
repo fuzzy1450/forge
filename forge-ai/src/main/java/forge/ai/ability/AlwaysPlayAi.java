@@ -3,8 +3,10 @@ package forge.ai.ability;
 import forge.ai.AiAbilityDecision;
 import forge.ai.AiPlayDecision;
 import forge.ai.ComputerUtilAbility;
+import forge.ai.SpecialCardAi;
 import forge.ai.SpellAbilityAi;
 import forge.game.ability.ApiType;
+import forge.game.card.Card;
 import forge.game.player.Player;
 import forge.game.player.PlayerActionConfirmMode;
 import forge.game.spellability.SpellAbility;
@@ -19,6 +21,28 @@ public class AlwaysPlayAi extends SpellAbilityAi {
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    // Esix, Fractal Bloom's Optional copy replacement (SpecialCardAi.EsixFractalBloom): canPlay stays overridden, so
+    // this is reached only from doTriggerNoCost, the replacement's ask. Every other ability keeps the base answer.
+    @Override
+    protected AiAbilityDecision checkApiLogic(final Player ai, final SpellAbility sa) {
+        if (SpecialCardAi.EsixFractalBloom.isCopyReplacement(sa)) {
+            return SpecialCardAi.EsixFractalBloom.considerReplace(ai, sa);
+        }
+        return super.checkApiLogic(ai, sa);
+    }
+
+    @Override
+    protected Card chooseSingleCard(final Player ai, final SpellAbility sa, final Iterable<Card> options,
+            final boolean isOptional, final Player targetedPlayer, final Map<String, Object> params) {
+        if (SpecialCardAi.EsixFractalBloom.isCopyReplacement(sa)) {
+            final Card best = SpecialCardAi.EsixFractalBloom.bestCopy(ai, sa, options);
+            if (best != null) {
+                return best;
+            }
+        }
+        return super.chooseSingleCard(ai, sa, options, isOptional, targetedPlayer, params);
     }
 
     @Override

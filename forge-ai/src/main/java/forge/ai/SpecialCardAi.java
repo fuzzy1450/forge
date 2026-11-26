@@ -20278,6 +20278,86 @@ public class SpecialCardAi {
         }
     }
 
+    // Esix, Fractal Bloom (dead-card batch 5, row 22)
+    // "The first time you would create one or more tokens during each of your turns, you may instead choose a
+    // creature other than Esix and create that many tokens that are copies of that creature." The Optional
+    // ReplaceToken replacement is AlwaysPlayAi's (SpellApiToAi), which answered the base WillPlay and took the
+    // battlefield's first creature, ours or theirs. AlwaysPlayAi's checkApiLogic and chooseSingleCard route here when
+    // isCopyReplacement holds (the host named Esix, Type$ ReplaceToken): the copy is the best creature by its
+    // copiable body (ReplaceTokenEffect copies copiable values only: no counters, auras or pumps), never Esix, never
+    // our own legend, never one whose copy arrives dead or whose own triggers hurt us, and the replacement is
+    // declined when that copy is no better than a creature token it would replace. RNG-free; holds nothing.
+    public static class EsixFractalBloom {
+        public static final String NAME = "Esix, Fractal Bloom";
+
+        /** Esix's own copy replacement, on a copy of Esix too. */
+        public static boolean isCopyReplacement(final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && NAME.equals(host.getName()) && sa.getApi() == ApiType.ReplaceToken
+                    && "ReplaceToken".equals(sa.getParam("Type")) && sa.isReplacementAbility();
+        }
+
+        /** The creature to copy among {@code options} (null: the effect's own list), or null when none is safe. */
+        public static Card bestCopy(final Player ai, final SpellAbility sa, final Iterable<Card> options) {
+            final Card host = sa.getHostCard();
+            final Iterable<Card> list = options != null ? options
+                    : CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
+                            sa.getParam("ValidChoices"), ai, host, sa);
+            final CardCollection survivors = new CardCollection();
+            for (final Card c : list) {
+                if (c.equals(host) || !c.isCreature()) {
+                    continue;
+                }
+                if (c.getController().equals(ai) && c.getType().isLegendary() && !c.ignoreLegendRule()) {
+                    continue; // the legend rule bins our own legend's copy
+                }
+                if (c.getBasePower() < 2 || c.getBaseToughness() < 1) {
+                    continue; // the copiable body is no real creature (a counter-grown 0/0 Fractal)
+                }
+                if (!CopyEnchantment.copySafe(ai, c)) {
+                    continue; // Phage the Untouchable, a sacrifice-itself or sweeper enters trigger, upkeep taxes
+                }
+                survivors.add(c);
+            }
+            Card best = null;
+            int bestValue = 0;
+            for (final Card c : ComputerUtilCard.filterOutFatalCopies(survivors, ai, true)) {
+                final int value = bodyValue(c);
+                if (best == null || value > bestValue) {
+                    best = c;
+                    bestValue = value;
+                }
+            }
+            return best;
+        }
+
+        /** The replacement's ask: take it only for a safe copy better than every creature token it replaces. */
+        public static AiAbilityDecision considerReplace(final Player ai, final SpellAbility sa) {
+            final SpellAbility repSA = sa.getReplacingObjects().isEmpty() ? sa.getRootAbility() : sa;
+            final TokenCreateTable table = (TokenCreateTable) repSA.getReplacingObject(forge.game.ability.AbilityKey.Token);
+            final Player affected = (Player) repSA.getReplacingObject(forge.game.ability.AbilityKey.Player);
+            final Card best = bestCopy(ai, sa, null);
+            if (best == null) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (table != null && affected != null) {
+                final int bestValue = bodyValue(best);
+                for (final Card token : table.row(affected).keySet()) {
+                    if (token.isCreature() && bodyValue(token) >= bestValue) {
+                        return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                    }
+                }
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the copy is a token with c's copiable values (ReplaceTokenEffect): no counters, auras or pumps
+        private static int bodyValue(final Card c) {
+            return ComputerUtilCard.evaluateCreature(c, false, true) - (c.isToken() ? 0 : 20)
+                    + 15 * c.getBasePower() + 10 * c.getBaseToughness();
+        }
+    }
+
     // Espers to Magicite
     // "Exile each opponent's graveyard. When you do, choose up to one target creature card exiled
     // this way. Create a token that's a copy of that card, except it's an artifact and it loses all
