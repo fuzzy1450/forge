@@ -234,6 +234,47 @@ public class PlagueBoilerAiTest extends AITest {
     }
 
     @Test
+    public void noRemoveInOurOwnEndStep() {
+        // the REMOVE window is the end step before our turn: in our own end step on the "hurts" board, an empty stack,
+        // the activation waits
+        Player ai = setup();
+        hurts(ai);
+        Card boiler = boilerInPlay(ai, 2);
+        assertHurts(ai, boiler);
+        ai.getGame().getPhaseHandler().devModeSet(PhaseType.END_OF_TURN, ai);
+        AssertJUnit.assertTrue(ai.getGame().getStack().isEmpty());
+        AssertJUnit.assertFalse(ai.getGame().getPhaseHandler().isPlayerNextTurn(ai));
+        SpellAbility act = activation(boiler, ai);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi,
+                SpecialCardAi.PlagueBoiler.considerActivation(ai, act).decision());
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, handler(act).checkApiLogic(ai, act).decision());
+    }
+
+    @Test
+    public void opposingBoilerKeepsTheStockChoiceOnABehindBoard() {
+        // the add-or-remove choice is the rule's only for a Boiler we control: an opponent's Boiler (one counter) from
+        // our Clockspinning on the "behind" board, where the wipe would favour us, keeps the stock answer (PLAGUE is not
+        // a negative counter: no add)
+        Player ai = setup();
+        behind(ai);
+        Player opponent = ai.getGame().getPlayers().get(0);
+        Card theirBoiler = addCard(CARD, opponent);
+        theirBoiler.setCounters(CounterEnumType.PLAGUE, 1);
+        AssertJUnit.assertTrue("the behind board does not favour the wipe",
+                SpecialCardAi.PlagueBoiler.wipeFavoursUs(ai, theirBoiler));
+        addCardToZone("Clockspinning", ai, ZoneType.Hand);
+        SpellAbility clock = null;
+        for (Card c : ai.getCardsIn(ZoneType.Hand)) {
+            if ("Clockspinning".equals(c.getName())) {
+                clock = c.getFirstSpellAbility();
+            }
+        }
+        AssertJUnit.assertNotNull(clock);
+        clock.setActivatingPlayer(ai);
+        AssertJUnit.assertFalse("the rule chose for an opposing Boiler", chooseAdd(clock, theirBoiler));
+    }
+
+    @Test
     public void unaffordableActivationDrawsNothing() {
         // Swamp and Mountain: no G for {1}{B}{G}
         Player ai = setup("Swamp", "Mountain");
