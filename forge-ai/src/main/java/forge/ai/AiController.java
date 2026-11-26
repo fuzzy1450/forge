@@ -2602,6 +2602,9 @@ public class AiController {
         }
         FlatMonteCarloStats.noteRejected("DelayedLoss:" + problem);
         noteFailedCast(castKey(chosen));
+        // a loop plan may have marked what the refused step's cost was to sacrifice (upstream's SacMarks, ff18189b7c1):
+        // given back, as LoopRunner gives them back when its own approval refuses (merge 2026-11-26, MR-19)
+        forge.ai.simulation.SacMarks.restore(player);
         return null;
     }
 
