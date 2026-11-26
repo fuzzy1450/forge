@@ -119,6 +119,16 @@ public class EffectAi extends SpellAbilityAi {
         boolean randomReturn = MyRandom.getRandom().nextFloat() <= .6667;
         String logic = "";
 
+        if (SpecialCardAi.RightOfVengeance.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
+            // Dead-card batch 5, row 50: destroys each creature that deals combat damage to us this turn and gives
+            // us a 2/1 haste Warrior for it. The no-AILogic fallthrough below refused it at every consult. Routed
+            // after the randomReturn roll: the card has no RemoveDeck hint, so the stock engine evaluated it and drew
+            // here before refusing, and every exit of the evaluator before its combat predictions draws nothing more.
+            // A name gate, not an AILogic$, so doTriggerNoCost's AILogic pre-call never runs for it. Every other
+            // Effect card takes exactly the path it took before this branch.
+            return SpecialCardAi.RightOfVengeance.consider(ai, sa);
+        }
+
         if (SpecialCardAi.BorneUponAWind.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
             // "You may cast spells this turn as though they had flash. Draw a card." The no-AILogic
             // fallthrough below refused it at every consult (dead-card batch 4, row 18). Routed after

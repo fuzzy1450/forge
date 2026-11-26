@@ -52213,6 +52213,96 @@ public class SpecialCardAi {
         }
     }
 
+    // Right of Vengeance (dead-card batch 5, row 50)
+    // "Until end of turn, whenever a creature deals combat damage to you, destroy that creature and create a 2/1
+    // red Klingon Warrior creature token with haste." Cast in the opponent's declare-blockers step, blocks locked,
+    // empty stack: every opposing attacker that will deal combat damage to us and can be destroyed dies after the
+    // damage, and each connecting creature gives us a token. Floors are HellishRebuke's (a single kill worth a
+    // vanilla 2/2, or 250 in all), and so is the drain guard (Kokusho's own dies trigger included). Every exit
+    // before lifeInSeriousDanger draws no random numbers; the damage predictions from there on can test-pay an
+    // attacker's pump activation, which can roll ComputerUtilMana.isManaSourceReserved (as HellishRebuke's).
+    public static class RightOfVengeance {
+        public static final String NAME = "Right of Vengeance";
+
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            final Combat combat = game.getCombat();
+            if (combat == null || ph.isPlayerTurn(ai) || !ph.is(PhaseType.COMBAT_DECLARE_BLOCKERS)
+                    || !game.getStack().isEmpty()) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (ai.getCardsIn(ZoneType.Command).anyMatch(c -> c.getEffectSource() != null
+                    && NAME.equals(c.getEffectSource().getName()))) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi); // one copy a turn is enough
+            }
+            if (!CommanderCastCeiling.affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford); // colour-aware: {3}{W} needs a white source
+            }
+            if (ComputerUtilCombat.lifeInSeriousDanger(ai, combat)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi); // the kills come after the damage
+            }
+            // The effect has no choice: a creature we own that an opponent controls (a Threaten) and that connects
+            // would be destroyed for good instead of coming back. HellishRebuke refuses the same board.
+            for (final Card att : combat.getAttackersOf(ai)) {
+                if (att.getController().isOpponentOf(ai) && ai.equals(att.getOwner())
+                        && HellishRebuke.connects(ai, att, combat)) {
+                    return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                }
+            }
+            int payoffs = 0;
+            for (final Player opp : ai.getOpponents()) {
+                for (final Card c : opp.getCardsIn(ZoneType.Battlefield)) {
+                    payoffs += HellishRebuke.deathPayoffTriggers(c);
+                }
+            }
+            int killed = 0;
+            int selfCarriers = 0;
+            int best = 0;
+            int total = 0;
+            for (final Card att : combat.getAttackersOf(ai)) {
+                if (!att.getController().isOpponentOf(ai)) {
+                    continue;
+                }
+                if (!att.canBeDestroyed() || att.getCounters(CounterEnumType.SHIELD) > 0 || att.getShieldCount() > 0
+                        || ComputerUtil.canRegenerate(att.getController(), att)) {
+                    continue; // survives the destroy (the token still comes: a value call, not a no-effect guard)
+                }
+                if (!HellishRebuke.connects(ai, att, combat)) {
+                    continue;
+                }
+                killed++;
+                if (HellishRebuke.deathPayoffTriggers(att) > 0) {
+                    selfCarriers++;
+                }
+                if (combat.isBlocked(att) && ComputerUtilCombat.attackerWouldBeDestroyed(ai, att, combat)) {
+                    continue; // dies to the block anyway: still a token for us, no value of its own
+                }
+                if ((att.hasKeyword(Keyword.UNDYING) && att.getCounters(CounterEnumType.P1P1) == 0)
+                        || (att.hasKeyword(Keyword.PERSIST) && att.getCounters(CounterEnumType.M1M1) == 0)) {
+                    continue; // comes straight back: the kill is worth no value of its own
+                }
+                int v = ComputerUtilCard.evaluateCreature(att);
+                if (att.isCommander()) {
+                    v = Math.max(v, HellishRebuke.MIN_SINGLE_VALUE);
+                }
+                best = Math.max(best, v);
+                total += v;
+            }
+            if (killed == 0) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (payoffs > 0 && ComputerUtilCombat.lifeThatWouldRemain(ai, combat)
+                    <= killed * payoffs + HellishRebuke.SELF_PAYOFF_MARGIN * selfCarriers) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi); // their death drains would cost us the game
+            }
+            if (best >= HellishRebuke.MIN_SINGLE_VALUE || total >= HellishRebuke.MIN_TOTAL_VALUE) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+    }
+
     // Rile
     // "1 damage to target creature you control; it gains trample until end of
     // turn. Draw a card." DamageDealAi only targets objects an opponent
