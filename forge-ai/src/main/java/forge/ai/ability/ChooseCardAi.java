@@ -232,6 +232,12 @@ public class ChooseCardAi extends SpellAbilityAi {
             // land-light. Every other ChooseCard card takes exactly the path it took before.
             return SpecialCardAi.SylvanLibrary.chooseReturn(ai, sa, options);
         }
+        if (SpecialCardAi.TragicArrogance.isTragicArrogance(sa)) {
+            // Dead-card batch 5, row 3: the caster's keep plan for each player, ours the best and an opponent's
+            // the least of each type; getBestAI kept every player's best. Every other ChooseCard card takes exactly
+            // the path it took before.
+            return SpecialCardAi.TragicArrogance.chooseKeep(ai, sa, options);
+        }
         final Card host = sa.getHostCard();
         final Player ctrl = host.getController();
         String logic = sa.getParamOrDefault("AILogic", "");

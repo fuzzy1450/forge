@@ -67757,6 +67757,319 @@ public class SpecialCardAi {
         }
     }
 
+    // Tragic Arrogance (dead-card batch 5, row 3)
+    // {3}{W}{W} Sorcery. "For each player, you choose from among the permanents that player controls an
+    // artifact, a creature, an enchantment, and a planeswalker. Then each player sacrifices all other
+    // nonland permanents they control." The script's AI:RemoveDeck:All hint is gone: under Flat MC it
+    // made the spell a rollouts-only play (AiController.isFlatMcOnlyPlay) that discovery never offered
+    // (FlatMonteCarloPicker.playKind reads RepeatEach then SacrificeAll: OTHER), and with Flat MC off it
+    // kept the spell off the playable list; 836 holds, one owner cast. Behind the hint the stock
+    // RepeatEachAi.canPlay said WillPlay on any board and ChooseCardAi.chooseSingleCard kept every
+    // player's best permanent of each type (getBestAI), the opponents' included. Three name-gated
+    // callers ask this class (isTragicArrogance, Single Combat's three-name test, is true for the root
+    // and for the YouChoose sub, which share the host):
+    // - consider, from RepeatEachAi.canPlay (the cast) and RepeatEachAi.checkApiLogic (an effect cast,
+    //   doTriggerNoCost): the shape bound, a second copy on the stack, G1 for a cast we pay for, our
+    //   "can't lose" guard, then the predicted resolution (predictDying: every player's keep by the
+    //   chooser's own calls on the effect's own pools, the rest of the nonland permanents dying);
+    //   vetoes for our commander or planeswalker dying and for the opponents' death and sacrifice
+    //   payoffs (Single Combat's step 6, copied); then the card and value floors.
+    // - chooseKeep, from ChooseCardAi.chooseSingleCard: a per-player keep plan by one value function,
+    //   for us (or an ally) our commander, else the best of each type, never a second slot on a card
+    //   already kept while another option exists; for an opponent the least of each type, a card already
+    //   kept for an earlier type preferred, a commander priced at its recast (COMMANDER_TAX + 25 * MV).
+    //   The chooser sees neither the type it is asked for (PlayerControllerAi passes no title) nor the
+    //   earlier picks (ChooseCardEffect remembers them after its loop), so the plan is recomputed and
+    //   answered for the first type whose pool is the options. When two types offer the same set of
+    //   cards the call answers the same card twice; the prediction makes the same calls and mirrors it.
+    // RNG-free: parameter reads, zone scans, evaluateCreature, trigger parameter matches and G1
+    // (test-mode calculateManaCost against HonestMana). No state, no side effect.
+    public static class TragicArrogance {
+        public static final String NAME = "Tragic Arrogance";
+        public static final int MARGIN = WaveOfReckoning.MARGIN; // 200
+        public static final int COMMANDER_TAX = 100;
+        static final String CHOOSE_EACH = "Artifact & Creature & Enchantment & Planeswalker";
+
+        public static boolean isTragicArrogance(final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))
+                    || (host != null && NAME.equals(host.getName()))
+                    || (sa.getCardState() != null && NAME.equals(sa.getCardState().getName()));
+        }
+
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            final Game game = ai.getGame();
+            // a. Shape bound: a reshaped or renamed script never approves blind.
+            if (!shaped(sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            // b. A copy over a Tragic Arrogance already on the stack (Single Combat's step 2).
+            for (final SpellAbilityStackInstance si : game.getStack()) {
+                final SpellAbility other = si.getSpellAbility();
+                if (other != sa && other.getHostCard() != null && NAME.equals(other.getHostCard().getName())) {
+                    return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                }
+            }
+            // c. Payable window for every cast we pay for: canPayCost's test payment draws MyRandom
+            // (ComputerUtilMana.isManaSourceReserved), so only a window G1 calls payable may pass.
+            if (!sa.isCastFromPlayEffect() && !CommanderCastCeiling.affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            // A kept bigger creature can leave our Platinum Angel among the sacrificed while we sit at 0
+            // life; no later gate prices a mass sacrifice of a "can't lose" permanent.
+            if (ai.cantLose() || (ai.cantLoseForZeroOrLessLife() && ai.getLife() <= 0)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            // d. The prediction: the resolved keep, the rest dying.
+            final CardCollection dying = predictDying(ai, sa);
+            // e. Vetoes: our commander or a planeswalker of ours dying; the opponents' payoffs.
+            for (final Card d : dying) {
+                if ((d.isCommander() && ai.equals(d.getOwner())) || (d.isPlaneswalker() && ai.equals(d.getController()))) {
+                    return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                }
+            }
+            final CardCollection noValueKills = new CardCollection();
+            if (payoffVetoes(ai, dying, noValueKills)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            // f./g. Losses (owned counts too: a permanent an opponent borrowed comes back to us) against
+            // the opponents' losses, an opposing creature whose death leaves value counted at 0; cards: a
+            // nontoken twice, an opposing token once, an opposing commander (it goes home) never.
+            int ours = 0;
+            int theirs = 0;
+            int ourCards = 0;
+            int oppCards = 0;
+            boolean worthACard = false;
+            for (final Card d : dying) {
+                final Player controller = d.getController();
+                if (ai.equals(controller) || ai.equals(d.getOwner())) {
+                    ours += value(ai, d);
+                    if (!d.isToken()) {
+                        ourCards += 2;
+                    }
+                } else if (ai.isOpponentOf(controller)) {
+                    if (!(d.isCreature() && (noValueKills.contains(d) || ComputerUtilCard.hasActiveUndyingOrPersist(d)
+                            || d.hasSVar("SacMe")))) {
+                        theirs += value(ai, d);
+                    }
+                    if (d.isCommander()) {
+                        continue;
+                    }
+                    if (d.isToken()) {
+                        oppCards += 1;
+                    } else {
+                        oppCards += 2;
+                        if (d.getCMC() >= 3 || d.getNetPower() >= 3) {
+                            worthACard = true;
+                        }
+                    }
+                }
+            }
+            if (worthACard && ((oppCards >= ourCards + 4 && theirs > ours + MARGIN)
+                    || (oppCards >= ourCards + 2 && theirs > ours + 2 * MARGIN))) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+
+        // The resolution as the effect makes it: for every player, each type of the ChooseEach order with
+        // a non-empty pool asks chooseKeep (ChooseCardEffect's own call), the union is the keep, and every
+        // battlefield nonland permanent outside it that can be sacrificed dies. Empty off the shape.
+        public static CardCollection predictDying(final Player ai, final SpellAbility sa) {
+            final CardCollection dying = new CardCollection();
+            if (!shaped(sa)) {
+                return dying;
+            }
+            final Game game = ai.getGame();
+            final SpellAbility sub = sa.getAdditionalAbility("RepeatSubAbility");
+            final AbilitySub sac = sa.getSubAbility();
+            final CardCollection keep = new CardCollection();
+            for (final Player p : game.getPlayers()) {
+                for (final CardCollection pool : typePools(ai, sub, p)) {
+                    if (!pool.isEmpty()) {
+                        final Card k = chooseKeep(ai, sub, pool);
+                        if (k != null) {
+                            keep.add(k);
+                        }
+                    }
+                }
+            }
+            for (final Card c : CardLists.getValidCards(game.getCardsIn(ZoneType.Battlefield), "Permanent.nonLand",
+                    ai, sa.getHostCard(), sac)) {
+                if (!keep.contains(c) && c.canBeSacrificedBy(sac, true)) {
+                    dying.add(c);
+                }
+            }
+            return dying;
+        }
+
+        // The chooser (ChooseCardAi.chooseSingleCard, the YouChoose sub): the keep plan of the options'
+        // controller, answered for the first type whose pool is the options as a set; a reshaped call
+        // gets the plan's rule over the options alone.
+        public static Card chooseKeep(final Player ai, final SpellAbility sub, final Iterable<Card> options) {
+            final CardCollection opts = new CardCollection(options);
+            if (opts.isEmpty()) {
+                return null;
+            }
+            final Player p = opts.get(0).getController();
+            if (sub.hasParam("Choices") && sub.hasParam("ChooseEach")) {
+                final List<Card> plan = planKeeps(ai, sub, p);
+                final List<CardCollection> pools = typePools(ai, sub, p);
+                for (int i = 0; i < pools.size(); i++) {
+                    final CardCollection pool = pools.get(i);
+                    if (pool.size() == opts.size() && pool.containsAll(opts)) {
+                        return plan.get(i);
+                    }
+                }
+            }
+            return pick(ai, p, opts, new CardCollection());
+        }
+
+        // p's keep plan, one entry per type of the ChooseEach order, null where that type's pool is empty
+        private static List<Card> planKeeps(final Player ai, final SpellAbility sub, final Player p) {
+            return plan(ai, p, typePools(ai, sub, p));
+        }
+
+        private static List<Card> plan(final Player ai, final Player p, final List<CardCollection> pools) {
+            final List<Card> picks = new ArrayList<>();
+            final CardCollection kept = new CardCollection();
+            for (final CardCollection options : pools) {
+                final Card pick = options.isEmpty() ? null : pick(ai, p, options, kept);
+                picks.add(pick);
+                if (pick != null) {
+                    kept.add(pick);
+                }
+            }
+            return picks;
+        }
+
+        // the effect's own pools for p (ChooseCardEffect: Choices over the battlefield, p's control,
+        // then each type of the ChooseEach order)
+        private static List<CardCollection> typePools(final Player ai, final SpellAbility sub, final Player p) {
+            final CardCollection pool = CardLists.filterControlledBy(CardLists.getValidCards(
+                    ai.getGame().getCardsIn(ZoneType.Battlefield), sub.getParam("Choices"), ai, sub.getHostCard(), sub), p);
+            final List<CardCollection> pools = new ArrayList<>();
+            for (final String type : sub.getParam("ChooseEach").split(" & ")) {
+                pools.add(CardLists.filter(pool, CardPredicates.isType(type)));
+            }
+            return pools;
+        }
+
+        // one type's keep for p, given the picks K already made for p's earlier types
+        private static Card pick(final Player ai, final Player p, final CardCollection options, final CardCollection kept) {
+            if (!ai.isOpponentOf(p)) {
+                final CardCollection fresh = new CardCollection();
+                for (final Card c : options) {
+                    if (!kept.contains(c)) {
+                        fresh.add(c);
+                    }
+                }
+                if (fresh.isEmpty()) {
+                    return extreme(ai, options, true);
+                }
+                final CardCollection commanders = new CardCollection();
+                for (final Card c : fresh) {
+                    if (c.isCommander() && ai.equals(c.getOwner())) {
+                        commanders.add(c);
+                    }
+                }
+                return extreme(ai, commanders.isEmpty() ? fresh : commanders, true);
+            }
+            final CardCollection reused = new CardCollection();
+            for (final Card c : options) {
+                if (kept.contains(c)) {
+                    reused.add(c);
+                }
+            }
+            return extreme(ai, reused.isEmpty() ? options : reused, false);
+        }
+
+        // the greatest (or least) value, ties by the lowest id
+        private static Card extreme(final Player ai, final CardCollection cards, final boolean greatest) {
+            Card best = null;
+            int bestValue = 0;
+            for (final Card c : cards) {
+                final int v = value(ai, c);
+                if (best == null || (greatest ? v > bestValue : v < bestValue)
+                        || (v == bestValue && c.getId() < best.getId())) {
+                    best = c;
+                    bestValue = v;
+                }
+            }
+            return best;
+        }
+
+        // one value for the chooser, the prediction and the value test: an opposing commander is its
+        // recast (it goes home and comes back for two more), a creature its evaluation, a noncreature
+        // token 25, any other permanent 50 + 25 * MV
+        private static int value(final Player ai, final Card c) {
+            if (c.isCommander() && c.getController().isOpponentOf(ai)) {
+                return COMMANDER_TAX + 25 * c.getCMC();
+            }
+            if (c.isCreature()) {
+                return ComputerUtilCard.evaluateCreature(c);
+            }
+            if (c.isToken()) {
+                return 25;
+            }
+            return 50 + 25 * c.getCMC();
+        }
+
+        // the shape bound: a reshaped or renamed script never approves blind
+        private static boolean shaped(final SpellAbility sa) {
+            if (sa.getApi() != ApiType.RepeatEach || !"Player".equals(sa.getParam("RepeatPlayers"))) {
+                return false;
+            }
+            final SpellAbility sub = sa.getAdditionalAbility("RepeatSubAbility");
+            final AbilitySub sac = sa.getSubAbility();
+            return sub != null && sub.getApi() == ApiType.ChooseCard
+                    && CHOOSE_EACH.equals(sub.getParam("ChooseEach"))
+                    && "Remembered".equals(sub.getParam("ControlledByPlayer")) && sub.hasParam("Mandatory")
+                    && "You".equals(sub.getParam("Defined")) && "Permanent".equals(sub.getParam("Choices"))
+                    && sub.hasParam("RememberChosen")
+                    && !sub.hasParam("AILogic") && !sub.hasParam("Amount") && !sub.hasParam("AtRandom")
+                    && !sub.hasParam("ChoiceZone") && !sub.hasParam("DefinedCards") && !sub.hasParam("AllCards")
+                    && sac != null && sac.getApi() == ApiType.SacrificeAll
+                    && "Permanent.nonLand+!IsRemembered".equals(sac.getParam("ValidCards"));
+        }
+
+        // Single Combat's step 6, copied: an opposing death watcher (Blood Artist, Zulaport, Grave Pact)
+        // or a harmful own-death trigger (Wave of Reckoning's scan, reused), or a sacrifice payoff
+        // (Korvold, Mazirek: Sacrificed / SacrificedOnce whose ValidCard and ValidPlayer match) vetoes;
+        // an opposing permanent whose own death leaves value behind goes to noValueKills.
+        private static boolean payoffVetoes(final Player ai, final CardCollection dying, final CardCollection noValueKills) {
+            for (final Card h : ai.getOpponents().getCardsIn(ZoneType.Battlefield)) {
+                for (final Trigger t : h.getTriggers()) {
+                    final boolean sacTrig = t.getMode() == TriggerType.Sacrificed
+                            || t.getMode() == TriggerType.SacrificedOnce;
+                    final boolean deathTrig = WaveOfReckoning.isDeathTrigger(t);
+                    if (!sacTrig && !deathTrig) {
+                        continue;
+                    }
+                    for (final Card d : dying) {
+                        if (!t.matchesValidParam("ValidCard", d)) {
+                            continue;
+                        }
+                        if (sacTrig) {
+                            if (t.matchesValidParam("ValidPlayer", d.getController())) {
+                                return true;
+                            }
+                            continue;
+                        }
+                        if (!t.matchesValidParam("ValidCards", d)) {
+                            continue;
+                        }
+                        if (!h.equals(d) || WaveOfReckoning.deathTriggerHarmsUs(t)) {
+                            return true;
+                        }
+                        noValueKills.add(d);
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
     // Trash for Treasure (dead-card batch 3, row 46; precon:Invent Superiority (C16))
     // "As an additional cost to cast this spell, sacrifice an artifact. Return target artifact card
     // from your graveyard to the battlefield." ({2}{R} Sorcery; printed text and Oracle agree.

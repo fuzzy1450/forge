@@ -24,6 +24,10 @@ public class RepeatEachAi extends SpellAbilityAi {
         if (SpecialCardAi.TreacherousTerrain.isTerrain(sa)) {
             return SpecialCardAi.TreacherousTerrain.consider(aiPlayer, sa);
         }
+        // Tragic Arrogance (dead-card batch 5, row 3): the cast's own rule, by name
+        if (SpecialCardAi.TragicArrogance.isTragicArrogance(sa)) {
+            return SpecialCardAi.TragicArrogance.consider(aiPlayer, sa);
+        }
         // Alliance of Arms (dead-card batch 3, row 30): its owner's own paid cast from hand only, under
         // the G3 readmit's own key (rule B3-2: canPlaySa's direct callers skip the RemoveDeck filter).
         // A thief's ReplaySpell probe (targetPlayableSpellCard on our graveyard) and a copy keep the
@@ -122,6 +126,10 @@ public class RepeatEachAi extends SpellAbilityAi {
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
         if (SpecialCardAi.TreacherousTerrain.isTerrain(sa)) {
             return SpecialCardAi.TreacherousTerrain.considerFree(ai, sa);
+        }
+        // Tragic Arrogance (dead-card batch 5, row 3): an effect cast is judged by the cast's own rule
+        if (SpecialCardAi.TragicArrogance.isTragicArrogance(sa)) {
+            return SpecialCardAi.TragicArrogance.consider(ai, sa);
         }
         return super.checkApiLogic(ai, sa);
     }
