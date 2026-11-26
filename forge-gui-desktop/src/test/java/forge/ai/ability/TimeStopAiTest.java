@@ -110,6 +110,21 @@ public class TimeStopAiTest extends AITest {
     }
 
     @Test
+    public void holdsForABigSorceryThatThreatensNothing() throws ReflectiveOperationException {
+        // a guard: the bomb test reads permanent spells only; their Tidings (a five-mana sorcery that draws) threatens
+        // nothing of ours and is not worth stopping
+        Player ai = setup(6);
+        Player opp = opponent(ai);
+        addCard("Serra Angel", ai);
+        castOntoStack(opp, "Tidings");
+        AssertJUnit.assertEquals(5, ai.getGame().getStack().peekAbility().getHostCard().getCMC());
+        AssertJUnit.assertEquals(AiPlayDecision.AnotherTime, consider(ai));
+        long before = MyRandom.callCount();
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, CARD));
+        AssertJUnit.assertEquals("the refusal drew", before, MyRandom.callCount());
+    }
+
+    @Test
     public void holdsWhenTheirBoardLosesMore() throws ReflectiveOperationException {
         // a guard (verifier A2): their own Wrath costs them four creatures and us two; stopping it would save their
         // bigger board
