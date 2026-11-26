@@ -84,6 +84,24 @@ public class PhantomSteedCastAiTest extends AITest {
     }
 
     @Test
+    public void neverExilesOurCommander() {
+        // our commander is no engine: an Elvish Visionary of ours as our commander, the only creature, leaves no
+        // candidate (the cast is refused), and beside a Grizzly Bears the forced exile takes the Bears
+        Player ai = setup();
+        addCard("Elvish Visionary", ai).setCommander(true);
+        AssertJUnit.assertEquals(AiPlayDecision.BadEtbEffects, brains(ai).canPlaySa(spell(ai)));
+
+        Player ai2 = setup();
+        Card commander = addCard("Elvish Visionary", ai2);
+        commander.setCommander(true);
+        Card bears = addCard("Grizzly Bears", ai2);
+        SpellAbility trigger = exileOf(steedInPlay(ai2), ai2);
+        brains(ai2).doTrigger(trigger, true);
+        AssertJUnit.assertSame(bears, trigger.getTargets().getFirstTargetedCard());
+        AssertJUnit.assertFalse("our commander was exiled", trigger.getTargets().contains(commander));
+    }
+
+    @Test
     public void aForcedExileTakesTheLeastValuableNontoken() {
         // no engine: the forced pick is the least valuable nontoken, never the stock best removal target
         Player ai = setup();
