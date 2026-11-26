@@ -147,6 +147,23 @@ public class TragicArroganceCastAiTest extends AITest {
     }
 
     @Test
+    public void refusesAnUnpayableWindowAndDrawsNothing() {
+        // consider's step c: the cast board on lands that cannot pay {3}{W}{W}, four Plains (the total) and four
+        // Mountains with one Plains (the white), refused by G1 as CantAfford before the prediction, drawing nothing
+        for (int[] lands : new int[][] {{4, 0}, {1, 4}}) {
+            String board = lands[0] + " Plains, " + lands[1] + " Mountains";
+            Player ai = castBoard(lands[0], lands[1]);
+            SpellAbility sa = spell(ai, CARD);
+            AssertJUnit.assertFalse(board + ": G1 calls the window payable",
+                    SpecialCardAi.CommanderCastCeiling.affordable(ai, sa));
+            long before = MyRandom.callCount();
+            AssertJUnit.assertEquals(board, AiPlayDecision.CantAfford,
+                    SpecialCardAi.TragicArrogance.consider(ai, sa).decision());
+            AssertJUnit.assertEquals(board + ": the refusal drew", before, MyRandom.callCount());
+        }
+    }
+
+    @Test
     public void opposingCommanderPlusTokensIsDeclined() {
         // red before the fix: the stock WillPlay. Their Krenko goes home and comes back for two more: its dying is no
         // card for us, and three 1/1 tokens pass no floor
@@ -228,7 +245,12 @@ public class TragicArroganceCastAiTest extends AITest {
     // the cast board: ai with one Grizzly Bears; the opponent loses Hill Giant, Serra Angel and Mind Stone, keeping its
     // Grizzly Bears, Sol Ring and Glorious Anthem
     private Player castBoard() {
-        Player ai = base();
+        return castBoard(5, 0);
+    }
+
+    // the cast board on `plains` Plains and `mountains` Mountains in place of the five Plains
+    private Player castBoard(int plains, int mountains) {
+        Player ai = base(plains, mountains);
         Player opp = opponent(ai);
         addCard("Grizzly Bears", ai);
         addCard("Hill Giant", opp);
@@ -255,14 +277,25 @@ public class TragicArroganceCastAiTest extends AITest {
 
     // ai: player 1 on the Default profile in its own Main 1 with 5 Plains and the card in hand
     private Player base() {
+        return base(5, 0);
+    }
+
+    private Player base(int plains, int mountains) {
         Game game = initAndCreateGame();
-        return castSetup(game.getPlayers().get(1));
+        return castSetup(game.getPlayers().get(1), plains, mountains);
     }
 
     private Player castSetup(Player ai) {
+        return castSetup(ai, 5, 0);
+    }
+
+    private Player castSetup(Player ai, int plains, int mountains) {
         Game game = ai.getGame();
         ((LobbyPlayerAi) ai.getLobbyPlayer()).setAiProfile("Default");
-        addCards("Plains", 5, ai);
+        addCards("Plains", plains, ai);
+        if (mountains > 0) {
+            addCards("Mountain", mountains, ai);
+        }
         addCardToZone(CARD, ai, ZoneType.Hand);
         game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai);
         game.getAction().checkStateEffects(true);
