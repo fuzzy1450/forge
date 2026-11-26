@@ -27,7 +27,8 @@ import java.util.function.Predicate;
  * life, or a Geralf's Messenger that takes two from the opponent each time it comes back.</li>
  * </ul>
  * Each step is the next activation; the guards are the activation limit and the opponent's life (the loop stops when
- * the caller has no opponent left alive).
+ * the caller has no opponent left alive), and for Yawgmoth, whose every round draws a card, the AI's library: no step
+ * once it holds VaultLoop.LIBRARY_FLOOR cards or fewer.
  */
 public final class SacrificeLoopPlan {
     private static final int LIMIT = LoopRunner.MAX_ACTIVATIONS;
@@ -136,6 +137,9 @@ public final class SacrificeLoopPlan {
         final boolean messenger = fodder.stream().anyMatch(c -> c.getName().equals("Geralf's Messenger"));
         if (fodder.size() < 2 || spare == null || (drain < 1 && !messenger) || ai.getLife() < 2) {
             return null;
+        }
+        if (ai.getCardsIn(ZoneType.Library).size() <= VaultLoop.LIBRARY_FLOOR) {
+            return null; // every round draws a card: stop at the floor ArtifactLoopPlan.top keeps, never deck the AI
         }
         if (drain < 1) {
             int oppLife = 0;
