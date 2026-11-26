@@ -980,12 +980,13 @@ public class ComputerUtil {
             typeList.remove(activate);
         }
 
-        if (typeList.size() < amount) {
-            return null;
+        if (sa.isKeyword(Keyword.STATION)) {
+            // before the candidates are counted: a creature that puts no counter on the Spacecraft is not one of them
+            typeList.removeAll(CardLists.filter(typeList, c -> c.getNetPower() <= 0));
         }
 
-        if (sa.isKeyword(Keyword.STATION)) {
-            typeList.removeAll(CardLists.filter(typeList, c -> c.getNetPower() <= 0));
+        if (typeList.size() < amount) {
+            return null;
         }
 
         CardLists.sortByPowerAsc(typeList);
