@@ -24751,6 +24751,35 @@ public class SpecialCardAi {
         }
     }
 
+    // Genesis Effect (dead-card batch 5, row 15)
+    // "Genesis Effect deals 6 damage to target creature. Destroy target land you control. Create a tapped Planet
+    // land token named New Planet with "{T}: Add one mana of any color."" Its Destroy sub (ValidTgts$ Land.YouCtrl)
+    // was judged by DestroyAi.checkApiLogicStock, whose targeted list reads opponents' cards only, so it answered
+    // TargetingFailed and vetoed every cast; DestroyAi.chkDrawback sends this card's targeted Destroy here instead.
+    public static class GenesisEffect {
+        public static final String NAME = "Genesis Effect";
+
+        // The land we give up: the New Planet token replaces it (tapped, any colour), so the land count stays.
+        // A basic first (section 10, item 2): getWorstLand scores tapped +2 and basic only +1, so over every
+        // land it would give up a tapped Lotus Field, Karoo or Valakut before an untapped Mountain. Among the
+        // candidates getWorstLand prefers a tapped land, never a land creature, and a name we hold most of.
+        // Draws no random numbers.
+        public static AiAbilityDecision considerOwnLand(final Player ai, final SpellAbility sa) {
+            sa.resetTargets();
+            final CardCollection mine = CardLists.getTargetableCards(ai.getCardsIn(ZoneType.Battlefield), sa);
+            if (mine.isEmpty()) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            final CardCollection basics = CardLists.filter(mine, Card::isBasicLand);
+            final Card land = ComputerUtilCard.getWorstLand(basics.isEmpty() ? mine : basics);
+            if (land == null) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            sa.getTargets().add(land);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+    }
+
     // Ghostly Flicker
     // "Exile two target artifacts, creatures, and/or lands you control, then return those cards
     // to the battlefield under your control." Reached from ChangeZoneAi.checkApiLogic's name

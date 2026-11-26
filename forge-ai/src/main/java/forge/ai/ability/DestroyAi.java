@@ -23,6 +23,12 @@ public class DestroyAi extends SpellAbilityAi {
 
     @Override
     public AiAbilityDecision chkDrawback(Player ai, SpellAbility sa) {
+        if (SpecialCardAi.GenesisEffect.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa)) && sa.usesTargeting()) {
+            // Dead-card batch 5, row 15: "Destroy target land you control" under a 6-damage spell. The stock list
+            // below reads opponents' cards only, so the sub answered TargetingFailed and vetoed every cast. Every
+            // other Destroy sub takes exactly the path it took before.
+            return SpecialCardAi.GenesisEffect.considerOwnLand(ai, sa);
+        }
         return checkApiLogic(ai, sa);
     }
 

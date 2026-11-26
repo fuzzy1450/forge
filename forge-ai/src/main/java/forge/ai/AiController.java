@@ -1383,6 +1383,31 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 5, row 15: Genesis Effect. In A its Destroy sub (DestroyAi.checkApiLogicStock reads opponents'
+        // cards only) refused every consult inside canPlaySa, so canPayCost never ran for it; with the sub's own-land rule
+        // canPlaySa approves wherever DamageDealAi does, and canPayCost's isManaSourceReserved rolls would now run in
+        // windows that never cast. Two such windows, both answered here drawing nothing, after canPlaySa so B has made
+        // exactly A's evaluation first: the AI's own item on top of the stack with no mustRespond (getSpellAbilityToPlay
+        // keeps only the first copy SA there, its topOwnedByAI && !mustRespond test, copied here as Gifts Ungiven's
+        // retry 1 copies it, with ComboExecute.respondsToOwn as at 2940), and a window real mana cannot pay (G1). Own
+        // paid casts; a Play-effect cast never comes here. G1 under G4's contract, called not edited. A name compare:
+        // inert for every other SA.
+        if (sa.isSpell() && host != null && SpecialCardAi.GenesisEffect.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect()) {
+            if (!game.getStack().isEmpty()) {
+                final SpellAbility stackTop = game.getStack().peekAbility();
+                if (stackTop.getActivatingPlayer().equals(player)
+                        && !stackTop.hasParam("AIRespondsToOwnAbility")
+                        && !(stackTop.isTrigger() && stackTop.getTrigger().isKeyword(Keyword.EVOKE))
+                        && !ComboExecute.respondsToOwn(player, stackTop)) {
+                    return AiPlayDecision.AnotherTime;
+                }
+            }
+            if (!SpecialCardAi.CommanderCastCeiling.affordable(player, sa)) {
+                return AiPlayDecision.CantAfford;
+            }
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {
