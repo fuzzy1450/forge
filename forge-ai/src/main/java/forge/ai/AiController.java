@@ -1162,6 +1162,7 @@ public class AiController {
         if (sa.isSpell() && host != null && (SpecialCardAi.HierophantBioTitan.NAME.equals(host.getName())
                 || SpecialCardAi.SkeletalScrying.NAME.equals(host.getName())
                 || SpecialCardAi.ToxicDeluge.NAME.equals(host.getName())
+                || SpecialCardAi.NuclearFallout.NAME.equals(host.getName()) // a mana X (dead-card batch 5, row 34)
                 || SpecialCardAi.SickeningShoal.NAME.equals(host.getName()))) {
             // drop a counter X (Hierophant), a graveyard-exile X (Skeletal Scrying), a life X
             // (Toxic Deluge) or a hand-exile X (Sickening Shoal's pitch copy, which inherits the hard

@@ -43,6 +43,15 @@ public class PumpAllAi extends PumpAiBase {
             return SpecialCardAi.ToxicDeluge.consider(ai, sa);
         }
 
+        if (SpecialCardAi.NuclearFallout.isNuclearFallout(sa)) {
+            // Dead-card batch 5, row 34: "each creature gets twice -X/-X, each player gets X rad
+            // counters". Nothing below chooses this mana X (NumAtt/NumDef read -0), and without
+            // IsCurse the stock path judges a 0/0 pump of our own creatures. The evaluator chooses X
+            // or declines with X null, drawing nothing; every other PumpAll card takes the path it
+            // took before.
+            return SpecialCardAi.NuclearFallout.consider(ai, sa);
+        }
+
         if ("TowerDefense".equals(logic)) {
             // Dead-card batch 2, row 64: Tower Defense, +0/+5 and reach for our team. The stock
             // stack-empty path below runs ComputerUtilCard.shouldPumpCard per creature, which

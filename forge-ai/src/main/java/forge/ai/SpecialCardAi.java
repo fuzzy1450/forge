@@ -83,6 +83,7 @@ import forge.game.staticability.StaticAbilityCantBeCast;
 import forge.game.staticability.StaticAbilityCantDraw;
 import forge.game.staticability.StaticAbilityCantPhase;
 import forge.game.staticability.StaticAbilityFlipCoinMod;
+import forge.game.staticability.StaticAbilityGainLifeRadiation;
 import forge.game.staticability.StaticAbilityMode;
 import forge.game.trigger.Trigger;
 import forge.game.trigger.TriggerType;
@@ -48191,6 +48192,174 @@ public class SpecialCardAi {
                         && (!re.hasParam("Origin") || re.getParam("Origin").contains("Battlefield"))
                         && (!re.hasParam("Destination") || re.getParam("Destination").contains("Graveyard"))) {
                     return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    // Nuclear Fallout (dead-card batch 5, row 34; carrier precon:Mutant Menace, an anchor). {X}{B}{B} Sorcery: "Each
+    // creature gets twice -X/-X until end of turn. Each player gets X rad counters." A root PumpAll of -Y/-Y (Y =
+    // SVar$X/Twice, X = Count$xPaid) with a Radiation sub, no IsCurse and no AILogic: the stock PumpAllAi read the
+    // unchosen X as 0 and judged a 0/0 pump of our own creatures (CantPlayAi), and Flat MC discovery refuses a spell
+    // with X in its cost. PumpAllAi.checkApiLogic routes the card here by name, after Toxic Deluge's branch. X is
+    // chosen over 1..maxX (G2's mana less the adjusted cost with X as 0, black counted against the adjusted shards):
+    // an X is admissible when it cannot deck us (2 * (rad on us + X) <= library - LIBRARY_FLOOR: a counter mills
+    // about 1.6 cards before it is spent, and one that mills a land stays), an opposing nontoken of mana value 2+ or
+    // power 3+ dies, the opponents lose at least max(2, ours + 2) half-cards (a token is one, a card two), their
+    // dying value beats ours by more than MARGIN (Toxic Deluge's value: SacMe 0, commanders and piles priced, 0 for
+    // an undying or persist returner), our commander survives, no lord of ours dies while a follower survives, our
+    // life less the rad (unless rad heals us) and the surviving or returning opposing attackers' power stays at
+    // max(SAFE_LIFE, AI_IN_DANGER_MAX_THRESHOLD) or more, and no opposing death watcher or harmful own-death trigger
+    // matches a dying creature (Wave of Reckoning's scan). The largest net wins, the smaller X on ties. A creature of
+    // ours that could attack waits for Main 2 (every creature shrinks). Every read is RNG-free (the board scans,
+    // CreatureEvaluator, HonestMana, calculateManaCost in test mode, the trigger and static reads); the root X is
+    // null on every answer but WillPlay, which sets it. A copy, a Play-effect or free cast, or a non-empty stack
+    // declines: X is not ours to choose there.
+    public static class NuclearFallout {
+        public static final String NAME = "Nuclear Fallout";
+        static final int MARGIN = WaveOfReckoning.MARGIN; // 200
+        static final int SAFE_LIFE = 5;
+        static final int LIBRARY_FLOOR = 5;
+
+        public static boolean isNuclearFallout(final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))
+                    || (host != null && NAME.equals(host.getName()))
+                    || (sa.getCardState() != null && NAME.equals(sa.getCardState().getName()));
+        }
+
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            final SpellAbility root = sa.getRootAbility();
+            root.setXManaCostPaid(null); // every answer but WillPlay leaves X null
+            if (!hasShape(root)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (!ai.getGame().getStack().isEmpty()) {
+                return new AiAbilityDecision(0, AiPlayDecision.StackNotEmpty);
+            }
+            if (sa.isCopied() || sa.isCastFromPlayEffect() || sa.hasParam("WithoutManaCost")) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            final ManaCostBeingPaid base = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final int maxX = mana.total() - base.getConvertedManaCost();
+            if (mana.colour(MagicColor.BLACK) < base.getUnpaidShards(forge.card.mana.ManaCostShard.BLACK) || maxX < 1) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAffordX);
+            }
+
+            final int rad = ai.getCounters(CounterEnumType.RAD);
+            final int library = ai.getCardsIn(ZoneType.Library).size();
+            final boolean radHeals = StaticAbilityGainLifeRadiation.gainLifeRadiation(ai);
+            final int safety = Math.max(SAFE_LIFE, AiProfileUtil.getIntProperty(ai, AiProps.AI_IN_DANGER_MAX_THRESHOLD));
+
+            final CardCollection mine = new CardCollection();
+            final CardCollection theirs = new CardCollection();
+            for (final Card c : CardLists.filter(ai.getGame().getCardsIn(ZoneType.Battlefield), CardPredicates.CREATURES)) {
+                if (ai.equals(c.getController()) || ai.equals(c.getOwner())) {
+                    mine.add(c); // controlled or owned: a creature an opponent borrowed comes back to us
+                } else if (c.getController() != null && ai.isOpponentOf(c.getController())) {
+                    theirs.add(c);
+                }
+            }
+            final CardCollection ourControlled = ai.getCreaturesInPlay();
+            final Map<Card, Integer> val = new HashMap<>(); // each creature evaluated once
+
+            int bestX = -1;
+            int bestNet = Integer.MIN_VALUE;
+            for (int x = 1; x <= maxX; x++) {
+                if (2 * (rad + x) > library - LIBRARY_FLOOR) {
+                    continue; // the mill could deck us
+                }
+                final int k = 2 * x; // the -/- each creature gets
+                int oppV = 0, myV = 0, oppC2 = 0, myC2 = 0, survivorsPower = 0;
+                boolean worthACard = false, ourCommanderDies = false;
+                final List<Card> dead = new ArrayList<>(); // every creature that dies, returners included
+                for (final Card c : theirs) {
+                    final boolean dies = ToxicDeluge.killAt(c) <= k;
+                    if (dies) {
+                        dead.add(c);
+                    }
+                    if (dies && !ToxicDeluge.returns(c)) {
+                        oppV += val.computeIfAbsent(c, ToxicDeluge::value);
+                        oppC2 += ToxicDeluge.cardsX2(c);
+                        worthACard |= (!c.isToken() && c.getCMC() >= 2) || c.getNetPower() >= 3;
+                        continue;
+                    }
+                    if (!c.hasKeyword(Keyword.DEFENDER)) { // it survives, or returns: it can attack
+                        survivorsPower += Math.max(0, c.getNetCombatDamage());
+                    }
+                }
+                for (final Card c : mine) {
+                    if (ToxicDeluge.killAt(c) <= k) {
+                        dead.add(c);
+                        ourCommanderDies |= c.isCommander();
+                        if (!ToxicDeluge.returns(c)) {
+                            myV += val.computeIfAbsent(c, ToxicDeluge::value);
+                            myC2 += ToxicDeluge.cardsX2(c);
+                        }
+                    }
+                }
+                final int net = oppV - myV;
+                if (!worthACard || oppC2 < Math.max(2, myC2 + 2) || net <= MARGIN || ourCommanderDies) {
+                    continue;
+                }
+                if (ToxicDeluge.lordLeavesFollower(ourControlled, k)) {
+                    continue; // the anthem ends and the followers shrink a second time
+                }
+                if (ai.getLife() - (radHeals ? 0 : rad + x) - survivorsPower < safety) {
+                    continue; // the rad and the attack before our next precombat main could kill us
+                }
+                if (deathPunished(ai, dead)) {
+                    continue;
+                }
+                if (net > bestNet) { // strict: ties keep the smaller X
+                    bestNet = net;
+                    bestX = x;
+                }
+            }
+
+            if (bestX < 0) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi); // X already null
+            }
+            // every creature takes -2X/-2X: one of ours that could attack swings first
+            final PhaseHandler ph = ai.getGame().getPhaseHandler();
+            if (ph.isPlayerTurn(ai) && ph.getPhase().isBefore(PhaseType.MAIN2)
+                    && ai.getCreaturesInPlay().anyMatch(c -> CombatUtil.canAttack(c) && c.getNetCombatDamage() > 0)) {
+                return new AiAbilityDecision(0, AiPlayDecision.WaitForMain2);
+            }
+            root.setXManaCostPaid(bestX);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the script this rule was written for: anything else keeps no answer of ours
+        private static boolean hasShape(final SpellAbility root) {
+            final AbilitySub sub = root.getSubAbility();
+            return root.getApi() == ApiType.PumpAll
+                    && "Creature".equals(root.getParam("ValidCards"))
+                    && "-Y".equals(root.getParam("NumAtt")) && "-Y".equals(root.getParam("NumDef"))
+                    && "SVar$X/Twice".equals(root.getSVar("Y")) && "Count$xPaid".equals(root.getSVar("X"))
+                    && sub != null && sub.getApi() == ApiType.Radiation
+                    && "X".equals(sub.getParam("Num")) && "Player".equals(sub.getParam("Defined"));
+        }
+
+        // Wave of Reckoning's scan (isDeathTrigger and deathTriggerHarmsUs, called): an opposing death watcher, or an
+        // opposing body whose own death hurts us, matches a creature that dies
+        private static boolean deathPunished(final Player ai, final List<Card> dead) {
+            for (final Card h : ai.getOpponents().getCardsIn(ZoneType.Battlefield)) {
+                for (final Trigger t : h.getTriggers()) {
+                    if (!WaveOfReckoning.isDeathTrigger(t)) {
+                        continue;
+                    }
+                    for (final Card d : dead) {
+                        if (!t.matchesValidParam("ValidCard", d) || !t.matchesValidParam("ValidCards", d)) {
+                            continue;
+                        }
+                        if (!h.equals(d) || WaveOfReckoning.deathTriggerHarmsUs(t)) {
+                            return true;
+                        }
+                    }
                 }
             }
             return false;
