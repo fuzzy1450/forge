@@ -13,6 +13,7 @@ import forge.ai.simulation.ComboGuard;
 import forge.game.Game;
 import forge.game.GameEntity;
 import forge.game.card.Card;
+import forge.game.card.CounterType;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -77,6 +78,28 @@ public class AimedOptionalTargetsGuardTest extends AITest {
         notRefused("the guard's answer", ComboGuard.problem(ai, harness, onlyTarget(harness), null));
     }
 
+    /**
+     * A player is a target like a card: "choose any number of target opponents", aimed at the only opponent (Call the
+     * Coppercoats, never cast in the live engine's games; no other case of this class aims at a player).
+     */
+    @Test
+    public void anAnyNumberOfOpponentsSpellAimedAtTheOnlyOpponentIsNotIdle() {
+        final Player ai = board(g -> {
+            lands(g, "Plains", 3);
+            addCardToZone("Call the Coppercoats", me(g), ZoneType.Hand);
+            for (int i = 0; i < 3; i++) {
+                addCard("Grizzly Bears", them(g));
+            }
+        });
+        final Player opponent = them(ai.getGame());
+        final SpellAbility call = spell(ai, "Call the Coppercoats");
+        call.resetTargets();
+        AssertJUnit.assertTrue("the opponent is a legal target", call.canTarget(opponent));
+        call.getTargets().add(opponent);
+        notRefused("the idle read", ActivationGuard.spellProblem(ai, call));
+        notRefused("the combo guard", ComboGuard.problem(ai, call, opponent, null));
+    }
+
     /** "Return up to two target creature cards from your graveyard to your hand": exactly two there. */
     @Test
     public void anUpToTwoRecursionSpellAimedAtBothCardsIsNotIdle() throws ReflectiveOperationException {
@@ -126,6 +149,36 @@ public class AimedOptionalTargetsGuardTest extends AITest {
         notRefused("the guard's answer", ActivationGuard.problem(ai, exile));
     }
 
+    /**
+     * A planeswalker's minus ability, "for each opponent, return up to one target nonland permanent that player
+     * controls to its owner's hand", aimed at the opponent's only nonland permanent: the activated form of the
+     * one-for-each-opponent shape. It is no loyalty gain, so that exemption is not what lets it through.
+     */
+    @Test
+    public void aForEachOpponentAbilityAimedAtTheOnlyPermanentIsNotIdle() {
+        final Player ai = board(this::vronosBoard);
+        final SpellAbility bounce = vronosMinusTwo(ai);
+        aimAt(bounce, "Serra Angel");
+        notRefused("the idle read", ActivationGuard.problem(ai, bounce));
+        notRefused("the combo guard", ComboGuard.problem(ai, bounce, onlyTarget(bounce), null));
+    }
+
+    /**
+     * What the idle read lets through still meets the guards behind it. The same aimed -2 with The Immortal Sun in play
+     * ("players can't activate planeswalkers' loyalty abilities"): the combo guard's legality check, which sits after
+     * the idle read, refuses it. Before the fix the idle read answered first and nothing behind it was asked.
+     */
+    @Test
+    public void aPlayTheIdleReadLetsThroughStillMeetsTheGuardsBehindIt() {
+        final Player ai = board(this::vronosBoard);
+        final SpellAbility bounce = vronosMinusTwo(ai);
+        aimAt(bounce, "Serra Angel");
+        addCard("The Immortal Sun", them(ai.getGame()));
+        ai.getGame().getAction().checkStateEffects(true);
+        notRefused("the idle read", ActivationGuard.problem(ai, bounce));
+        AssertJUnit.assertEquals("cast-restricted", ComboGuard.problem(ai, bounce, onlyTarget(bounce), null));
+    }
+
     // ------------------------------------------------------------------ the turn's decision
 
     @Test(timeOut = 240_000)
@@ -154,10 +207,17 @@ public class AimedOptionalTargetsGuardTest extends AITest {
         AssertJUnit.assertFalse(canPlayAndPayFor(ai, wave).willingToPlay());
         AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.spellProblem(ai, wave));
 
+        // Dismantling Wave's Destroy is answered by a refinement of its own before the minimum is read; the next two
+        // effects have none, so for them the answer is the minimum-0 read itself
+        ai = board(g -> returnBoard(g, 0));
+        final SpellAbility back = spell(ai, "Dutiful Return");
+        AssertJUnit.assertEquals("Dutiful Return, an empty graveyard", "no-valid-targets", ActivationGuard.spellProblem(ai, back));
+        AssertJUnit.assertEquals("Dutiful Return, an empty graveyard", "no-valid-targets", ComboGuard.problem(ai, back, null, null));
+
         ai = board(g -> harnessBoard(g, false, false));
         final SpellAbility harness = spell(ai, "Harness by Force");
-        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.spellProblem(ai, harness));
-        AssertJUnit.assertEquals("no-valid-targets", ComboGuard.problem(ai, harness, null, null));
+        AssertJUnit.assertEquals("Harness by Force, no creature", "no-valid-targets", ActivationGuard.spellProblem(ai, harness));
+        AssertJUnit.assertEquals("Harness by Force, no creature", "no-valid-targets", ComboGuard.problem(ai, harness, null, null));
     }
 
     /** An aim whose cards have left is no target: the play is idle, as it is with no aim. */
@@ -173,6 +233,40 @@ public class AimedOptionalTargetsGuardTest extends AITest {
         }
         AssertJUnit.assertEquals("the aim is still written on the ability", 2, exile.getTargets().size());
         AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.problem(ai, exile));
+    }
+
+    /** An aim that stayed where it was but can no longer be targeted (it has hexproof since) is no target either. */
+    @Test
+    public void anAimThatBecameUntargetableDoesNotCount() throws ReflectiveOperationException {
+        final Player ai = board(g -> harnessBoard(g, true, false));
+        final SpellAbility harness = approvedAndAimed(ai, "Harness by Force", "Serra Angel");
+        final Card angel = findCardWithName(ai.getGame(), "Serra Angel");
+        angel.addChangedCardKeywords(List.of("Hexproof"), null, false, ai.getGame().getNextTimestamp(), null);
+        AssertJUnit.assertFalse("hexproof: no target of an opponent's spell", harness.canTarget(angel));
+        AssertJUnit.assertEquals("the aim is still written on the spell", "[Serra Angel]", names(harness));
+        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.spellProblem(ai, harness));
+    }
+
+    /**
+     * An aim that was exiled and came back, by the game's own moves: the permanent in play is another object, and the
+     * one the ability still holds reads the zone it left for, so it is no target. (A move out of play makes a new
+     * object and writes the destination on the old one; the move back into play keeps the new one. No held object
+     * reads "in play" again once it has left.) For this one-for-each-opponent ability the creature that came back is
+     * no candidate either while the old aim is written on the play, so the answer rests on the held object alone.
+     */
+    @Test
+    public void anAimThatWasExiledAndCameBackDoesNotCount() {
+        final Player ai = board(this::vronosBoard);
+        final SpellAbility bounce = vronosMinusTwo(ai);
+        aimAt(bounce, "Serra Angel");
+        final Game game = ai.getGame();
+        final Card angel = findCardWithName(game, "Serra Angel");
+        final Card back = game.getAction().moveToPlay(game.getAction().exile(angel, null, null), null, null);
+        AssertJUnit.assertNotSame("the permanent that came back is another object", angel, back);
+        AssertJUnit.assertSame("the ability still holds the object it was aimed at", angel, onlyTarget(bounce));
+        AssertJUnit.assertTrue("which reads the zone it left for", angel.isInZone(ZoneType.Exile));
+        AssertJUnit.assertTrue("while the creature is in play again", back.isInZone(ZoneType.Battlefield));
+        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.problem(ai, bounce));
     }
 
     /** A candidate left unaimed (a creature of our own beside the one we take): the answer it always had. */
@@ -272,6 +366,33 @@ public class AimedOptionalTargetsGuardTest extends AITest {
         for (int i = 0; i < cardsInTheirGraveyard; i++) {
             addCardToZone("Grizzly Bears", them(g), ZoneType.Graveyard);
         }
+    }
+
+    private static final String VRONOS = "Vronos, Masked Inquisitor";
+
+    private void vronosBoard(final Game g) {
+        final Card walker = addCard(VRONOS, me(g));
+        walker.addCounterInternal(CounterType.getType("LOYALTY"), 5, me(g), false, null, null);
+        addCard("Serra Angel", them(g));
+    }
+
+    /** Vronos's -2, unaimed: "for each opponent, return up to one target nonland permanent that player controls". */
+    private SpellAbility vronosMinusTwo(final Player ai) {
+        for (final SpellAbility sa : findCardWithName(ai.getGame(), VRONOS).getSpellAbilities()) {
+            if (sa.isActivatedAbility() && sa.hasParam("Cost") && sa.getParam("Cost").startsWith("SubCounter<2/LOYALTY>")) {
+                sa.setActivatingPlayer(ai);
+                sa.resetTargets();
+                return sa;
+            }
+        }
+        throw new IllegalStateException("no -2 on " + VRONOS);
+    }
+
+    /** Adds the one card of that name in the game to the play's targets, a legal target as the game stands. */
+    private void aimAt(final SpellAbility sa, final String name) {
+        final Card target = findCardWithName(sa.getHostCard().getGame(), name);
+        AssertJUnit.assertTrue(name + " is a legal target", sa.canTarget(target));
+        sa.getTargets().add(target);
     }
 
     /** A two-player game on the AI's first main phase, Default profile, Flat MC on, libraries filled. */

@@ -996,7 +996,9 @@ public final class ActivationGuard {
      * Mutiny and Call the Coppercoats were never cast). A node with a minimum of 1 never had this: getNumCandidates
      * counts a chosen target as a candidate of itself. A target that has left its zone or can no longer be targeted
      * does not count (a play can carry the aim of an earlier decision), and a read that throws keeps the answer as it
-     * was. Reads only: draws nothing, changes nothing.
+     * was. Each held target is asked alone, not the aim as a set (a rule only the whole set can break is the cast's
+     * own check), and the question is for a play of the real game: the guard is not asked inside a rollout's copy,
+     * whose plays can still hold the real game's objects. Reads only: draws nothing, changes nothing.
      */
     private static boolean holdsLegalTarget(final SpellAbility node) {
         try {
