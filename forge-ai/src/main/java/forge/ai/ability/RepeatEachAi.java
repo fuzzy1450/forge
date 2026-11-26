@@ -20,6 +20,10 @@ public class RepeatEachAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
+        // Treacherous Terrain (dead-card batch 5, row 2): the cast's own rule, by name
+        if (SpecialCardAi.TreacherousTerrain.isTerrain(sa)) {
+            return SpecialCardAi.TreacherousTerrain.consider(aiPlayer, sa);
+        }
         // Alliance of Arms (dead-card batch 3, row 30): its owner's own paid cast from hand only, under
         // the G3 readmit's own key (rule B3-2: canPlaySa's direct callers skip the RemoveDeck filter).
         // A thief's ReplaySpell probe (targetPlayableSpellCard on our graveyard) and a copy keep the
@@ -109,6 +113,17 @@ public class RepeatEachAi extends SpellAbilityAi {
         // TODO Add some normal AI variability here
 
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    // An effect cast (doTriggerNoCost -> canPlayWithoutRestrict) reaches checkApiLogic, never canPlay:
+    // Treacherous Terrain (dead-card batch 5, row 2) is judged there by its free-cast rule; every other
+    // RepeatEach card takes the base method as before.
+    @Override
+    protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        if (SpecialCardAi.TreacherousTerrain.isTerrain(sa)) {
+            return SpecialCardAi.TreacherousTerrain.considerFree(ai, sa);
+        }
+        return super.checkApiLogic(ai, sa);
     }
 
     @Override

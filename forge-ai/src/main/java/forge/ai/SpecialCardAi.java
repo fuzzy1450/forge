@@ -66145,6 +66145,129 @@ public class SpecialCardAi {
         }
     }
 
+    // Treacherous Terrain (dead-card batch 5, row 2)
+    // {6}{R}{G} Sorcery. "Treacherous Terrain deals damage to each opponent equal to the number of
+    // lands that player controls." Basic landcycling {2}. The script's AI:RemoveDeck:All hint is gone:
+    // under Flat MC it made the spell a rollouts-only play (AiController.isFlatMcOnlyPlay) that
+    // discovery never offered (FlatMonteCarloPicker.playKind walks the sub chain, and the DealDamage
+    // is the RepeatSubAbility), so 914 holds made no owner cast. RepeatEachAi asks this class first,
+    // gated on the card's name (isTerrain):
+    // - consider, the cast from hand (RepeatEachAi.canPlay): the shape bound, G1, then the per-opponent
+    //   damage; a lethal total on some opponent casts it (asked before the veto: that opponent loses
+    //   to state-based actions before a damage trigger resolves); an opposing DamageDone or
+    //   DamageDoneOnce trigger matching this source and a damaged opponent vetoes it (Incite
+    //   Rebellion's scan); otherwise MIN_FACE face damage, summed over the opponents, each counted up
+    //   to its life.
+    // - considerFree, an effect cast (RepeatEachAi.checkApiLogic, from doTriggerNoCost): no G1 and no
+    //   face floor, as the stock checkApiLogic took any free cast; lethal, the veto, then any damage.
+    // RNG-free: name compares, parameter and SVar reads, zone scans, predictDamageTo, trigger
+    // parameter matches and G1 (test-mode calculateManaCost against HonestMana).
+    public static class TreacherousTerrain {
+        public static final String NAME = "Treacherous Terrain";
+        static final int MIN_FACE = 6; // above batch 3's face floors (Grab the Reins' MIN_SALVAGE_FACE 3)
+
+        public static boolean isTerrain(final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))
+                    || (host != null && NAME.equals(host.getName()))
+                    || (sa.getCardState() != null && NAME.equals(sa.getCardState().getName()));
+        }
+
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            if (!shaped(sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (!sa.isCastFromPlayEffect() && !CommanderCastCeiling.affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            final Reading r = read(ai, sa);
+            if (r.lethal) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            if (punished(sa.getHostCard(), r)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            return r.face >= MIN_FACE ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                    : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+
+        public static AiAbilityDecision considerFree(final Player ai, final SpellAbility sa) {
+            if (!shaped(sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            final Reading r = read(ai, sa);
+            if (r.lethal) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            if (punished(sa.getHostCard(), r)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            return r.face > 0 ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                    : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+
+        // the shape bound: a reshaped or renamed script never approves blind
+        private static boolean shaped(final SpellAbility sa) {
+            if (sa.getApi() != ApiType.RepeatEach || !"Player.Opponent".equals(sa.getParam("RepeatPlayers"))) {
+                return false;
+            }
+            final SpellAbility dmg = sa.getAdditionalAbility("RepeatSubAbility");
+            return dmg != null && dmg.getApi() == ApiType.DealDamage && "X".equals(dmg.getParam("NumDmg"))
+                    && "Count$Valid Land.RememberedPlayerCtrl".equals(dmg.getSVar("X"));
+        }
+
+        private static final class Reading {
+            final PlayerCollection opps;
+            final int[] damage;
+            boolean lethal;
+            int face;
+
+            Reading(final PlayerCollection opps) {
+                this.opps = opps;
+                this.damage = new int[opps.size()];
+            }
+        }
+
+        // each opponent's predicted damage (its own land count), whether it is lethal on some opponent,
+        // and the face total, each opponent counted up to its life
+        private static Reading read(final Player ai, final SpellAbility sa) {
+            final Card source = sa.getHostCard();
+            final Reading r = new Reading(ai.getOpponents());
+            for (int j = 0; j < r.opps.size(); j++) {
+                final Player o = r.opps.get(j);
+                final int n = o.getLandsInPlay().size();
+                final int d = n > 0 ? ComputerUtilCombat.predictDamageTo(o, n, source, false) : 0;
+                r.damage[j] = d;
+                if (o.canLoseLife() && !o.cantLose() && !o.cantLoseForZeroOrLessLife() && d >= o.getLife()) {
+                    r.lethal = true;
+                }
+                r.face += Math.min(d, Math.max(0, o.getLife()));
+            }
+            return r;
+        }
+
+        // Incite Rebellion's scan: a noncombat damage-received trigger an opponent controls that this
+        // spell's damage to an opponent would fire (a punisher, or a "whenever you're dealt damage" payoff)
+        private static boolean punished(final Card source, final Reading r) {
+            for (final Card h : r.opps.getCardsIn(ZoneType.Battlefield)) {
+                for (final Trigger t : h.getTriggers()) {
+                    final TriggerType mode = t.getMode();
+                    if ((mode != TriggerType.DamageDone && mode != TriggerType.DamageDoneOnce)
+                            || "True".equalsIgnoreCase(t.getParam("CombatDamage"))
+                            || !t.matchesValidParam("ValidSource", source)) {
+                        continue;
+                    }
+                    for (int j = 0; j < r.opps.size(); j++) {
+                        if (r.damage[j] > 0 && t.matchesValidParam("ValidTarget", r.opps.get(j))) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
     // Trench Gorger (dead-card batch 2, row 68)
     // {6}{U}{U} 6/6 trample. "When this creature enters, you may search your library for any number
     // of land cards, exile them, then shuffle. If you do, this creature has base power and base
