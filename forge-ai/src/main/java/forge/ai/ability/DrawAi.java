@@ -229,8 +229,10 @@ public class DrawAi extends SpellAbilityAi {
             return false;
         }
 
-        // Griselbrand: life for cards, only while the life, the library and the hand can take them
-        if (payer.isAI() && LifeDrawGuard.reckless(payer, sa, null)) {
+        // Griselbrand: life for cards, only while the life, the library and the hand can take them -- but not asked
+        // for the draw that finishes a combo line on our emptied library (Laboratory Maniac, Jace): the fork's go-off
+        // decides first (merge 2026-11-26, MR-11, R5)
+        if (payer.isAI() && !ComboExecute.finishesLine(payer, sa) && LifeDrawGuard.reckless(payer, sa, null)) {
             return false;
         }
 

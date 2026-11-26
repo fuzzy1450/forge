@@ -618,6 +618,29 @@ public class ComboExecuteAiTest extends AITest {
         assertFalse(aiOf(ai).confirmAction(draw, null, "", null));
     }
 
+    /** A draw that costs life finishes the line too (merge 2026-11-26, ruling MR-11): upstream's LifeDrawGuard, asked
+     *  in DrawAi.willPayCosts (366bbab9fc8), refuses Griselbrand's draw seven on an empty library, which is the draw
+     *  that wins with Laboratory Maniac in play; the fork's go-off decides first, so the guard is not asked for it. */
+    @Test
+    public void aPayLifeDrawFinishesTheLineOnAnEmptyLibrary() {
+        start(LAB_CONSULTATION);
+        addCard(LAB, ai);
+        addCardToZone(CONSULTATION, ai, ZoneType.Graveyard);
+        final Card griselbrand = ready("Griselbrand");
+        SpellAbility draw = null;
+        for (final SpellAbility sa : griselbrand.getSpellAbilities()) {
+            if (sa.isActivatedAbility() && sa.getApi() == ApiType.Draw) {
+                draw = sa;
+            }
+        }
+        assertNotNull(draw);
+        draw.setActivatingPlayer(ai);
+        ai.setLife(20, null);
+        assertTrue(ai.getCardsIn(ZoneType.Library).isEmpty());
+        assertTrue(ComboExecute.finishesLine(ai, draw));
+        assertEquals(aiOf(ai).canPlaySa(draw), AiPlayDecision.WillPlay);
+    }
+
     /** With no line, Consultation and Pact keep their stock decisions and draws on a board where a line would open a
      *  window. */
     @Test
