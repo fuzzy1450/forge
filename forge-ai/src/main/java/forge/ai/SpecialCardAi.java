@@ -25890,6 +25890,158 @@ public class SpecialCardAi {
         }
     }
 
+    // Garth One-Eye (dead-card batch 5, row 56)
+    // "{T}: Choose a card name that hasn't been chosen from among Disenchant, Braingeyser, Terror, Shivan Dragon,
+    // Regrowth, and Black Lotus. Create a copy of the card with the chosen name. You may cast the copy."
+    // The NameCard has no AILogic: ChooseCardNameAi.canPlay answered CantPlayAi to every ask, and its chooseCardName
+    // picks by Alhammarret's logic. Reached from two gates placed first in ChooseCardNameAi (canPlay, chooseCardName),
+    // each through isOwnTap: the host's name, an activated NameCard, and we control the host. The tap is approved only
+    // at the end step of the turn before ours, on an empty stack, Garth untapped and able to tap: blocks are over, it
+    // untaps in our untap step, and the copy, cast during resolution, ignores timing. The name is plan()'s, asked again
+    // at resolution (an answer in response moves it to the next name); the copy is then judged by its own handler
+    // (PlayAi.chooseSingleCard -> DestroyAi, PermanentCreatureAi, ChangeZoneAi, DrawAi, PermanentNoncreatureAi), and a
+    // copy it declines burns that name for this Garth, which plan()'s conditions keep rare. "Pays" is real mana over
+    // HonestMana, a Black Lotus source not counted for the copies below BlackLotus.consider's floor of 3 (Terror,
+    // Disenchant, Regrowth), since the AI payer will not spend it there (ComputerUtilMana's BlackLotus check). RNG-free,
+    // holds nothing, builds no card and no SpellAbility: every condition is a read of the board, and HonestMana (whose
+    // one write stamps the activating player on mana abilities) is reached only inside the window.
+    public static class GarthOneEye {
+        public static final String NAME = "Garth One-Eye";
+        private static final int TERROR_MIN_VALUE = 200; // evaluateCreature: a creature worth the Terror
+        private static final int MIN_MANA_VALUE = 2;      // Disenchant's target and Regrowth's card
+        private static final int BRAINGEYSER_MIN_X = 2;
+        private static final int BRAINGEYSER_LIBRARY_MARGIN = 3;
+
+        /** Garth's own tap, ours to decide: an activated NameCard of a host named Garth One-Eye that we control. */
+        public static boolean isOwnTap(final Player ai, final SpellAbility sa) {
+            final Card host = sa == null ? null : sa.getHostCard();
+            return host != null && NAME.equals(host.getName()) && sa.isActivatedAbility()
+                    && sa.getApi() == ApiType.NameCard && ai.equals(host.getController());
+        }
+
+        /** The tap: WillPlay in the window when plan() names a copy, else CantPlayAi. The window is tested first. */
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            if (!ph.is(PhaseType.END_OF_TURN) || !ph.isPlayerNextTurn(ai) || !game.getStack().isEmpty()
+                    || !ai.equals(host.getController()) || host.isTapped() || host.hasSickness()) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            return plan(ai, sa) != null ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                    : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+
+        /** The name at resolution: plan()'s when it is among the faces offered, else null (the stock pick). */
+        public static String chooseName(final Player ai, final SpellAbility sa, final List<ICardFace> faces) {
+            final String name = plan(ai, sa);
+            if (name == null) {
+                return null;
+            }
+            for (final ICardFace face : faces) {
+                if (name.equals(face.getName())) {
+                    return name;
+                }
+            }
+            return null;
+        }
+
+        /** The first name in this order, not already chosen for this Garth, whose condition holds now; else null. */
+        public static String plan(final Player ai, final SpellAbility sa) {
+            final List<String> chosen = sa.getHostCard().getNamedCards();
+            if (!chosen.contains("Terror") && pays(ai, sa, 1, "B", false) && terrorTarget(ai)) {
+                return "Terror";
+            }
+            if (!chosen.contains("Disenchant") && pays(ai, sa, 1, "W", false) && disenchantTarget(ai)) {
+                return "Disenchant";
+            }
+            if (!chosen.contains("Shivan Dragon") && pays(ai, sa, 4, "RR", true)) {
+                return "Shivan Dragon";
+            }
+            if (!chosen.contains("Regrowth") && pays(ai, sa, 1, "G", false) && regrowthCard(ai)) {
+                return "Regrowth";
+            }
+            if (!chosen.contains("Braingeyser") && pays(ai, sa, BRAINGEYSER_MIN_X, "UU", true)
+                    && ai.getCardsIn(ZoneType.Library).size() > BRAINGEYSER_MIN_X + BRAINGEYSER_LIBRARY_MARGIN) {
+                return "Braingeyser";
+            }
+            if (!chosen.contains("Black Lotus")) {
+                return "Black Lotus";
+            }
+            return null;
+        }
+
+        // real mana covers `generic` plus the coloured shards in `colours` (one letter a shard), the total and each
+        // colour; without lotusCounts, every Black Lotus mana ability we could activate is taken off both
+        private static boolean pays(final Player ai, final SpellAbility sa, final int generic, final String colours,
+                final boolean lotusCounts) {
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            int lotus = 0;
+            if (!lotusCounts) {
+                for (final Card src : ai.getCardsIn(ZoneType.Battlefield)) {
+                    for (final SpellAbility ma : src.getManaAbilities()) {
+                        if ("BlackLotus".equals(ma.getParam("AILogic")) && ma.canPlay()) {
+                            lotus += Math.max(0, AbilityUtils.calculateAmount(src,
+                                    ma.getParamOrDefault("Amount", "1"), ma));
+                        }
+                    }
+                }
+            }
+            if (mana.total() - lotus < generic + colours.length()) {
+                return false;
+            }
+            for (final byte colour : MagicColor.WUBRG) {
+                int need = 0;
+                for (final char c : colours.toCharArray()) {
+                    if (MagicColor.fromName(c) == colour) {
+                        need++;
+                    }
+                }
+                if (need > 0 && mana.colour(colour) - lotus < need) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // no shroud, hexproof, protection or ward of any kind (an under-count is the safe side), no shield counter
+        private static boolean untargetableOrShielded(final Card c) {
+            return c.hasKeyword(Keyword.SHROUD) || c.hasKeyword(Keyword.HEXPROOF) || c.hasKeyword(Keyword.PROTECTION)
+                    || c.hasKeyword(Keyword.WARD) || c.getCounters(CounterEnumType.SHIELD) > 0;
+        }
+
+        private static boolean terrorTarget(final Player ai) {
+            for (final Card c : ai.getOpponents().getCreaturesInPlay()) {
+                if (!c.isArtifact() && !c.isBlack() && c.canBeDestroyed() && !untargetableOrShielded(c)
+                        && !ComputerUtilCard.hasActiveUndyingOrPersist(c) && !c.hasSVar("SacMe")
+                        && !ComputerUtilCard.isHarmlessCreature(ai, c)
+                        && ComputerUtilCard.evaluateCreature(c) >= TERROR_MIN_VALUE) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean disenchantTarget(final Player ai) {
+            for (final Card c : ai.getOpponents().getCardsIn(ZoneType.Battlefield)) {
+                if (!c.isLand() && (c.isArtifact() || c.isEnchantment()) && c.getCMC() >= MIN_MANA_VALUE
+                        && c.canBeDestroyed() && !untargetableOrShielded(c)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean regrowthCard(final Player ai) {
+            for (final Card c : ai.getCardsIn(ZoneType.Graveyard)) {
+                if (!c.isLand() && c.getCMC() >= MIN_MANA_VALUE) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     // Gaze of Granite
     // "X B B G: Destroy each nonland permanent with mana value X or less."
     // DestroyAllAi.doMassRemovalLogic evaluates and pays only the MAX affordable

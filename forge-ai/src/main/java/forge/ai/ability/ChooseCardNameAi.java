@@ -20,6 +20,11 @@ public class ChooseCardNameAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision canPlay(Player ai, SpellAbility sa) {
+        if (SpecialCardAi.GarthOneEye.isOwnTap(ai, sa)) {
+            // Dead-card batch 5, row 56: Garth One-Eye's tap, only at the opponent's end step before our turn and only
+            // when a copy is worth casting now; the no-AILogic tail below answered CantPlayAi to every ask
+            return SpecialCardAi.GarthOneEye.consider(ai, sa);
+        }
         if ("Demonic Consultation".equals(sa.getHostCard().getName())) {
             return SpecialCardAi.DemonicConsultation.consider(ai, sa);
         }
@@ -130,6 +135,14 @@ public class ChooseCardNameAi extends SpellAbilityAi {
 
     @Override
     public String chooseCardName(Player ai, SpellAbility sa, List<ICardFace> faces) {
+        if (SpecialCardAi.GarthOneEye.isOwnTap(ai, sa)) {
+            // Dead-card batch 5, row 56: the name the tap was approved for, planned again at resolution; null = the
+            // stock pick below
+            final String name = SpecialCardAi.GarthOneEye.chooseName(ai, sa, faces);
+            if (name != null) {
+                return name;
+            }
+        }
         // this function is only for "Alhammarret, High Arbiter"
 
         if (faces.isEmpty()) {
