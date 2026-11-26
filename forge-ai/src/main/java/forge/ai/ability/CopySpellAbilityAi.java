@@ -179,8 +179,21 @@ public class CopySpellAbilityAi extends SpellAbilityAi {
         // resolution (confirmTrigger -> SpellAbilityAi.doTrigger, after canPayCost's test payment); judged
         // whole, RNG-free, a refusal being the stock answer below. The stack-time consult is mandatory
         // (orderAndPlaySimultaneousSa) and keeps the stock WillPlay above.
+        // When the hook refuses, upstream's loop check is asked for the triggering ability alone (merge 2026-11-26,
+        // MR-10, R5): the hook never copies an Untap, and Basalt Monolith's untap copied is upstream's loop
+        // (StackLoops.copyIsTheLoop, ff18189b7c1), never a payoff; the generic copy code below is not reached.
         if (SpecialCardAi.RingsOfBrighthearth.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
-            return SpecialCardAi.RingsOfBrighthearth.consider(aiPlayer, sa);
+            final AiAbilityDecision rings = SpecialCardAi.RingsOfBrighthearth.consider(aiPlayer, sa);
+            if (rings.willingToPlay()) {
+                return rings;
+            }
+            for (SpellAbility copied : AbilityUtils.getDefinedSpellAbilities(sa.getHostCard(), "TriggeredSpellAbility", sa)) {
+                if (aiPlayer.equals(copied.getActivatingPlayer())
+                        && forge.ai.simulation.StackLoops.copyIsTheLoop(aiPlayer, copied)) {
+                    return new AiAbilityDecision(100, AiPlayDecision.WillPlay); // Basalt Monolith: the copy is the loop
+                }
+            }
+            return rings;
         }
 
         if (logic.contains("Always")) {
