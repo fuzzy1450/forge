@@ -489,8 +489,13 @@ public class ComputerUtil {
             if (SpecialCardAi.VisceraSeer.handles(activate) && SpecialCardAi.VisceraSeer.isOwnAbility(ai, sa)) {
                 // the creature VisceraSeer.considerActivation priced, one that is leaving anyway: serves
                 // ComputerUtilCost.checkSacrificeCost and the payment's chooseSacrificeType alike, ahead of
-                // the SacMe shuffle, for whoever controls the Seer
-                return SpecialCardAi.VisceraSeer.chooseSacrifice(ai, sa, typeList);
+                // the SacMe shuffle, for whoever controls the Seer. No leaver (null): an activation the fork's
+                // gate did not approve (upstream's SacrificeLoopPlan through LoopRunner) takes the stock SacMe
+                // choice below, not getWorstAI's Seer (merge 2026-11-26, ruling MR-34)
+                final Card seerPick = SpecialCardAi.VisceraSeer.chooseSacrifice(ai, sa, typeList);
+                if (seerPick != null) {
+                    return seerPick;
+                }
             }
             if (SpecialCardAi.TrashForTreasure.handles(activate) && ai.equals(activate.getOwner())) {
                 // the artifact TrashForTreasure.consider priced (a noncreature token or SacMe artifact,
