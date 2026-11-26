@@ -5,12 +5,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 import forge.ai.AITest;
+import forge.ai.AiAbilityDecision;
 import forge.ai.AiCardMemory;
 import forge.ai.AiController;
 import forge.ai.AiPlayDecision;
 import forge.ai.ComputerUtil;
 import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
+import forge.ai.SpecialCardAi;
 import forge.ai.simulation.FlatMcSeat;
 import forge.game.Game;
 import forge.game.card.Card;
@@ -198,6 +200,34 @@ public class ImmoralBargainCastAiTest extends AITest {
     }
 
     @Test
+    public void refusesAnUnpayableWindowAndDrawsNothing() {
+        // the trade board's creatures on lands that cannot pay {1}{B}{G}: Swamp and Forest (two mana), and three
+        // Swamps (no green). G1 shuts the readmit and consider before the plan, so the Bargain stays a play for the
+        // rollouts, and the readmit's refusal draws nothing (canPayCost's isManaSourceReserved roll is never reached)
+        for (String[] lands : new String[][] {{"Swamp", "Forest"}, {"Swamp", "Swamp", "Swamp"}}) {
+            String board = String.join(", ", lands);
+            Player ai = setup(true, lands);
+            Player opp = opponent(ai);
+            addTokens(PEST, 2, ai);
+            addCard("Craw Wurm", ai);
+            addCard("Serra Angel", opp);
+            addCard("Phyrexian Arena", opp);
+            settle(ai);
+            SpellAbility sa = spell(ai, CARD);
+            AssertJUnit.assertFalse(board + ": G1 calls the window payable",
+                    SpecialCardAi.CommanderCastCeiling.affordable(ai, sa));
+            long before = MyRandom.callCount();
+            AssertJUnit.assertTrue(board + ": the unpayable Bargain was readmitted", brains(ai).isFlatMcOnlyPlay(sa));
+            AssertJUnit.assertEquals(board + ": the readmit drew", before, MyRandom.callCount());
+            AiAbilityDecision d = SpecialCardAi.ImmoralBargain.consider(ai, sa,
+                    new AiAbilityDecision(0, AiPlayDecision.CantPlayAi));
+            AssertJUnit.assertEquals(board, AiPlayDecision.CantPlayAi, d.decision());
+            AssertJUnit.assertNull(board + ": a decline left an X: " + sa.getXManaCostPaid(), sa.getXManaCostPaid());
+            AssertJUnit.assertEquals(board, 0, sa.getTargets().size());
+        }
+    }
+
+    @Test
     public void eliminateTheCompetitionUnchanged() throws ReflectiveOperationException {
         // neighbour: the twin's stock answer on the trade board, its values recorded on the code before the fix
         Player ai = tradeBoard(false);
@@ -227,6 +257,11 @@ public class ImmoralBargainCastAiTest extends AITest {
     }
 
     private Player setup(boolean bargain) {
+        return setup(bargain, "Swamp", "Forest", "Swamp");
+    }
+
+    // setup's seat with `lands` untapped in place of Swamp, Forest and Swamp
+    private Player setup(boolean bargain, String... lands) {
         Game game = initAndCreateGame();
         Player ai = game.getPlayers().get(1);
         ((LobbyPlayerAi) ai.getLobbyPlayer()).setAiProfile("Default");
@@ -238,9 +273,9 @@ public class ImmoralBargainCastAiTest extends AITest {
         game.AI_CAN_USE_TIMEOUT = false;
         fillLibrary(ai, 10);
         fillLibrary(opponent(ai), 10);
-        addCard("Swamp", ai);
-        addCard("Forest", ai);
-        addCard("Swamp", ai);
+        for (String land : lands) {
+            addCard(land, ai);
+        }
         if (bargain) {
             addCardToZone(CARD, ai, ZoneType.Hand);
         }
