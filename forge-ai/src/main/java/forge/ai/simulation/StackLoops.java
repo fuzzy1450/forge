@@ -1,6 +1,7 @@
 package forge.ai.simulation;
 
 import forge.ai.RunawayLoop;
+import forge.game.Game;
 import forge.game.ability.ApiType;
 import forge.game.card.Card;
 import forge.game.cost.CostTap;
@@ -9,7 +10,10 @@ import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
 /**
@@ -33,7 +37,38 @@ public final class StackLoops {
     private static final String FLICKER = "Ghostly Flicker";
     private static final int NARU_ROUNDS = 60;
 
+    /**
+     * The rounds each copy chain has gone this turn, per game: the turn, the player and the chain make the key, in
+     * RunawayLoop's pattern (merge 2026-11-26, MR-14). Not on the card: a flicker makes the card again from its script and
+     * drops its SVars, so a count kept there never got past one. Keyed by the Game object, so two games in one JVM never
+     * share a count and a copy of the game starts from none; looked up only, never iterated.
+     */
+    private static final Map<Game, Map<String, Integer>> ROUNDS = new WeakHashMap<>();
+
     private StackLoops() {
+    }
+
+    private static String roundsKey(final Player ai, final String chain) {
+        return ai.getGame().getPhaseHandler().getTurn() + "|" + ai.getId() + "|" + chain;
+    }
+
+    /** The rounds the chain has gone this turn for the player. */
+    static int rounds(final Player ai, final String chain) {
+        synchronized (ROUNDS) {
+            final Map<String, Integer> turn = ROUNDS.get(ai.getGame());
+            return turn == null ? 0 : turn.getOrDefault(roundsKey(ai, chain), 0);
+        }
+    }
+
+    /** Counts one more round of the chain this turn for the player. */
+    private static void noteRound(final Player ai, final String chain) {
+        synchronized (ROUNDS) {
+            final Map<String, Integer> turn = ROUNDS.computeIfAbsent(ai.getGame(), g -> new HashMap<>());
+            if (turn.size() > 500) {
+                turn.clear(); // keys of past turns
+            }
+            turn.merge(roundsKey(ai, chain), 1, Integer::sum);
+        }
     }
 
     private static Card ringsOf(final Player ai) {
@@ -304,7 +339,7 @@ public final class StackLoops {
         if (lands.size() < 2) {
             return false;
         }
-        final int rounds = naru.hasSVar("NaruRounds") ? Integer.parseInt(naru.getSVar("NaruRounds")) : 0;
+        final int rounds = rounds(ai, NARU);
         final boolean go = naruGoal(ai) > 0 && ai.getManaPool().totalMana() < naruGoal(ai) && rounds < NARU_ROUNDS;
         final Card[] picks = go ? new Card[] {naru, lands.get(0)} : new Card[] {lands.get(0), lands.get(1)};
         copy.setActivatingPlayer(ai);
@@ -317,7 +352,7 @@ public final class StackLoops {
                 return false;
             }
         }
-        naru.setSVar("NaruRounds", String.valueOf(rounds + 1));
+        noteRound(ai, NARU);
         return true;
     }
 
