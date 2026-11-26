@@ -1157,6 +1157,13 @@ public class ComputerUtil {
             return SpecialCardAi.Scapeshift.chooseSacrifice(ai, cardlist);
         }
 
+        // God-Eternal Bontu (dead-card batch 5, row 16): its own "sacrifice any number, then draw that many"
+        // gives up only what one card is worth (GodEternalBontu.fodder: no land, no commander, no key card),
+        // cheapest first. The stock pick lists every permanent and limitSacrifices kept every land at six.
+        if (!destroy && isOptional && SpecialCardAi.GodEternalBontu.isOwnSacrifice(ai, source)) {
+            return SpecialCardAi.GodEternalBontu.chooseSacrifice(ai, cardlist, amount);
+        }
+
         if ("OpponentOnly".equals(source.getParam("AILogic"))) {
             if (!source.getActivatingPlayer().isOpponentOf(ai)) {
                 return sacrificed; // sacrifice none

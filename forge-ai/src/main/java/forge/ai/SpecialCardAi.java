@@ -28029,6 +28029,179 @@ public class SpecialCardAi {
         }
     }
 
+    // God-Eternal Bontu (dead-card batch 5, row 16)
+    // "Menace. When God-Eternal Bontu enters, sacrifice any number of other permanents, then draw that
+    // many cards." ({3}{B}{B} legendary 5/6.) AI:RemoveDeck:All made the cast a Flat MC-only play with
+    // no readmit row (AiController.isFlatMcOnlyPlay), so its owners held it 415 times and never cast
+    // it. The hint is KEPT, and right: behind it the stock resolution was a self-wrath, because
+    // SacrificeWorth.cost prices a land at 50 once six lands are out, under the 110 a drawn card is
+    // worth, and MayDecisions.limitSacrifices kept every land of the stock worst-first list. Three
+    // routes, all keyed on the paper name (a Clone of Bontu reads Clone's rules: stock path):
+    // - readmit, G3's case (RemoveDeckFilter.readmit): the owner's own hand cast, not a Play-effect
+    //   cast or a copy, in its own Main 2 at sorcery speed, no mana held, {3}{B}{B} within G2. No board
+    //   floor: "any number" includes none, and a 5/6 menace for five is a sound cast on its own;
+    // - chooseSacrifice, at ComputerUtil.choosePermanentsToSacrifice for the ETB's own sacrifice
+    //   (isOwnSacrifice): only fodder, cheapest first, at most as many as the draws help (below).
+    //   limitSacrifices then keeps the whole list (every element costs at most the 110 reward,
+    //   ascending), and SacrificeWorth.confirm says yes exactly when the list is not empty;
+    // - castFits, at SacrificeAi.doTriggerNoCost AFTER the stock answer: a stock refusal of the cast-time
+    //   dry run (no other permanent evaluating <= 135, e.g. an empty board on floating mana) is lifted
+    //   only where HonestMana covers the printed cost, so canPayCost's test payment, which draws
+    //   MyRandom, is not reached in a window the unfixed engine declined at BadEtbEffects.
+    // fodder never takes a land, our commander, a planeswalker, a key card of our combo plan, a creature
+    // carrying our Aura, an Aura or Equipment on one of our creatures, a nontoken permanent with a mana
+    // ability (Sol Ring, Signets, dorks), a creature while we are in danger (AI_IN_DANGER_THRESHOLD, as
+    // MagusOfTheWheel reads it), or a permanent an opponent's Sacrificed trigger matches (Tergrid's
+    // nontoken, Mayhem Devil's any). It takes, with SacrificeWorth.cost <= CARD: SacMe, undying or
+    // persist (cost 0), a Treasure, Clue or Food token (30), a creature (a token at 7/10 of its
+    // evaluation). A noncreature nontoken is fodder only through SacMe.
+    // The count is capped: nothing when we cannot draw; then by StaticAbilityCantDraw, by the library
+    // less three, and by the room left in a limited hand. Reads counts, evaluations, statics and
+    // trigger params only: no random number, nothing held or remembered.
+    public static class GodEternalBontu {
+        public static final String NAME = "God-Eternal Bontu";
+        static final int CARD = 110;   // SacrificeWorth.CARD: what each sacrifice draws
+        static final int TOTAL = 5;    // the printed {3}{B}{B}
+        static final int BLACK = 2;
+
+        // RemoveDeckFilter.readmit's case, cheapest checks first
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            if (host == null || !ai.equals(host.getController()) || !ai.equals(host.getOwner())) {
+                return false; // a theft keeps the filter
+            }
+            if (!sa.isSpell() || sa.getApi() != ApiType.PermanentCreature || sa.isCastFromPlayEffect()
+                    || sa.isCopied() || !host.isInZone(ZoneType.Hand)) {
+                return false;
+            }
+            if (!ai.canCastSorcery() || !ai.getGame().getPhaseHandler().is(PhaseType.MAIN2, ai)
+                    || !RemoveDeckFilter.noManaHeld(ai, true)) {
+                return false;
+            }
+            return fits(ai, sa);
+        }
+
+        // the enters trigger's own sacrifice, on a host whose PAPER card is Bontu, controlled by ai
+        public static boolean isOwnSacrifice(final Player ai, final SpellAbility sa) {
+            if (sa == null || sa.getApi() != ApiType.Sacrifice || !"Permanent.Other".equals(sa.getParam("SacValid"))
+                    || !sa.getRootAbility().isTrigger()) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && ai.equals(host.getController());
+        }
+
+        // the dry run's lift: the cast's mana, as HonestMana counts it, covers the printed cost
+        public static boolean castFits(final Player ai, final SpellAbility trigSa) {
+            final HonestMana mana = HonestMana.of(ai, trigSa, true);
+            return mana.total() >= TOTAL && mana.colour(MagicColor.BLACK) >= BLACK;
+        }
+
+        // the first k of fodder, k capped by what the draws are worth (SacrificeWorth.confirm asks for 1)
+        public static CardCollection chooseSacrifice(final Player ai, final CardCollectionView cardlist, final int amount) {
+            final CardCollection chosen = new CardCollection();
+            if (!ai.canDraw()) {
+                return chosen; // every sacrifice would be for nothing
+            }
+            final List<Card> fodder = fodder(ai, cardlist);
+            int k = Math.min(amount, fodder.size());
+            k = Math.min(k, StaticAbilityCantDraw.canDrawAmount(ai, k));
+            k = Math.min(k, ai.getCardsIn(ZoneType.Library).size() - 3);
+            if (!ai.isUnlimitedHandSize()) {
+                k = Math.min(k, ai.getMaxHandSize() - ai.getCardsIn(ZoneType.Hand).size());
+            }
+            k = Math.max(0, k);
+            for (int i = 0; i < k; i++) {
+                chosen.add(fodder.get(i));
+            }
+            return chosen;
+        }
+
+        // the permanents of cardlist worth no more than the card each one draws, ascending by
+        // SacrificeWorth.cost, ties in the list's order
+        public static List<Card> fodder(final Player ai, final CardCollectionView cardlist) {
+            final forge.ai.simulation.ComboPlan combos = ai.getController() instanceof PlayerControllerAi
+                    ? ((PlayerControllerAi) ai.getController()).getAi().deckPlan(ai).combos
+                    : forge.ai.simulation.ComboPlan.EMPTY;
+            final boolean inDanger = ai.getLife() <= AiProfileUtil.getIntProperty(ai, AiProps.AI_IN_DANGER_THRESHOLD)
+                    && ai.canLoseLife() && !ai.cantLoseForZeroOrLessLife();
+            final List<Trigger> punishers = opponentsSacrificeTriggers(ai);
+            final List<Card> out = new ArrayList<>();
+            for (final Card c : cardlist) {
+                if (c.isLand() || c.isCommander() || c.isPlaneswalker() || combos.isKeyCard(c)) {
+                    continue;
+                }
+                if (!c.isToken() && !c.getManaAbilities().isEmpty()) {
+                    continue; // Sol Ring, Arcane Signet, a mana dork
+                }
+                if (c.isCreature() && (inDanger || !CardLists.filterControlledBy(c.getEnchantedBy(), ai).isEmpty())) {
+                    continue;
+                }
+                if ((c.isAura() || c.isEquipment()) && c.getAttachedTo() instanceof Card
+                        && ((Card) c.getAttachedTo()).isCreature() && ai.equals(((Card) c.getAttachedTo()).getController())) {
+                    continue;
+                }
+                if (punished(punishers, c)) {
+                    continue;
+                }
+                final boolean free = c.hasSVar("SacMe") || ComputerUtilCard.hasActiveUndyingOrPersist(c);
+                if (!free && !c.isCreature() && !(c.isToken() && (c.getType().hasSubtype("Treasure")
+                        || c.getType().hasSubtype("Clue") || c.getType().hasSubtype("Food")))) {
+                    continue; // a noncreature is fodder only through SacMe, or as a Treasure, Clue or Food token
+                }
+                if (forge.ai.ability.SacrificeWorth.cost(ai, c) <= CARD) {
+                    out.add(c);
+                }
+            }
+            out.sort(Comparator.comparingInt(c -> forge.ai.ability.SacrificeWorth.cost(ai, c)));
+            return out;
+        }
+
+        // MagusOfTheWheel.opponentsProfit's Sacrificed loop, a private copy asked per candidate: the
+        // Sacrificed triggers of opponents' cards on the battlefield or in the Command zone that work
+        // where they sit and match us as the sacrificing player
+        private static List<Trigger> opponentsSacrificeTriggers(final Player ai) {
+            final Game game = ai.getGame();
+            final List<Trigger> out = new ArrayList<>();
+            for (final Card c : game.getCardsIn(Arrays.asList(ZoneType.Battlefield, ZoneType.Command))) {
+                final Player opp = c.getController();
+                if (opp == null || !opp.isOpponentOf(ai)) {
+                    continue;
+                }
+                for (final Trigger t : c.getTriggers()) {
+                    if (t.getMode() == TriggerType.Sacrificed && t.zonesCheck(game.getZoneOf(c))
+                            && t.matchesValidParam("ValidPlayer", ai)) {
+                        out.add(t);
+                    }
+                }
+            }
+            return out;
+        }
+
+        private static boolean punished(final List<Trigger> punishers, final Card c) {
+            for (final Trigger t : punishers) {
+                if (t.matchesValidParam("ValidCard", c)) {
+                    return true; // Tergrid takes a nontoken, Mayhem Devil pings for any
+                }
+            }
+            return false;
+        }
+
+        // Magus of the Wheel's fits (a private copy, per the frozen-infrastructure rule), black for red:
+        // the cost in test mode (CostAdjustment only) within G2, held sources skipped
+        private static boolean fits(final Player ai, final SpellAbility sa) {
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final int total = cost.getConvertedManaCost();
+            final int black = cost.getUnpaidShards(forge.card.mana.ManaCostShard.BLACK);
+            if (total <= 0 && black <= 0) {
+                return true; // free: nothing to count
+            }
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            return mana.total() >= total && mana.colour(MagicColor.BLACK) >= black;
+        }
+    }
+
     // Grab the Reins (dead-card batch 2, row 36)
     // "Choose one - Until end of turn, you gain control of target creature and it gains haste; or
     // sacrifice a creature, then Grab the Reins deals damage equal to that creature's power to any
@@ -54081,6 +54254,8 @@ public class SpecialCardAi {
                     return TuvokChiefTacticalOfficer.readmit(ai, sa);
                 case TimeStop.NAME:                      // batch 5, row 53
                     return TimeStop.readmit(ai, sa);
+                case GodEternalBontu.NAME:               // batch 5, row 16
+                    return GodEternalBontu.readmit(ai, sa);
                 default:
                     return false;
             }

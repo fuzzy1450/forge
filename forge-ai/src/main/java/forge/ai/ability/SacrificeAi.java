@@ -84,6 +84,13 @@ public class SacrificeAi extends SpellAbilityAi {
         if (decision.willingToPlay()) {
             return decision;
         }
+        if (!mandatory && SpecialCardAi.GodEternalBontu.isOwnSacrifice(ai, sa)
+                && SpecialCardAi.GodEternalBontu.castFits(ai, sa)) {
+            // Dead-card batch 5, row 16: "any number" includes none; the chooser decides how many.
+            // Only a stock refusal is overridden, and only where the cast's mana fits (no canPayCost draw
+            // in a window A declined at BadEtbEffects).
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
 
         if (mandatory) {
             return new AiAbilityDecision(50, AiPlayDecision.MandatoryPlay);
