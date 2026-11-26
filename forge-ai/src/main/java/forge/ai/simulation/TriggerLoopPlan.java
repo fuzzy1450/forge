@@ -153,6 +153,14 @@ public final class TriggerLoopPlan {
                     || !ai.equals(host.getController()) || sa.usesTargeting() || !forge.ai.ComputerUtilMana.canPayManaCost(sa, ai, 0, false)) {
                 continue;
             }
+            // MR-36: the plan's return meets neither the fork's own-library floor (77C, asked only in
+            // canPlayAndPayForFace) nor any gate but the last veto, so a starter the floor refuses (a short library
+            // decked on the AI's own turn) or a spell DelayedLoss flags (a Pact, mana value 0, refused there at the
+            // price of the priority) is skipped here
+            sa.setActivatingPlayer(ai);
+            if (DelayedLoss.kind(sa) != null || forge.ai.SpecialCardAi.OwnLibraryFloor.breachesCast(ai, sa)) {
+                continue;
+            }
             if (cheapest == null || host.getCMC() < cheapest.getHostCard().getCMC()) {
                 cheapest = sa;
             }
