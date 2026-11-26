@@ -24,7 +24,9 @@ import java.util.function.Predicate;
  * the other and puts its -1/-1 counter on the one that came back, which cancels the +1/+1 and makes it sacrificeable again.
  * Every round is a creature that dies (and one that enters), a card drawn and a life paid. Run only with something that
  * pays for it: a Blood Artist, a Zulaport Cutthroat or a kin that drains one for each death, which gives back the
- * life, or a Geralf's Messenger that takes two from the opponent each time it comes back.</li>
+ * life, or, with none of those, a Geralf's Messenger that takes two from the opponent each time it comes back or a Syr
+ * Konrad, the Grim that hits the opponent for the death and the return and gives no life back; without a payoff that
+ * gives life back the round runs only while the no-drain life check (outlastsWithoutLifeBack) holds.</li>
  * </ul>
  * Each step is the next activation; the guards are the activation limit and the opponent's life (the loop stops when
  * the caller has no opponent left alive), and for Yawgmoth, whose every round draws a card, the AI's library: no step
@@ -87,8 +89,19 @@ public final class SacrificeLoopPlan {
         return scry;
     }
 
-    /** What the opponent loses, and the AI gets back, for each creature that dies or enters: the payoffs in play. */
+    /** What the opponent loses for each creature that dies or enters: the payoffs in play. */
     static int drainPerDeath(final Player ai) {
+        int n = lifeBackPerDeath(ai);
+        for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+            if (c.getName().equals("Syr Konrad, the Grim")) {
+                n++; // damage to each opponent, and no life for the AI
+            }
+        }
+        return n;
+    }
+
+    /** What the AI gets back for each creature that dies or enters: the payoffs in play that gain life. */
+    static int lifeBackPerDeath(final Player ai) {
         int n = 0;
         for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
             switch (c.getName()) {
@@ -96,7 +109,6 @@ public final class SacrificeLoopPlan {
                 case "Zulaport Cutthroat":
                 case "Falkenrath Noble":
                 case "Cruel Celebrant":
-                case "Syr Konrad, the Grim":
                     n++;
                     break;
                 default:
@@ -104,6 +116,19 @@ public final class SacrificeLoopPlan {
             }
         }
         return n;
+    }
+
+    /**
+     * The no-drain life check of a loop that costs the AI a life a round and gives none back: whether the AI's life
+     * outlasts the opponent's at a life for every two the opponent loses (a Geralf's Messenger's return, a Syr Konrad
+     * hit for the death and one for the return).
+     */
+    private static boolean outlastsWithoutLifeBack(final Player ai) {
+        int oppLife = 0;
+        for (final Player opp : ai.getOpponents()) {
+            oppLife = Math.max(oppLife, opp.getLife());
+        }
+        return ai.getLife() > (oppLife + 1) / 2 + 1;
     }
 
     /** The undying creatures that are the AI's, other than the outlet. */
@@ -141,14 +166,8 @@ public final class SacrificeLoopPlan {
         if (ai.getCardsIn(ZoneType.Library).size() <= VaultLoop.LIBRARY_FLOOR) {
             return null; // every round draws a card: stop at the floor ArtifactLoopPlan.top keeps, never deck the AI
         }
-        if (drain < 1) {
-            int oppLife = 0;
-            for (final Player opp : ai.getOpponents()) {
-                oppLife = Math.max(oppLife, opp.getLife());
-            }
-            if (ai.getLife() <= (oppLife + 1) / 2 + 1) {
-                return null; // a life for every two that the opponent loses: the AI would be dead first
-            }
+        if (lifeBackPerDeath(ai) < 1 && !outlastsWithoutLifeBack(ai)) {
+            return null; // a life for every two that the opponent loses: the AI would be dead first
         }
         final SpellAbility put = LoopRunner.activated(candidates, yawgmoth, ApiType.PutCounter);
         if (put == null) {
@@ -401,9 +420,12 @@ public final class SacrificeLoopPlan {
     /**
      * Warren Soultrader with Gravecrawler and a Blood Artist (or another drain for each death): the Soultrader pays a life
      * and the Gravecrawler for a Treasure, the Artist drains one, and the Gravecrawler is cast again from the graveyard
-     * (the Soultrader is the Zombie that allows it) with the Treasure's mana. A round is one life lost by the opponent and
-     * one gained back, for no mana. One step at a time: the Gravecrawler to the Soultrader while it is on the battlefield,
-     * the cast while it is in the graveyard and the mana for it is there.
+     * (the Soultrader is the Zombie that allows it) with the Treasure's mana. With a Blood Artist a round is one life lost
+     * by the opponent and one gained back, for no mana. Syr Konrad, the Grim pays for it too, two from the opponent a round
+     * (the death and the cast from the graveyard) and no life back. With no payoff that gives life back, the sacrifice
+     * (the step that pays the AI's life) takes the no-drain life check, outlastsWithoutLifeBack; the cast spends no life
+     * and takes none. One step at a time: the Gravecrawler to the Soultrader while it is on the battlefield, the cast while it is in
+     * the graveyard and the mana for it is there.
      */
     private static SpellAbility soultrader(final Player ai, final List<SpellAbility> candidates,
                                            final Predicate<SpellAbility> approve) {
@@ -413,6 +435,9 @@ public final class SacrificeLoopPlan {
         }
         final Card crawler = LoopRunner.inPlay(ai, "Gravecrawler");
         if (crawler != null) {
+            if (lifeBackPerDeath(ai) < 1 && !outlastsWithoutLifeBack(ai)) {
+                return null; // Syr Konrad alone gives no life back: the no-drain life check, as Yawgmoth's
+            }
             final SpellAbility make = LoopRunner.activated(candidates, trader, ApiType.Token);
             if (make == null || RunawayLoop.exceeded(make, LIMIT)) {
                 return null;
