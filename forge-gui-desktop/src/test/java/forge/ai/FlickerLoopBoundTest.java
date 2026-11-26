@@ -3,7 +3,10 @@ package forge.ai;
 import org.testng.AssertJUnit;
 import org.testng.annotations.Test;
 
+import com.google.common.eventbus.Subscribe;
+
 import forge.game.Game;
+import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
@@ -76,5 +79,43 @@ public class FlickerLoopBoundTest extends AITest {
                         || game.getPhaseHandler().getPlayerTurn() != ai);
         AssertJUnit.assertTrue("no more than the plan's limit of spells: " + ai.getSpellsCastThisTurn(),
                 ai.getSpellsCastThisTurn() <= 80);
+    }
+
+    /** The Ghostly Flickers the AI put on the stack this turn. */
+    public static final class FlickersCast {
+        int count;
+
+        @Subscribe
+        public void onCast(final GameEventSpellAbilityCast e) {
+            if (e.sa() != null && e.sa().getHostCard() != null && "Ghostly Flicker".equals(e.sa().getHostCard().getName())) {
+                count++;
+            }
+        }
+    }
+
+    /**
+     * MR-13's count bound reached (merge review, rulings lens F1, mutation M05): five Islands under the Drake net two a
+     * round, so the net test lets the loop go, and Fireball's goal at a thousand life is some five hundred rounds away:
+     * only the cap ends it. The plan casts no Flicker once the AI has cast its limit of 80 spells this turn, so the
+     * turn goes on to its end step with exactly 80 Flickers cast; with the cap gone the loop runs to the step cap.
+     */
+    @Test(timeOut = 600000)
+    public void fiveIslandsUnderAPeregrineDrakeStopAtTheSpellLimit() {
+        setUp("Fireball", "Ghostly Flicker");
+        addCards("Island", 5, ai);
+        addCardToZone("Peregrine Drake", ai, ZoneType.Battlefield);
+        addCardToZone("Archaeomancer", ai, ZoneType.Battlefield);
+        opp.setLife(1000, null);
+        final FlickersCast flickers = new FlickersCast();
+        game.subscribeToEvents(flickers);
+        runTurn();
+        AssertJUnit.assertTrue("a thousand life is out of reach of 80 rounds: the cap ends the loop and the turn goes on "
+                + "to its end step\n" + trace,
+                game.isGameOver() || game.getPhaseHandler().is(PhaseType.END_OF_TURN)
+                        || game.getPhaseHandler().getPlayerTurn() != ai);
+        AssertJUnit.assertTrue("at most the plan's limit of 80 spells this turn: " + ai.getSpellsCastThisTurn() + "\n"
+                + trace, ai.getSpellsCastThisTurn() <= 80);
+        AssertJUnit.assertEquals("the loop went round to the cap: one Flicker a spell, 80 in all\n" + trace, 80,
+                flickers.count);
     }
 }

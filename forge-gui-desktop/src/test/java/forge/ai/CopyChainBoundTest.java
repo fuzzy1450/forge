@@ -3,7 +3,10 @@ package forge.ai;
 import org.testng.AssertJUnit;
 import org.testng.annotations.Test;
 
+import com.google.common.eventbus.Subscribe;
+
 import forge.game.Game;
+import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
@@ -101,5 +104,67 @@ public class CopyChainBoundTest extends AITest {
         runTurn();
         AssertJUnit.assertTrue("every token the chain makes dies as it enters, the Mage does not: the board never says "
                 + "enough\n" + trace, turnEnded());
+    }
+
+    /**
+     * MR-15's canLoseLife half pinned (merge review, rulings lens F2): against Platinum Emperion the chain never starts.
+     * The count alone would also end the turn (60 copies at itself, then the confirm declines), so the row above cannot
+     * tell the two apart; here no Chain is copied at all, and the Chain is cast at most once.
+     */
+    @Test(timeOut = 600000)
+    public void theChainOfSmogNeverStartsAgainstAPlatinumEmperion() {
+        setUp("Chain of Smog");
+        addCards("Swamp", 2, ai);
+        addCardToZone("Witherbloom Apprentice", ai, ZoneType.Battlefield).setSickness(false);
+        addCardToZone("Platinum Emperion", opp, ZoneType.Battlefield);
+        opp.setLife(6, null);
+        final ChainOfSmogBoundTest.ChainsOnTheStack chains = new ChainOfSmogBoundTest.ChainsOnTheStack(ai);
+        game.subscribeToEvents(chains);
+        runTurn();
+        AssertJUnit.assertTrue("the turn goes on\n" + trace, turnEnded());
+        AssertJUnit.assertTrue("the Chain is cast at most once and never copied by the AI: " + chains.byAi + "\n" + trace,
+                chains.byAi <= 1);
+        AssertJUnit.assertEquals("nor by the opponent\n" + trace, 0, chains.byOpp);
+        AssertJUnit.assertTrue("at most one spell this turn: " + ai.getSpellsCastThisTurn() + "\n" + trace,
+                ai.getSpellsCastThisTurn() <= 1);
+    }
+
+    /** The Twinflames the AI put on the stack this turn, and those of them that were aimed at a creature. */
+    public static final class TwinflamesOnTheStack {
+        int all;
+        int aimed;
+        final StringBuilder log = new StringBuilder();
+
+        @Subscribe
+        public void onCast(final GameEventSpellAbilityCast e) {
+            if (e.sa() == null || e.sa().getHostCard() == null || !"Twinflame".equals(e.sa().getHostCard().getName())) {
+                return;
+            }
+            all++;
+            final boolean onTarget = e.si() != null && e.si().getTargetCards() != null && !e.si().getTargetCards().isEmpty();
+            if (onTarget) {
+                aimed++;
+            }
+            log.append(all).append(": ").append(onTarget ? e.si().getTargetCards() : "no target").append('\n');
+        }
+    }
+
+    /**
+     * MR-15's Twinflame cap pinned from both sides (merge review, rulings lens F3): Virulent Plague kills every token as
+     * it enters, so the board never says enough and only the count ends the chain. The cast takes no target, and every
+     * copy StackLoops aims at the Mage is one round: exactly 40, a cap of 39 or 41 fails here.
+     */
+    @Test(timeOut = 600000)
+    public void theTwinflameChainAimsExactlyFortyCopies() {
+        setUp("Twinflame", "Dualcaster Mage");
+        addCards("Mountain", 5, ai);
+        addCardToZone("Virulent Plague", opp, ZoneType.Battlefield);
+        opp.setLife(10, null);
+        final TwinflamesOnTheStack twins = new TwinflamesOnTheStack();
+        game.subscribeToEvents(twins);
+        runTurn();
+        AssertJUnit.assertTrue("the chain ends at its count and the turn goes on\n" + trace, turnEnded());
+        AssertJUnit.assertEquals("exactly 40 copies aimed at the Mage, of " + twins.all + " Twinflames on the stack (the "
+                + "cast takes no target, nor does the copy that ends the chain)\n" + twins.log + trace, 40, twins.aimed);
     }
 }

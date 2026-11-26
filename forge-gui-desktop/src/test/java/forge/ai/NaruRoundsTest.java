@@ -87,6 +87,48 @@ public class NaruRoundsTest extends AITest {
         AssertJUnit.assertEquals(2, copy.getTargets().getTargetCards().size());
     }
 
+    /**
+     * MR-14's key pinned (merge review, rulings lens F5): the count is per game and per turn. Sixty rounds in one game
+     * spend that game's turn; a second game in the same JVM, whose players have the same ids, still starts from none,
+     * and so does the next turn of the first game.
+     */
+    @Test(timeOut = 120000)
+    public void sixtyRoundsInOneGameLeaveAnotherGameAndTheNextTurnUntouched() {
+        setUp("Walking Ballista");
+        addCards("Island", 3, ai);
+        final Game first = game;
+        final Player firstAi = ai;
+        final Card firstNaru = addCardToZone(NARU, ai, ZoneType.Battlefield);
+        final SpellAbility firstCopy = addCardToZone("Ghostly Flicker", ai, ZoneType.Hand).getFirstSpellAbility();
+        first.getPhaseHandler().devModeSet(PhaseType.MAIN1, firstAi, 1);
+        for (int round = 0; round < 60; round++) {
+            AssertJUnit.assertTrue("round " + round + ": the copy is aimed", StackLoops.naruCopy(firstAi, firstCopy));
+            AssertJUnit.assertTrue("round " + round + ": the copy flickers Naru Meha",
+                    firstCopy.getTargets().getTargetCards().contains(firstNaru));
+        }
+        AssertJUnit.assertTrue(StackLoops.naruCopy(firstAi, firstCopy));
+        AssertJUnit.assertFalse("the first game's turn is spent: its 61st copy flickers two lands",
+                firstCopy.getTargets().getTargetCards().contains(firstNaru));
+
+        setUp("Walking Ballista");
+        addCards("Island", 3, ai);
+        AssertJUnit.assertNotSame("a second game", first, game);
+        AssertJUnit.assertEquals("its AI has the first AI's id: only the game tells the two counts apart",
+                firstAi.getId(), ai.getId());
+        final Card secondNaru = addCardToZone(NARU, ai, ZoneType.Battlefield);
+        final SpellAbility secondCopy = addCardToZone("Ghostly Flicker", ai, ZoneType.Hand).getFirstSpellAbility();
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai, 1);
+        AssertJUnit.assertEquals("the same turn number", first.getPhaseHandler().getTurn(), game.getPhaseHandler().getTurn());
+        AssertJUnit.assertTrue(StackLoops.naruCopy(ai, secondCopy));
+        AssertJUnit.assertTrue("the second game's chain starts from none: its copy flickers Naru Meha "
+                + secondCopy.getTargets().getTargetCards(), secondCopy.getTargets().getTargetCards().contains(secondNaru));
+
+        first.getPhaseHandler().devModeSet(PhaseType.MAIN1, firstAi, 2);
+        AssertJUnit.assertTrue(StackLoops.naruCopy(firstAi, firstCopy));
+        AssertJUnit.assertTrue("the first game's next turn starts from none: its copy flickers Naru Meha "
+                + firstCopy.getTargets().getTargetCards(), firstCopy.getTargets().getTargetCards().contains(firstNaru));
+    }
+
     /** The loop's land comes back tapped, so a round makes no mana: the chain still ends and so does the turn. */
     @Test(timeOut = 600000)
     public void aLandThatEntersTappedDoesNotLoopForEver() {

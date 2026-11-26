@@ -78,6 +78,29 @@ public class GameRunnerTest {
                 "the booted card database excludes no print");
     }
 
+    /**
+     * MR-17's boot pinned (merge review, rulings lens F7): the boot's callback to FModel.initialize calls
+     * pinPreferences. The row above calls pinPreferences itself, and its database check holds on the suite's empty
+     * profile with or without the boot's call; FModel boots once a JVM, often before this class runs, so the callback
+     * cannot be watched at run time. A source check, then: GameRunner's own source, comments stripped, must hand
+     * FModel.initialize a callback whose first statement passes its argument to pinPreferences.
+     */
+    @Test
+    public void theBootCallbackCallsPinPreferences() throws java.io.IOException {
+        final Path source = Paths.get("src", "main", "java", "forge", "sim", "GameRunner.java");
+        final String text = new String(java.nio.file.Files.readAllBytes(source), StandardCharsets.UTF_8)
+                .replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\\n]*", "");
+        final int boot = text.indexOf("public static synchronized void boot()");
+        Assert.assertTrue(boot >= 0, "GameRunner.boot() is in " + source.toAbsolutePath());
+        final int end = text.indexOf("booted = true;", boot);
+        Assert.assertTrue(end > boot, "boot() sets booted");
+        final String body = text.substring(boot, end);
+        Assert.assertTrue(java.util.regex.Pattern.compile(
+                        "FModel\\.initialize\\(\\s*null\\s*,\\s*(\\w+)\\s*->\\s*\\{\\s*pinPreferences\\(\\s*\\1\\s*\\)\\s*;")
+                        .matcher(body).find(),
+                "the boot's FModel.initialize callback calls pinPreferences on the preferences it is handed:\n" + body);
+    }
+
     static GameSpec spec(long seed, int timeoutSeconds) {
         List<Path> precons = Precons.commander();
         Assert.assertTrue(precons.size() >= 2, "Forge ships Commander precons; found " + precons);
