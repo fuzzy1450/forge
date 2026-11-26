@@ -383,6 +383,14 @@ public class TokenAi extends SpellAbilityAi {
             return SpecialCardAi.TheRani.chooseTarget(ai, sa, mandatory);
         }
 
+        // Scriv, the Obligator (dead-card batch 5, row 27): "create a white Aura token named Contract attached to target
+        // creature an opponent controls" as it enters and as it attacks. The branch below targets only players, so the
+        // cast gate's non-mandatory consult always failed (BadEtbEffects) and at resolution the trigger was dropped.
+        // Answered after the stock spawnToken; draws no random numbers (SpecialCardAi.ScrivTheObligator).
+        if (SpecialCardAi.ScrivTheObligator.handles(sa)) {
+            return SpecialCardAi.ScrivTheObligator.chooseTarget(ai, sa, mandatory);
+        }
+
         final TargetRestrictions tgt = sa.getTargetRestrictions();
         if (tgt != null) {
             sa.resetTargets();

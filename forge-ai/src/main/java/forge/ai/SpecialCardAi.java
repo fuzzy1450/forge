@@ -54909,6 +54909,77 @@ public class SpecialCardAi {
         }
     }
 
+    // Scriv, the Obligator (dead-card batch 5, row 27; carrier precon:Silverquill Influence (SOC) 2b9a08a6, an anchor)
+    // "Whenever Scriv enters or attacks, create a white Aura enchantment token named Contract attached to target
+    // creature an opponent controls." ({2}{W}{B} 2/3 flying, deathtouch.) The Contract (tokenscripts/contract.txt)
+    // carries no AttachAILogic, so TokenAi.doTriggerNoCost's targeted branch targeted only players: the cast gate's
+    // non-mandatory dry run (AiController.checkETBEffectsPreparedCard) answered TargetingFailed and saSideEffects
+    // BadEtbEffects; with no opposing creature LegalityGuard.etbWithoutTarget vetoed first (it now skips the card by
+    // name); and at resolution the trigger found no player to target and was dropped. Answered from
+    // TokenAi.doTriggerNoCost after the stock spawnToken (The Rani's shape), so every consult allocates the card id it
+    // did. Every legal target is an opposing creature and the Contract never helps it against us: attacking us costs
+    // its controller 2 life, attacking another opponent of ours gives it +2/+0 there. The pick: no ward (it would
+    // counter the trigger), none that grows for each Aura attached to it, one that can attack us next turn, one not
+    // already bound, then ComputerUtilCard.getBestCreatureAI; each filter falls back when it empties the pool. With no
+    // legal target a non-mandatory consult approves (the body is the value), a forced one fails. castAffordable is the
+    // cast ceiling AiController.canPlayAndPayForFace asks after canPlaySa and before canPayCost: G1 plus W and B on
+    // separate mana (Anikthea's check, called not edited), so an unpayable window declines drawing nothing. Draws no
+    // random numbers and holds nothing: targets are written only on the SA being judged.
+    public static class ScrivTheObligator {
+        public static final String NAME = "Scriv, the Obligator";
+        private static final String TOKEN = "contract";
+        private static final java.util.Set<String> GROWS_PER_AURA = java.util.Set.of("Evershrike",
+                "Gatherer of Graces", "Graceblade Artisan", "Kor Spiritdancer", "Rabid Wombat");
+
+        public static boolean handles(final SpellAbility sa) {
+            return TOKEN.equals(sa.getParam("TokenScript"))
+                    && NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa));
+        }
+
+        // the cast gate's dry run and any other non-mandatory consult (mandatory false); the enters or attack trigger
+        // going on the stack (mandatory true)
+        public static AiAbilityDecision chooseTarget(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            sa.resetTargets();
+            final CardCollection legal = CardLists.getTargetableCards(ai.getGame().getCardsIn(ZoneType.Battlefield), sa);
+            if (legal.isEmpty()) {
+                // nothing to bind: the 2/3 flying deathtouch body is the value; a forced trigger with no target
+                // cannot be put on the stack (as TheRani)
+                return mandatory ? new AiAbilityDecision(0, AiPlayDecision.TargetingFailed)
+                        : new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            sa.getTargets().add(pick(ai, legal));
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // every legal target is an opposing creature, so every pick is safe; the best one is the creature most
+        // likely to attack us: the Contract taxes that attack 2 life, or pushes it at another opponent
+        static Card pick(final Player ai, final CardCollection legal) {
+            CardCollection pool = CardLists.filter(legal, c -> !c.hasKeyword(Keyword.WARD)); // ward counters it
+            if (pool.isEmpty()) {
+                pool = legal;
+            }
+            // a creature that grows for each Aura attached to it would take +1/+1 or +2/+2 from our Contract
+            final CardCollection noGrowth = CardLists.filter(pool, c -> !GROWS_PER_AURA.contains(c.getName())
+                    && !c.isEnchantedBy("Auramancer's Guise"));
+            if (!noGrowth.isEmpty()) {
+                pool = noGrowth;
+            }
+            final CardCollection attackers = CardLists.filter(pool, c -> ComputerUtilCombat.canAttackNextTurn(c, ai));
+            if (!attackers.isEmpty()) {
+                pool = attackers;
+            }
+            final CardCollection unbound = CardLists.filter(pool, c -> !c.isEnchantedBy("Contract"));
+            if (!unbound.isEmpty()) {
+                pool = unbound;
+            }
+            return ComputerUtilCard.getBestCreatureAI(pool);
+        }
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return AniktheaHandOfErebos.castAffordable(ai, sa); // G1 + Hall: W and B on separate mana
+        }
+    }
+
     // Secret Identity (dead-card batch 4, wave 5, row 36; carrier The Sting of Ping 30da5b05, Vivi Ornitier,
     // an upload, not an anchor)
     // "Choose one - Conceal: until end of turn, target creature you control becomes a Citizen with base power

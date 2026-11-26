@@ -219,6 +219,11 @@ public final class LegalityGuard {
      * at all, or (for a hostile effect) only permanents the AI controls itself.
      */
     public static boolean etbWithoutTarget(final Player ai, final Card card) {
+        // Scriv, the Obligator (dead-card batch 5, row 27): with no opposing creature to bind, the 2/3 flying
+        // deathtouch body is the value and the attack trigger binds one later; the enters trigger simply has no target.
+        if (forge.ai.SpecialCardAi.ScrivTheObligator.NAME.equals(card.getName())) {
+            return false;
+        }
         for (final Trigger t : card.getTriggers()) {
             final Map<String, String> params = t.getMapParams();
             if (!"ChangesZone".equals(params.get("Mode")) || !"Battlefield".equals(params.get("Destination"))
