@@ -88,6 +88,11 @@ public class EndTurnAi extends SpellAbilityAi  {
      */
     @Override
     protected AiAbilityDecision canPlay(Player aiPlayer, SpellAbility sa) {
+        if (SpecialCardAi.TimeStop.isOwnHandCast(aiPlayer, sa)) {
+            // Time Stop (dead-card batch 5, row 53): an opponent's turn, nothing of ours on the stack, a spell worth
+            // a card on top or a combat that endangers us. Every other EndTurn card keeps the stock refusal.
+            return SpecialCardAi.TimeStop.consider(aiPlayer, sa);
+        }
         return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
 }

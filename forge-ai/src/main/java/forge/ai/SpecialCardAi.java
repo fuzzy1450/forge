@@ -54079,6 +54079,8 @@ public class SpecialCardAi {
                     return BaneOfTheLiving.readmit(ai, sa);
                 case TuvokChiefTacticalOfficer.NAME:     // batch 5, row 26
                     return TuvokChiefTacticalOfficer.readmit(ai, sa);
+                case TimeStop.NAME:                      // batch 5, row 53
+                    return TimeStop.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -68374,6 +68376,154 @@ public class SpecialCardAi {
                 }
             }
             return false;
+        }
+    }
+
+    // Time Stop (dead-card batch 5, row 53; precon:Odds and Ends (SLD))
+    // "End the turn": every spell and ability on the stack is exiled and the turn's remaining steps are skipped. The
+    // AI casts it on an opponent's turn only, with nothing of its own on the stack, as a counter for an opposing spell
+    // on top that is a bomb (a permanent spell of mana value BOMB_CMC or more), is lethal to us, or threatens (damage,
+    // -X/-X, destroys, exiles, steals: what ComputerUtil.predictThreatenedObjects(player, null, true) sees; not bounce,
+    // not life loss) a permanent of ours worth VALUABLE_EVAL or of mana value 3+, or two or more of our nonland
+    // permanents, and costs us more than it costs the opponents; or as a fog with interest in the opponent's
+    // declare-blockers step when the combat puts us in danger (FogAi's own rule).
+    public static class TimeStop {
+        public static final String NAME = "Time Stop";
+        static final int BOMB_CMC = 5;           // an opposing permanent spell this big is worth the card
+        static final int VALUABLE_EVAL = 160;    // a vanilla 2/2 (BloodRites.MIN_KILL_EVAL)
+
+        private static boolean isTimeStop(final Card host) {
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName());
+        }
+
+        // the owner's own hand cast that pays its mana cost (BloodRites.isOwnHandCast's key with this name)
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            if (sa == null || !sa.isSpell() || sa.isCastFromPlayEffect() || sa.isCopied() || sa.isCastFaceDown()
+                    || sa.hasParam("WithoutManaCost")) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            final Player activator = sa.getActivatingPlayer();
+            return isTimeStop(host) && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner())
+                    && (activator == null || ai.equals(activator));
+        }
+
+        // nothing of ours on the stack: it would be exiled with the rest
+        static boolean stackHasNothingOfOurs(final Player ai) {
+            for (final SpellAbilityStackInstance si : ai.getGame().getStack()) {
+                if (ai.equals(si.getActivatingPlayer())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // RemoveDeckFilter.readmit's case: RNG-free, holds nothing
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            final PhaseHandler ph = ai.getGame().getPhaseHandler();
+            return isOwnHandCast(ai, sa) && ph.getPlayerTurn() != null && ph.getPlayerTurn().isOpponentOf(ai)
+                    && stackHasNothingOfOurs(ai)
+                    && (!ai.getGame().getStack().isEmpty() || ph.is(PhaseType.COMBAT_DECLARE_BLOCKERS));
+        }
+
+        // EndTurnAi.canPlay's route (isOwnHandCast). RNG-free up to W2's ComputerUtilCombat.lifeInDanger, whose
+        // danger threshold rolls MyRandom (FogAi's own rule), asked only in an affordable declare-blockers window.
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            if (ph.getPlayerTurn() == null || !ph.getPlayerTurn().isOpponentOf(ai) || !stackHasNothingOfOurs(ai)) {
+                return no(AiPlayDecision.AnotherTime);
+            }
+            // G2: {4}{U}{U} from honest mana at the adjusted cost, in total and blue (BloodRites.castFloor's idiom)
+            if (!affordable(ai, sa)) {
+                return no(AiPlayDecision.CantAfford);
+            }
+            if (!game.getStack().isEmpty()) {
+                // W1: the top of the stack is an opponent's spell that is worth a card and six mana
+                final SpellAbility top = game.getStack().peekAbility();
+                if (top != null && top.isSpell() && top.getActivatingPlayer() != null
+                        && top.getActivatingPlayer().isOpponentOf(ai) && worthStopping(ai, top)) {
+                    return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                }
+                return no(AiPlayDecision.AnotherTime);
+            }
+            // W2: the opponent's declare-blockers step, attackers on us, and the combat puts us in danger
+            final Combat combat = game.getCombat();
+            if (combat != null && ph.is(PhaseType.COMBAT_DECLARE_BLOCKERS) && !combat.getAttackersOf(ai).isEmpty()
+                    && !game.getReplacementHandler().isPreventCombatDamageThisTurn()
+                    && ComputerUtilCombat.lifeInDanger(ai, combat)) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            return no(AiPlayDecision.AnotherTime);
+        }
+
+        // what makes an opposing spell worth stopping (the class comment). The predictor is asked as
+        // predictThreatenedObjects(player, null, true): the two-argument form EXCLUDES its second argument, and Time
+        // Stop's own sa as the saviour would mask the Destroy and Exile branches
+        static boolean worthStopping(final Player ai, final SpellAbility top) {
+            final Card host = top.getHostCard();
+            // the bomb: an opposing permanent spell of mana value BOMB_CMC or more
+            if (host != null && host.isPermanent() && host.getCMC() >= BOMB_CMC) {
+                return true;
+            }
+            // what the top threatens of ours: saviour null, top only, nothing excluded
+            final List<Card> mine = new ArrayList<>();
+            for (final GameObject o : ComputerUtil.predictThreatenedObjects(ai, null, true)) {
+                if (o instanceof Player p && ai.equals(p)) {
+                    return true; // DealDamage/DamageAll lethal to us
+                }
+                if (o instanceof Card c && c.isInPlay() && ai.equals(c.getController())) {
+                    mine.add(c);
+                }
+            }
+            if (mine.isEmpty()) {
+                return false;
+            }
+            boolean key = false;
+            int nonland = 0;
+            for (final Card c : mine) {
+                if (c.isLand()) {
+                    continue;
+                }
+                nonland++;
+                if (!c.isToken() && (c.isCreature() ? ComputerUtilCard.evaluateCreature(c) >= VALUABLE_EVAL
+                                                    : c.getCMC() >= 3)) {
+                    key = true;
+                }
+            }
+            if (!key && nonland < 2) {
+                return false;
+            }
+            // never save an opponent's bigger board from their own spell
+            int theirs = 0;
+            for (final Player opp : ai.getOpponents()) {
+                for (final GameObject o : ComputerUtil.predictThreatenedObjects(opp, null, true)) {
+                    if (o instanceof Card c && c.isInPlay() && !ai.equals(c.getController())) {
+                        theirs += value(c);
+                    }
+                }
+            }
+            int ours = 0;
+            for (final Card c : mine) {
+                ours += value(c);
+            }
+            return ours > theirs;
+        }
+
+        // one scale for the comparison: a creature by evaluateCreature, any other permanent 40 per (mana value + 1)
+        static int value(final Card c) {
+            return c.isCreature() ? ComputerUtilCard.evaluateCreature(c) : 40 * (c.getCMC() + 1);
+        }
+
+        private static AiAbilityDecision no(final AiPlayDecision why) {
+            return new AiAbilityDecision(0, why);
+        }
+
+        static boolean affordable(final Player ai, final SpellAbility sa) {
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            return mana.total() >= cost.getConvertedManaCost()
+                    && mana.colour(MagicColor.BLUE) >= cost.getUnpaidShards(forge.card.mana.ManaCostShard.BLUE);
         }
     }
 
