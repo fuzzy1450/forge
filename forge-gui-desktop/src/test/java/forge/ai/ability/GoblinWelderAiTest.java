@@ -197,6 +197,32 @@ public class GoblinWelderAiTest extends AITest {
     }
 
     @Test
+    public void neverGivesUpOurCommander() throws ReflectiveOperationException {
+        // our commander is never the fodder (the swap would bin it): an Ornithopter commander (worth 0) beside a Mind
+        // Stone (2 + 1), a Wurmcoil Engine (6) in the graveyard, our Main 2 with an empty stack. The swap gives the Mind
+        // Stone, never the cheaper commander
+        Card welder = setUp(PhaseType.MAIN2, false);
+        final Card commander = addCard("Ornithopter", ai);
+        commander.setCommander(true);
+        final Card mindStone = addCard("Mind Stone", ai);
+        final Card wurmcoil = yard("Wurmcoil Engine");
+        at(PhaseType.MAIN2, ai);
+        SpellAbility sa = ability(welder);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(sa));
+        AssertJUnit.assertSame("the root target", mindStone, sa.getTargets().getFirstTargetedCard());
+        AssertJUnit.assertFalse("the commander was given up", sa.getTargets().contains(commander));
+        AssertJUnit.assertSame("the graveyard target", wurmcoil,
+                sa.getSubAbility().getTargets().getFirstTargetedCard());
+
+        // the commander Ornithopter as our only artifact: nothing to give
+        welder = setUp(PhaseType.MAIN2, false);
+        addCard("Ornithopter", ai).setCommander(true);
+        yard("Wurmcoil Engine");
+        at(PhaseType.MAIN2, ai);
+        refusedWithoutTargetsOrDraws(welder, AiPlayDecision.TargetingFailed);
+    }
+
+    @Test
     public void refusesASwapThatGainsLittle() throws ReflectiveOperationException {
         // a guard: Mind Stone (2 + 1) in play, Sol Ring (1 + 2) in the graveyard: no gain
         final Card welder = setUp(PhaseType.MAIN1, false);
