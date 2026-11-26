@@ -69,6 +69,30 @@ public class GodEternalBontuAiTest extends AITest {
     }
 
     @Test
+    public void mainTwoRefusedWhenUnaffordable() {
+        // the readmit's own {3}{B}{B} floor in our Main 2: four Swamps (the total short) and one Swamp with four Islands
+        // (one black): no readmit, the cast stays a Flat MC-only play, and the refusal draws nothing
+        for (String[] lands : new String[][] {{"Swamp", "Swamp", "Swamp", "Swamp"},
+                {"Swamp", "Island", "Island", "Island", "Island"}}) {
+            String board = String.join(", ", lands);
+            Player ai = setup();
+            for (String land : lands) {
+                addCard(land, ai);
+            }
+            addCardToZone(CARD, ai, ZoneType.Hand);
+            moveToMain2(ai.getGame(), ai);
+            brains(ai).setFlatMonteCarloOverride(true);
+            AssertJUnit.assertTrue("Flat MC is off for the seat", brains(ai).flatMonteCarloActive());
+            SpellAbility cast = spell(ai);
+            long before = MyRandom.callCount();
+            AssertJUnit.assertFalse(board + ": the readmit row admits an unpayable cast",
+                    SpecialCardAi.RemoveDeckFilter.readmit(ai, cast));
+            AssertJUnit.assertTrue(board + ": the cast is no Flat MC-only play", brains(ai).isFlatMcOnlyPlay(cast));
+            AssertJUnit.assertEquals(board + ": the refusal drew", before, MyRandom.callCount());
+        }
+    }
+
+    @Test
     public void dryRunVetoLiftedOnEmptyBoard() {
         // red before the fix: no other permanent, so stock sacrificeTgtAI answers CantPlayAi and checkETBEffects false
         // (BadEtbEffects); the hook lifts it where {3}{B}{B} is there to pay
