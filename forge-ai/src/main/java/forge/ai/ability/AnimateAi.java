@@ -49,7 +49,7 @@ import java.util.Map;
 
 public class AnimateAi extends SpellAbilityAi {
     public static final String[] OPTIONAL_PARAMS = {
-        "AITgts", "AITgtsStrict",
+        "AITgts", "AITgtsStrict", "ReplaceDyingValid",
     };
 
     @Override
