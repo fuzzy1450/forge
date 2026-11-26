@@ -275,6 +275,70 @@ public class WillbenderReadmitTest extends FlatMcTestBase {
         assertEquals(drawsOfARefusal(flip), 0L, "the own-spell refusal drew");
     }
 
+    /**
+     * theFlipRedirectsAnOpponentsKillSpell's board with the morph cost {1}{U} out of reach: two Mountains (no blue) and
+     * one Island alone (the total). The row does not readmit the flip, canPlayAndPayFor does not approve it, and that
+     * refusal draws nothing (canPayCost's isManaSourceReserved roll is never reached).
+     */
+    @Test(timeOut = 120_000)
+    public void noFlipWithoutBlueForTheMorphCost() {
+        for (final String[] lands : new String[][] {{"Mountain", "Mountain"}, {"Island"}}) {
+            final String board = String.join(", ", lands);
+            fullSeat();
+            final Card w = faceDown(CARD);
+            for (final String land : lands) {
+                put(land, ai, ZoneType.Battlefield);
+            }
+            final Card courser = put("Centaur Courser", ai, ZoneType.Battlefield);
+            put("Hill Giant", opp, ZoneType.Battlefield);
+            cast(opp, "Lightning Bolt", courser);
+            opponentsMainWithPriority();
+            final SpellAbility flip = flipOf(w);
+            assertFalse(rowReadmits(flip), board + ": the flip is readmitted with no {1}{U} to pay");
+            final Object[] answer = Scoped.under(new SimScope(1L), () -> {
+                final long before = MyRandom.callCount();
+                final AiPlayDecision d = canPlayAndPayFor(flip);
+                return new Object[] {d, MyRandom.callCount() - before};
+            });
+            assertFalse(answer[0] == AiPlayDecision.WillPlay, board + ": the unpayable flip is approved");
+            assertEquals(answer[1], 0L, board + ": the refusal drew");
+        }
+    }
+
+    /**
+     * The waits-for-combat exemption names Willbender alone: in our own Main 1 a face-down, untapped, non-sick Kheru
+     * Spellsnatcher whose flip its own row readmits (the opponent's Lightning Bolt at our Centaur Courser on top, six
+     * Islands for {4}{U}{U}) is still vetoed as waiting for combat when getSpellAbilityToPlay filters its candidates.
+     */
+    @Test(timeOut = 300_000)
+    public void aReadmittedKheruFlipStillWaitsForCombat() {
+        fullSeat();
+        final Card kheru = faceDown("Kheru Spellsnatcher");
+        put("Island", 6, ai, ZoneType.Battlefield);
+        final Card courser = put("Centaur Courser", ai, ZoneType.Battlefield);
+        put("Hill Giant", opp, ZoneType.Battlefield);
+        cast(opp, "Lightning Bolt", courser);
+        at(PhaseType.MAIN1, ai);
+        game.getPhaseHandler().setPriority(ai);
+        game.getAction().checkStateEffects(true);
+        assertTrue(brain().flatMonteCarloActive(), "a full seat plays Flat MC");
+        final SpellAbility flip = flipOf(kheru);
+        assertTrue(rowReadmits(flip), "Kheru's flip into the Bolt is readmitted");
+        assertTrue(SpecialActions.waitsForCombat(ai, flip), "the board is the veto's: untapped, not sick, our Main 1");
+        assertFalse(SpecialCardAi.Willbender.isOwnFlip(ai, flip), "Kheru's flip is not Willbender's");
+
+        VetoLog.reset();
+        VetoLog.setEnabled(true);
+        try {
+            Scoped.under(new SimScope(11L), () -> Reflect.call(brain(), "getSpellAbilityToPlay", (SpellAbility) null));
+            assertTrue(VetoLog.summary().contains("waits-for-combat"),
+                    "the readmitted Kheru flip was not held for combat:\n" + VetoLog.summary());
+        } finally {
+            VetoLog.setEnabled(false);
+            VetoLog.reset();
+        }
+    }
+
     /** The Bolt at our 1/1 Soldier token, under the 160 floor and not the Willbender: no flip, and no draw. */
     @Test(timeOut = 120_000)
     public void noFlipAtAVanillaTarget() {
