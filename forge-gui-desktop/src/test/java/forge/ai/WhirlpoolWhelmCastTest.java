@@ -125,6 +125,22 @@ public class WhirlpoolWhelmCastTest extends AITest {
         AssertJUnit.assertSame("the written target", wurm, sa.getTargets().getFirstTargetedCard());
     }
 
+    @Test(timeOut = LONG)
+    public void defendRefusesACheapVanillaAttacker() {
+        // the DEFEND window's mana-value floor: Isamaru, a {W} vanilla 2/2, clears the value floor but loses nothing to
+        // the bounce and costs one mana to cast again, so the window admits no target and the row no cast
+        setUp();
+        ready("Grizzly Bears", ai);
+        final Card isamaru = ready("Isamaru, Hound of Konda", opp);
+        at(PhaseType.COMBAT_DECLARE_ATTACKERS, opp, attack(isamaru));
+        AssertJUnit.assertTrue("Isamaru is under the value floor",
+                ComputerUtilCard.evaluateCreature(isamaru) >= SpecialCardAi.WhirlpoolWhelm.ATTACKER_FLOOR);
+        AssertJUnit.assertEquals(1, isamaru.getCMC());
+        AssertJUnit.assertFalse(BounceValue.losesSomething(ai, isamaru));
+        AssertJUnit.assertNull(SpecialCardAi.WhirlpoolWhelm.bestTarget(ai, whelm()));
+        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(ai, whelm()));
+    }
+
     // ------------------------------------------------------------------------------------------ END
 
     @Test(timeOut = LONG)
