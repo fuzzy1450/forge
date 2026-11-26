@@ -57,6 +57,27 @@ public class GameRunnerTest {
         SimScope.setStrict(false);
     }
 
+    /**
+     * The boot's pins hold whatever the machine's Forge profile says: upstream's set picker (15118f582a3) builds the
+     * card database's print exclusion from UI_EXCLUDED_SETS, so a profile with sets excluded would resolve a set-less
+     * deck line to another print in a harness game (merge 2026-11-26, ruling MR-17). The suite's own profile is empty
+     * (target/test-home), so the pins are asked of a profile that says otherwise.
+     */
+    @Test
+    public void theBootPinsThePreferencesAProfileMayHoldOtherwise() {
+        final forge.localinstance.properties.ForgePreferences profile = new forge.localinstance.properties.ForgePreferences();
+        profile.setPref(forge.localinstance.properties.ForgePreferences.FPref.UI_EXCLUDED_SETS, "UB");
+        profile.setPref(forge.localinstance.properties.ForgePreferences.FPref.LOAD_CARD_SCRIPTS_LAZILY, true);
+        profile.setPref(forge.localinstance.properties.ForgePreferences.FPref.UI_LANGUAGE, "de-DE");
+        GameRunner.pinPreferences(profile);
+        Assert.assertEquals(profile.getPref(forge.localinstance.properties.ForgePreferences.FPref.UI_EXCLUDED_SETS), "",
+                "no set excluded");
+        Assert.assertFalse(profile.getPrefBoolean(forge.localinstance.properties.ForgePreferences.FPref.LOAD_CARD_SCRIPTS_LAZILY));
+        Assert.assertEquals(profile.getPref(forge.localinstance.properties.ForgePreferences.FPref.UI_LANGUAGE), "en-US");
+        Assert.assertFalse(forge.model.FModel.getMagicDb().getCommonCards().hasPrintExclusion(),
+                "the booted card database excludes no print");
+    }
+
     static GameSpec spec(long seed, int timeoutSeconds) {
         List<Path> precons = Precons.commander();
         Assert.assertTrue(precons.size() >= 2, "Forge ships Commander precons; found " + precons);

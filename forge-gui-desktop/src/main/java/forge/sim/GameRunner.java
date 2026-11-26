@@ -49,6 +49,7 @@ import forge.game.player.RegisteredPlayer;
 import forge.game.zone.ZoneType;
 import forge.gui.GuiBase;
 import forge.localinstance.properties.ForgeConstants;
+import forge.localinstance.properties.ForgePreferences;
 import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.model.FModel;
 import forge.player.GamePlayerUtil;
@@ -172,8 +173,7 @@ public class GameRunner {
             System.setProperty("java.awt.headless", "false");
             GuiBase.setInterface(new GuiDesktop());
             FModel.initialize(null, preferences -> {
-                preferences.setPref(FPref.LOAD_CARD_SCRIPTS_LAZILY, false);
-                preferences.setPref(FPref.UI_LANGUAGE, "en-US");
+                pinPreferences(preferences);
                 return null;
             });
             preloadTokens(FModel.getMagicDb().getAllTokens(), FModel.getMagicDb().getEditions());
@@ -196,6 +196,16 @@ public class GameRunner {
             // the runner's wins whenever it was asked for.
             Thread.setDefaultUncaughtExceptionHandler(HALT_ON_UNCAUGHT);
         }
+    }
+
+    /** The preferences every harness JVM boots with, whatever the machine's own Forge profile holds: set in memory
+     *  inside FModel's boot callback, before the card database is built, and never saved to the profile. */
+    static void pinPreferences(ForgePreferences preferences) {
+        preferences.setPref(FPref.LOAD_CARD_SCRIPTS_LAZILY, false);
+        preferences.setPref(FPref.UI_LANGUAGE, "en-US");
+        // upstream's set picker (15118f582a3): no print is excluded, so a set-less deck line resolves to the same print
+        // on every machine (merge 2026-11-26, MR-17)
+        preferences.setPref(FPref.UI_EXCLUDED_SETS, "");
     }
 
     /** Loads every token an edition lists, once, at boot: TokenDb otherwise fills its multimap from whichever thread
