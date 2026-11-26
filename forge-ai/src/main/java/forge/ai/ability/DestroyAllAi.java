@@ -83,6 +83,12 @@ public class DestroyAllAi extends SpellAbilityAi {
         if (SpecialCardAi.EyeOfDoom.isActivation(ai, sa)) {
             return SpecialCardAi.EyeOfDoom.considerActivation(ai, sa);
         }
+        // Engineered Explosives (dead-card batch 5, row 29) keeps AI:RemoveDeck:All; G3 readmits its {2}, sacrifice for
+        // its controller, judged here by the values its real charge counters would destroy, RNG-free, before
+        // doMassRemovalLogic and canPlaySa's canPayCost. Every other DestroyAll keeps its path.
+        if (SpecialCardAi.EngineeredExplosives.isActivation(ai, sa)) {
+            return SpecialCardAi.EngineeredExplosives.considerActivation(ai, sa);
+        }
 
         if ("FellTheMighty".equals(aiLogic)) {
             return SpecialCardAi.FellTheMighty.consider(ai, sa);

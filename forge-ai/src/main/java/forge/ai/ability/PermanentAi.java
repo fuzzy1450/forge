@@ -117,6 +117,14 @@ public class PermanentAi extends SpellAbilityAi {
             return SpecialCardAi.MarshalsAnthem.considerCast(ai, sa);
         }
 
+        // Engineered Explosives (dead-card batch 5, row 29) keeps AI:RemoveDeck:All; G3 readmits its owner's hand cast,
+        // and X (the charge counters Sunburst gives, so the mana value the activation destroys) is chosen here, ahead of
+        // the converge loop below, which maximises the colours spent whatever they would destroy. A Play-effect cast and
+        // a thief's keep the stock path. Inert for every other card: a name test first.
+        if (SpecialCardAi.EngineeredExplosives.isOwnHandCast(ai, sa)) {
+            return SpecialCardAi.EngineeredExplosives.considerCast(ai, sa);
+        }
+
         // Upstream (4c7d7001dcf): Sleeper Agent's lend refusal, after the fork's name-gated casts above (R5); it only
         // ever refuses, and no fork hook above names a card it covers.
         if ("SleeperAgent".equals(sa.getParam("AILogic"))) {

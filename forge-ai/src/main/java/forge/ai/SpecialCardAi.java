@@ -20225,6 +20225,178 @@ public class SpecialCardAi {
         }
     }
 
+    // Engineered Explosives (dead-card batch 5, row 29). {X} artifact, Sunburst: "{2}, Sacrifice Engineered Explosives:
+    // Destroy each nonland permanent with mana value equal to the number of charge counters on Engineered Explosives."
+    // The script keeps AI:RemoveDeck:All (rule B3-1); G3's readmit case lets through the owner's own hand cast and the
+    // activation by EE's controller. Eye of Doom's shape (batch 4, row 55), with private copies of its helpers.
+    // - considerCast (PermanentAi.checkApiLogic, ahead of the stock converge loop, which maximises the colours spent
+    //   whatever they would destroy): X is the charge counters Sunburst gives, so the mana value the activation
+    //   destroys. For each n from 0 to the colours honest mana can make, with X = n and the {2} activation both payable
+    //   now: the opposing nonland permanents of mana value n worth gain, ours loss; a candidate needs gain >=
+    //   CAST_GAIN_MIN and gain - loss >= CAST_NET_MIN, the best net first, then the smaller n. An n >= 1 is no
+    //   candidate while any battlefield card carries an AddCounter replacement (Doubling Season, an opposing Vorinclex):
+    //   Sunburst's counters are then not n. A candidate n >= 1 is cast only when the test payment
+    //   (ComputerUtilMana.getConvergeCount) spends n distinct colours, so a colourless payment never casts it at the
+    //   wrong mana value. X is cleared on every decline.
+    // - considerActivation (DestroyAllAi.checkApiLogic, after Eye of Doom's): G2 covers the {2}; the victims are what
+    //   the effect destroys (ValidCards against EE's real charge counters, EE itself excluded as the sacrifice):
+    //   gain >= ACT_GAIN_MIN and gain - loss >= ACT_NET_MIN, else hold. The cast floors are the higher, so a cast that
+    //   passes is not then declined by its own activation on an unchanged board.
+    // RNG parity: every decline is zones, controllers, counters, keywords, CreatureEvaluator, the test-mode price and
+    // G2 HonestMana; the only draws are getConvergeCount's test payment for an n >= 1 candidate. Nothing held, no SA made.
+    public static class EngineeredExplosives {
+        public static final String NAME = "Engineered Explosives";
+        static final int CAST_GAIN_MIN = 200;  // EyeOfDoom.CAST_GAIN_MIN: a real threat among the victims
+        static final int CAST_NET_MIN = 200;   // EyeOfDoom.CAST_NET_MIN: the symmetric-removal margin
+        static final int ACT_GAIN_MIN = 100;   // EyeOfDoom.ACT_GAIN_MIN: the card is already spent
+        static final int ACT_NET_MIN = 100;    // EyeOfDoom.ACT_NET_MIN
+        static final int TAX = 100;            // EyeOfDoom.TAX: a commander is recast for 2 more
+        static final int ACT_PRICE = 2;        // the activation's {2}
+
+        // RemoveDeckFilter.readmit's case (the dispatcher already matched the paper name). Zone, owner, controller and
+        // API only; RNG-free, holds nothing; a false is the old filter
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            return isOwnHandCast(ai, sa) || isActivation(ai, sa);
+        }
+
+        // G3's case and PermanentAi's gate: our own regular cast of the paper card from our own hand; a Play-effect
+        // cast and a thief's keep the stock path
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && sa.isSpell() && !sa.isCastFromPlayEffect() && NAME.equals(paperName(host))
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner());
+        }
+
+        // G3's case and DestroyAllAi's gate: the {2}, sacrifice DestroyAll of an EE on the battlefield this AI
+        // controls; getName(): a copy is keyed too
+        public static boolean isActivation(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && sa.isActivatedAbility() && sa.getApi() == ApiType.DestroyAll
+                    && NAME.equals(host.getName()) && host.isInZone(ZoneType.Battlefield)
+                    && ai.equals(host.getController());
+        }
+
+        // the values the activation would destroy at mana value mv: {gain, loss}; self (the sacrificed EE) excluded
+        static int[] net(final Player ai, final int mv, final Card self, final Map<Card, Integer> memo) {
+            int gain = 0;
+            int loss = 0;
+            for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                if (c.equals(self) || c.isLand() || c.getCMC() != mv || !destroyable(c)) {
+                    continue;
+                }
+                if (c.getController().equals(ai)) {
+                    loss += value(c, memo);
+                } else if (c.getController().isOpponentOf(ai)) {
+                    gain += value(c, memo);
+                }
+            }
+            return new int[] {gain, loss};
+        }
+
+        public static AiAbilityDecision considerCast(final Player ai, final SpellAbility sa) {
+            final HonestMana m = HonestMana.of(ai, sa, true);
+            int colours = 0;
+            for (final byte c : MagicColor.WUBRG) {
+                if (m.colour(c) >= 1) {
+                    colours++;
+                }
+            }
+            // dead-card batch 5, row 29: Sunburst's counters are not n under a counter replacement
+            boolean counterReplacement = false;
+            for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                for (final ReplacementEffect re : c.getReplacementEffects()) {
+                    if (re.getMode() == ReplacementType.AddCounter) {
+                        counterReplacement = true;
+                    }
+                }
+            }
+            final Map<Card, Integer> memo = new HashMap<>();           // lookups only: never iterated
+            final List<int[]> candidates = new ArrayList<>();          // {n, gain - loss}
+            for (int n = 0; n <= Math.min(colours, 5); n++) {
+                if (m.total() < n + ACT_PRICE) {
+                    continue;                                          // the cast and its activation, both now
+                }
+                if (n >= 1 && counterReplacement) {
+                    continue;
+                }
+                final int[] gl = net(ai, n, null, memo);
+                if (gl[0] >= CAST_GAIN_MIN && gl[0] - gl[1] >= CAST_NET_MIN) {
+                    candidates.add(new int[] {n, gl[0] - gl[1]});
+                }
+            }
+            if (candidates.isEmpty()) {
+                sa.setXManaCostPaid(null);
+                return no(AiPlayDecision.CantPlayAi);
+            }
+            candidates.sort((a, b) -> a[1] != b[1] ? Integer.compare(b[1], a[1]) : Integer.compare(a[0], b[0]));
+            for (final int[] cand : candidates) {
+                final int n = cand[0];
+                sa.setXManaCostPaid(n);
+                if (n == 0 || ComputerUtilMana.getConvergeCount(sa, ai) == n) {
+                    return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                }
+            }
+            sa.setXManaCostPaid(null);
+            return no(AiPlayDecision.CantAffordX);
+        }
+
+        public static AiAbilityDecision considerActivation(final Player ai, final SpellAbility sa) {
+            final int price = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false)
+                    .getConvertedManaCost();
+            if (HonestMana.of(ai, sa, true).total() < price) {
+                return no(AiPlayDecision.CantAfford);
+            }
+            final Card host = sa.getHostCard();
+            final Map<Card, Integer> memo = new HashMap<>();           // lookups only: never iterated
+            int gain = 0;
+            int loss = 0;
+            for (final Card c : CardLists.getValidCards(ai.getGame().getCardsIn(ZoneType.Battlefield),
+                    sa.getParam("ValidCards"), ai, host, sa)) {
+                if (c.equals(host) || !destroyable(c)) {
+                    continue;                                          // EE is sacrificed as the cost
+                }
+                if (c.getController().equals(ai)) {
+                    loss += value(c, memo);
+                } else if (c.getController().isOpponentOf(ai)) {
+                    gain += value(c, memo);
+                }
+            }
+            return gain < ACT_GAIN_MIN || gain - loss < ACT_NET_MIN ? no(AiPlayDecision.CantPlayAi)
+                    : new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // EyeOfDoom.destroyable, a private copy: DestroyAllAi's predicate plus canBeDestroyed
+        static boolean destroyable(final Card c) {
+            return c.canBeDestroyed() && !c.hasKeyword(Keyword.INDESTRUCTIBLE)
+                    && c.getCounters(CounterEnumType.SHIELD) == 0;
+        }
+
+        // EyeOfDoom.value, a private copy
+        static int value(final Card c, final Map<Card, Integer> memo) {
+            final Integer known = memo.get(c);
+            if (known != null) {
+                return known;
+            }
+            int v = c.isCreature() ? ComputerUtilCard.evaluateCreature(c)
+                    : 50 + 30 * c.getCMC() + (c.isPlaneswalker() ? 10 * c.getCounters(CounterEnumType.LOYALTY) : 0);
+            if (c.isCommander()) {
+                v += TAX;
+            }
+            memo.put(c, v);
+            return v;
+        }
+
+        // EyeOfDoom.paperName, a private copy: the host's rules name; a face-down host's getName() is ""
+        private static String paperName(final Card host) {
+            final forge.card.CardRules rules = host.getRules();
+            return rules == null ? null : rules.getName();
+        }
+
+        private static AiAbilityDecision no(final AiPlayDecision why) {
+            return new AiAbilityDecision(0, why);
+        }
+    }
+
     // ControlGainAi never announces this X, so ValidTgts$ Creature.cmcEQX reads
     // X=0 and only mana-value-0 creatures are ever legal. Announce X ourselves
     // as the chosen creature's mana value, checking canTarget at that X per
@@ -51674,6 +51846,8 @@ public class SpecialCardAi {
                     return GoblinBombardment.readmit(ai, sa);
                 case DiscipleOfBolas.NAME:               // batch 5, row 13
                     return DiscipleOfBolas.readmit(ai, sa);
+                case EngineeredExplosives.NAME:          // batch 5, row 29
+                    return EngineeredExplosives.readmit(ai, sa);
                 default:
                     return false;
             }
