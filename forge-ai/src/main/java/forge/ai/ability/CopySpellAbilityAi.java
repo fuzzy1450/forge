@@ -317,10 +317,14 @@ public class CopySpellAbilityAi extends SpellAbilityAi {
         if ("ChainOfAcid".equals(sa.getParam("AILogic"))) {
             return SpecialCardAi.ChainOfAcid.consider(player, sa).willingToPlay();
         }
-        // Witherbloom Apprentice's Chain of Smog chain (upstream's StackLoops.chainLoop): once it has gone its copies
-        // this turn the copy is declined, where every copy was taken (merge 2026-11-26, MR-15)
-        if ("ChainOfSmog".equals(sa.getParam("AILogic")) && forge.ai.simulation.StackLoops.chainSpent(player)) {
-            return false;
+        // Chain of Smog: once the AI's copies have gone their count this turn the copy is declined, where every copy was
+        // taken (merge 2026-11-26, MR-15 for Witherbloom Apprentice's chain, MR-33 for every chain); a copy taken off
+        // Witherbloom's line is counted here, one on it by StackLoops.chainCopy
+        if ("ChainOfSmog".equals(sa.getParam("AILogic"))) {
+            if (forge.ai.simulation.StackLoops.chainSpent(player)) {
+                return false;
+            }
+            forge.ai.simulation.StackLoops.noteChainCopy(player);
         }
         // Incarnation Technique's Demonstrate copy (dead-card batch 3, row 31): copying makes an
         // opponent copy it too, and that copy reanimates the best creature card in THEIR

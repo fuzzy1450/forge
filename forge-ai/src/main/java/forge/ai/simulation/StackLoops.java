@@ -522,11 +522,26 @@ public final class StackLoops {
     }
 
     /**
-     * Whether Witherbloom Apprentice's chain has gone its {@value #CHAIN_COPIES} copies this turn: the next copy is
-     * declined (SpecialCardAi.ChainOfSmog), where the stock row would copy again whenever the hand is empty (MR-15).
+     * Whether the AI's Chain of Smog copies have gone their {@value #CHAIN_COPIES} this turn: the next copy is declined
+     * (CopySpellAbilityAi.confirmAction), where the stock row would copy again whenever the hand is empty (MR-15). With
+     * Witherbloom Apprentice or without: two AIs with empty hands otherwise copy a Chain that discards nothing at each
+     * other with no end (MR-33).
      */
     public static boolean chainSpent(final Player ai) {
-        return LoopRunner.inPlay(ai, WITHERBLOOM) != null && rounds(ai, CHAIN) >= CHAIN_COPIES;
+        return rounds(ai, CHAIN) >= CHAIN_COPIES;
+    }
+
+    /**
+     * Counts a copy of the Chain the AI takes off Witherbloom Apprentice's line (MR-33), called where the copy is
+     * confirmed. A copy on the line (chainLoop holds) is not counted here: chainCopy counts it as it aims it, a moment
+     * later in the same resolution, so the line's own count is what it was. Off the line the unit is the confirm: a
+     * confirm that makes several copies (a copy-adding replacement) counts once, so the cap is 60 confirms there, still
+     * a bound.
+     */
+    public static void noteChainCopy(final Player ai) {
+        if (!chainLoop(ai)) {
+            noteRound(ai, CHAIN);
+        }
     }
 
     private static SpellAbility chainStart(final Player ai, final List<SpellAbility> candidates, final Predicate<SpellAbility> approve) {
