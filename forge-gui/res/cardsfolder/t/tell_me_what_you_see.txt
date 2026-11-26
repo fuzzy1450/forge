@@ -2,7 +2,7 @@ Name:Tell Me What You See
 ManaCost:1 B
 Types:Enchantment
 T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigAskOpponent | TriggerDescription$ When this enchantment enters, target opponent may have you draw a card. If they don't, they lose 4 life and you surveil 1.
-SVar:TrigAskOpponent:DB$ GenericChoice | ValidTgts$ Opponent | Choices$ DBDraw,DBLoseLife
+SVar:TrigAskOpponent:DB$ GenericChoice | ValidTgts$ Opponent | Choices$ DBDraw,DBLoseLife | AILogic$ Always
 SVar:DBDraw:DB$ Draw | SpellDescription$ CARDNAME's controller draws a card.
 SVar:DBLoseLife:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 4 | SubAbility$ DBSurveil | SpellDescription$ You lose 4 life and CARDNAME's controller surveils 1.
 SVar:DBSurveil:DB$ Surveil | Amount$ 1

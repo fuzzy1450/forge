@@ -1337,6 +1337,26 @@ public class AiController {
             }
         }
 
+        // Dead-card batch 5, row 4: Tell Me What You See. canPlaySa approved the cast now that the script's AILogic$
+        // Always lets its enters GenericChoice through checkETBEffectsPreparedCard's dry run; A declined it inside
+        // canPlaySa (BadEtbEffects at saSideEffects, after the same draws and copies) and drew nothing after it, so
+        // every window B now declines must draw nothing either. The block binds only where A declined: a seat on
+        // neither simulation, the trigger not disabled (the Cyberdrive conditions above). There two RNG-free floors
+        // answer, before canPayCost's isManaSourceReserved rolls: no cast with an empty library of ours (the opponent
+        // always lets us draw; CantPlayAi), none in a window real mana cannot pay (G1, CantAfford). Placed after
+        // canPlaySa and after the Cyberdrive Awakener block. Own paid casts; a Play-effect cast never comes here. G1
+        // under G4's contract, called not edited. A name compare: inert for every other SA. See the class comment.
+        if (sa.isSpell() && host != null && SpecialCardAi.TellMeWhatYouSee.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)) {
+            if (player.getCardsIn(ZoneType.Library).isEmpty()) {
+                return AiPlayDecision.CantPlayAi;
+            }
+            if (!SpecialCardAi.CommanderCastCeiling.affordable(player, sa)) {
+                return AiPlayDecision.CantAfford;
+            }
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {

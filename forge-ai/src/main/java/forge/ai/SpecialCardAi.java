@@ -63339,6 +63339,30 @@ public class SpecialCardAi {
         }
     }
 
+    // Tell Me What You See (dead-card batch 5, row 4). "When this enchantment enters, target opponent may have you
+    // draw a card. If they don't, they lose 4 life and you surveil 1." ({1}{B} enchantment.) Gate: the enters trigger's
+    // ability, SVar:TrigAskOpponent, is a root DB$ GenericChoice aimed at an opponent with no AILogic, which
+    // ChooseGenericAi.checkApiLogic refused (CantPlayAi); AiController.checkETBEffectsPreparedCard's dry run
+    // (doTrigger(exSA, false)) took that refusal, whose creature-only rescue does not apply to an enchantment, and
+    // saSideEffects vetoed every cast (BadEtbEffects). The script's AILogic$ Always lets the dry run through; at
+    // resolution the targeted opponent's chooser still answers the first choice, DBDraw (namedChoice finds no choice
+    // named Always), as it answered with no logic. Two floors answer in AiController.canPlayAndPayForFace, after
+    // canPlaySa and before canPayCost, both RNG-free and reading only:
+    // - an empty library of ours: the opponent always lets us draw, and the draw from an empty library loses the game
+    //   at the next state check; no stock guard sees it. CantPlayAi. Residual: with a win-on-empty-draw permanent of
+    //   ours in play (Laboratory Maniac, Jace, Wielder of Mysteries) the floor declines a cast that would win.
+    // - a window real mana cannot pay: G1 (CommanderCastCeiling.affordable, called unchanged under G4's widened
+    //   contract). CantAfford.
+    // RNG parity: the block binds only where A declined inside canPlaySa (a seat on neither simulation, the trigger
+    // not disabled: CyberdriveAwakener.triggerDisabled, called not copied), and A drew nothing after canPlaySa on that
+    // decline; a floor's decline returns before canPayCost's isManaSourceReserved draws. B's first new draw is
+    // canPayCost's, in a window A vetoed that both floors pass: a removed decline, divergent by design from the first
+    // such window. Reach: this card's own paid casts only (from hand, or a thief's or graveyard caster's regular cast);
+    // a Play-effect cast never comes here. Holds nothing, remembers nothing.
+    public static class TellMeWhatYouSee {
+        public static final String NAME = "Tell Me What You See";
+    }
+
     // The Master, Formed Anew
     // Body Thief (a cast trigger) exiles a creature we control with a takeover
     // counter, and the Master may enter as a copy of a creature card in exile with
