@@ -88,8 +88,17 @@ public final class FlickerLoopPlan {
             return null;
         }
         final int cost = cmc(flick);
-        if (lands <= cost) {
+        // the lands that come back are the ones the AI has that make mana, up to the untapper's number (merge 2026-11-26,
+        // MR-13): three Islands under a Peregrine Drake pay three for a Flicker that costs three, and go round for nothing
+        int sources = 0;
+        for (final Card c : ai.getLandsInPlay()) {
+            sources += c.getManaAbilities().isEmpty() ? 0 : 1;
+        }
+        if (Math.min(lands, sources) <= cost) {
             return null; // the lands that come back do not pay for the flicker
+        }
+        if (flickerSpell && ai.getSpellsCastThisTurn() >= LIMIT) {
+            return null; // a spell is not what RunawayLoop counts: the Flicker's own bound (MR-13)
         }
         final SpellAbility float1 = float1(ai, candidates, approve);
         if (float1 != null) {
