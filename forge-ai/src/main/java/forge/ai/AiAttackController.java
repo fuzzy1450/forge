@@ -1633,9 +1633,13 @@ public class AiAttackController {
                 }
             }
 
-            // a creature whose first attack adds a combat phase (Aurelia, Godo) goes when nothing kills it
+            // a creature whose first attack adds a combat phase (Aurelia, Godo) goes when nothing kills it; at most for
+            // twenty combats a turn and only at a player who can lose, so a new hasty engine each combat (Helm of the
+            // Host) does not add combats for ever (merge 2026-11-26, MR-16)
             for (final Card engine : forge.ai.simulation.ExtraCombatPlan.engines(ai, this.attackers)) {
-                if (!combat.isAttacking(engine) && defendingOpponent != null && canAttackWrapper(engine, defendingOpponent)
+                if (!combat.isAttacking(engine) && defendingOpponent != null
+                        && ai.getGame().getPhaseHandler().getNumCombat() < 20 && !defendingOpponent.cantLose()
+                        && canAttackWrapper(engine, defendingOpponent)
                         && forge.ai.simulation.ExtraCombatPlan.safeToAttack(engine, this.blockers)) {
                     combat.addAttacker(engine, defendingOpponent);
                 }
