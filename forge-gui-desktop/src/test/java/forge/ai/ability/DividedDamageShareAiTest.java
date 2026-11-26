@@ -92,6 +92,27 @@ public class DividedDamageShareAiTest extends AITest {
         assertEquals(1, deckhand.getDamage());
     }
 
+    // The last resort of a trigger that must have a target: no creature the damage kills and a player who cannot be
+    // targeted (Leyline of Sanctity). The AI then takes an opposing permanent as it comes, and that target has a share
+    // as well: all the damage.
+    @Test
+    public void theLastResortTargetOfATriggerTakesAllTheDamage() {
+        board();
+        addCard("Leyline of Sanctity", opp);
+        final Card wurm = addCard("Craw Wurm", opp);
+
+        final SpellAbility trigger = titanEnters();
+        assertEquals(List.of(wurm), targetCards(trigger));
+        assertEquals("the Wurm alone is targeted", 1, trigger.getTargets().size());
+        assertEquals(Integer.valueOf(3), trigger.getDividedValue(wurm));
+
+        game.getStack().resolveStack();
+        game.getAction().checkStateEffects(true);
+
+        assertEquals("three damage on the 6/4", 3, wurm.getDamage());
+        assertEquals(20, opp.getLife());
+    }
+
     // A guard, green before the change too: a target the damage does kill takes exactly what kills it, and what is left
     // goes on. Three damage, two creatures of toughness 2 with nothing special: one dies, the other is not touched (one
     // damage would not kill it), and the last damage goes to the player.

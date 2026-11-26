@@ -1030,6 +1030,11 @@ public class DamageDealAi extends DamageAiBase {
                     if ((ent instanceof Player && ((Player)ent).isOpponentOf(ai))
                             || (ent instanceof Card && ((Card)ent).getController().isOpponentOf(ai))) {
                         tcs.add(ent);
+                        if (divided) {
+                            // this target has a share too: the damage that is left, and none for a target after it
+                            sa.addDividedAllocation(ent, Math.max(dmg, 0));
+                            dmg = 0;
+                        }
                     }
                     if (tcs.size() == minTgts) {
                         return true;
