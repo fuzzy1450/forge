@@ -136,6 +136,21 @@ public class NuclearFalloutCastAiTest extends AITest {
     }
 
     @Test
+    public void neverAnXThatKillsOurCommander() {
+        // board T1 beside our Llanowar Elves (1/1) as our commander: it dies at every X >= 1, while the sweep's net,
+        // its worth-a-card read and the card counts still pass, so no X is chosen
+        Player ai = setup(CARD, 5, 20, PhaseType.MAIN2);
+        boardT1(ai);
+        Card elves = addCard("Llanowar Elves", ai);
+        elves.setCommander(true);
+        ai.getGame().getAction().checkStateEffects(true);
+        AssertJUnit.assertTrue(elves.isCommander());
+        SpellAbility sa = spell(ai, CARD);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, brains(ai).canPlaySa(sa));
+        AssertJUnit.assertNull("a decline left an X", sa.getRootAbility().getXManaCostPaid());
+    }
+
+    @Test
     public void declineLeavesNoX() throws ReflectiveOperationException {
         // consider called directly (canPlaySa's preamble draws would pollute the count): a decline clears a stale X
         // and draws nothing
