@@ -313,6 +313,9 @@ public class TuvokRedirectAiTest extends AITest {
         AssertJUnit.assertSame(p3, newDefender(trigger, combat, giant));
         p2.setLife(8, null);
         AssertJUnit.assertSame(p2, newDefender(trigger, combat, giant));
+        // a tie goes to the first of the combat's defenders
+        p2.setLife(10, null);
+        AssertJUnit.assertSame("a tie at 10 life", p2, newDefender(trigger, combat, giant));
     }
 
     /**
