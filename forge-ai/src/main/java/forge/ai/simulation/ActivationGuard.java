@@ -944,9 +944,12 @@ public final class ActivationGuard {
                 return refined;
             }
             final int min = node.getMinTargets();
+            // "Up to" (a minimum of 0) is idle only with no candidate at all. hasCandidates answers the targeting
+            // prompt's question, "is there one more to choose", and skips every card and player the node already
+            // targets, so a node aimed at its last candidate is asked once more below (holdsLegalTarget).
             final boolean idle = min > 0
                     ? node.getTargetRestrictions().getNumCandidates(node) < min
-                    : !node.getTargetRestrictions().hasCandidates(node);
+                    : !node.getTargetRestrictions().hasCandidates(node) && !holdsLegalTarget(node);
             return idle ? Verdict.IDLE_TARGETS : Verdict.USEFUL;
         }
         final ApiType api = node.getApi();
@@ -981,6 +984,31 @@ public final class ActivationGuard {
             default:
                 return Verdict.USEFUL;
         }
+    }
+
+    /**
+     * Whether the node already holds a target that is still a legal one for it. The guard is asked about plays the
+     * heuristics have aimed (every approved play, each line the rollouts re-check, the play the search hands back),
+     * and for a node with a minimum of 0 targets the only other question, hasCandidates, counts what is left to
+     * choose: an "up to two target artifacts" aimed at the one artifact in play, a "for each opponent, up to one
+     * target" aimed at each opponent's permanent, an "any number of target" aimed at all of them, read as having
+     * nothing to target, and the search dropped the cast it had just been handed (in the live engine's games Mass
+     * Mutiny and Call the Coppercoats were never cast). A node with a minimum of 1 never had this: getNumCandidates
+     * counts a chosen target as a candidate of itself. A target that has left its zone or can no longer be targeted
+     * does not count (a play can carry the aim of an earlier decision), and a read that throws keeps the answer as it
+     * was. Reads only: draws nothing, changes nothing.
+     */
+    private static boolean holdsLegalTarget(final SpellAbility node) {
+        try {
+            for (final GameObject target : node.getTargets()) {
+                if (node.canTarget(target)) {
+                    return true;
+                }
+            }
+        } catch (final RuntimeException e) {
+            return false; // cannot tell: idle, as before
+        }
+        return false;
     }
 
     /** The parameters of a Pump that do more than hand out keywords (a Pump with any of them is not judged here). */
