@@ -45900,6 +45900,156 @@ public class SpecialCardAi {
         }
     }
 
+    // Naru Meha, Master Wizard (dead-card batch 5, row 37)
+    // "Flash. When Naru Meha enters, copy target instant or sorcery spell you control. You may choose new targets for
+    // the copy. Other Wizards you control get +1/+1." ({2}{U}{U} legendary 3/3.) Her only useful window is our own
+    // instant or sorcery on the stack, and there AiController.getSpellAbilityToPlay passed before any chooser ran
+    // (no CopySpellAbility SA in hand: getFirstCopySASpell, "Nothing to copy the spell with"), so her owners never cast
+    // her. Upstream's StackLoops casts her only over Ghostly Flicker (the Naru loop), which her one carrier does not hold.
+    // Four touch points, every one gated on her name:
+    // - responseCast, AiController's own-spell hook (after the Flat MC responses, before that return): her cast from our
+    //   hand when the top is our spell of the shape and she is not in play, judged in full by playDecision;
+    // - considerCastTiming, PermanentCreatureAi.checkPhaseRestrictions: only over our own spell of the shape on top,
+    //   her trigger not disabled (Torpor Orb: a vanilla 3/3), able to target it, HonestMana covering the test-mode cost
+    //   with its blue pips, and the copy judged WillPlay by its own handler (DualcasterMage.judgeCopy, called not edited);
+    // - chooseTarget, CopySpellAbilityAi.doTriggerNoCost: the dry run answers on the top only, structurally; the
+    //   stacked trigger takes the topmost own spell of the shape, never looking past our own topmost spell;
+    // - StackLoops' in-play branch taps the loop's land only for her trigger copying a Ghostly Flicker.
+    // The shape (isOwnCopyableShape): an api-based instant or sorcery spell we cast, not Ghostly Flicker (StackLoops owns
+    // that line); not cantBeCopied, AINoCopy or AI:RemoveDeck; no X; mana value at least 2 in our own main phases (a
+    // one-mana cantrip copy is not worth four mana ahead of the turn's plays) and 1 elsewhere; no mana-spent word; every
+    // part on Dualcaster Mage's api whitelist (the root without Counter); every targeted part single-target (a
+    // multi-target copy chooses the original's targets again and is never moved: Aether Gale); not StackLoops'
+    // notWorthCopying and no DelayedLoss kind. RNG parity: every decline before judgeCopy is a read that draws nothing;
+    // judgeCopy runs the copied api's handler, which may draw, only in an affordable structural window with her in hand
+    // and our spell on top. Decks without the card reach only name compares.
+    public static class NaruMeha {
+        public static final String NAME = "Naru Meha, Master Wizard";
+        static final String FLICKER = "Ghostly Flicker";
+
+        /** AiController's own-spell hook: Naru's cast from our hand when the top is our copy-worthy spell, else null. */
+        public static SpellAbility responseCast(final Player ai, final SpellAbility top) {
+            if (top == null || !ai.equals(top.getActivatingPlayer()) || !isOwnCopyableShape(ai, top)
+                    || ai.isCardInPlay(NAME)) {
+                return null;
+            }
+            for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+                if (NAME.equals(c.getName())) {
+                    for (final SpellAbility sa : c.getSpells()) {
+                        if (sa.isSpell() && !sa.isCastFromPlayEffect()) {
+                            sa.setActivatingPlayer(ai);
+                            return sa;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        /** PermanentCreatureAi.checkPhaseRestrictions name gate (as DualcasterMage.considerCastTiming). */
+        public static boolean considerCastTiming(final Player ai, final SpellAbility sa) {
+            final Game game = ai.getGame();
+            if (DualcasterMage.JUDGING.get() || game.getStack().isEmpty() || !(ai.getController() instanceof PlayerControllerAi)) {
+                return false;
+            }
+            final SpellAbility top = game.getStack().peekAbility();
+            if (!isOwnCopyableShape(ai, top)) {
+                return false;
+            }
+            final Trigger tr = sa.getHostCard() == null ? null : DualcasterMage.copyTrigger(sa.getHostCard());
+            if (tr == null || triggerDisabled(game, tr)) {   // a Torpor Orb leaves a vanilla 3/3: no cast
+                return false;
+            }
+            // an LKI copy keeps the built ability's id
+            final SpellAbility trigSA = tr.getOverridingAbility().copy(sa.getHostCard(), ai, true);
+            if (!trigSA.canTargetSpellAbility(top) || !affordable(ai, sa)) {
+                return false;
+            }
+            return DualcasterMage.judgeCopy(ai, top);   // canPlayFromEffectAI on a cost-free copy: the only RNG
+        }
+
+        /** CopySpellAbilityAi.doTriggerNoCost name gate (both calls). */
+        public static AiAbilityDecision chooseTarget(final Player ai, final SpellAbility trig, final boolean mandatory) {
+            // !mandatory: the cast-time dry run, the top only, structural (considerCastTiming judged it moments before);
+            // mandatory: the stacked trigger, the topmost own spell of the shape (the one she was cast for)
+            for (final SpellAbilityStackInstance si : ai.getGame().getStack()) {      // top first
+                final SpellAbility s = si.getSpellAbility();
+                if (isOwnCopyableShape(ai, s) && trig.canTargetSpellAbility(s)) {
+                    trig.resetTargets();
+                    trig.getTargets().add(s);
+                    return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                }
+                if (!mandatory || (s.isSpell() && ai.equals(s.getActivatingPlayer()))) {
+                    break;   // never past our own topmost spell: a Ghostly Flicker on top goes to upstream's branch
+                }
+            }
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+
+        // DualcasterMage.isCopyableShape with the caster test inverted (the caster is us), the mana value floor of the
+        // window, the root whitelist without Counter, single-target parts, and never Ghostly Flicker. RNG-free.
+        static boolean isOwnCopyableShape(final Player ai, final SpellAbility s) {
+            if (!(s instanceof forge.game.ability.SpellApiBased) || !s.isSpell()) {
+                return false;
+            }
+            final Card host = s.getHostCard();
+            if (host == null || !(host.isInstant() || host.isSorcery()) || !ai.equals(s.getActivatingPlayer())
+                    || FLICKER.equals(host.getName())) {
+                return false;
+            }
+            if (s.cantBeCopied() || host.hasSVar("AINoCopy") || ComputerUtilCard.isCardRemAIDeck(host)
+                    || host.getManaCost().countX() != 0) {
+                return false;
+            }
+            final PhaseHandler ph = ai.getGame().getPhaseHandler();
+            final int floor = ph.isPlayerTurn(ai) && ph.getPhase().isMain() ? 2 : 1;
+            if (host.getCMC() < floor) {
+                return false;
+            }
+            for (final String svar : host.getSVars().values()) {
+                if (DualcasterMage.readsManaSpent(svar)) {
+                    return false;
+                }
+            }
+            for (SpellAbility part = s; part != null; part = part.getSubAbility()) {
+                final ApiType api = part.getApi();
+                if (api == null || (part == s ? api == ApiType.Counter || !DualcasterMage.ROOT_OK.contains(api)
+                        : !DualcasterMage.SUB_OK.contains(api))) {
+                    return false;
+                }
+                if (api == ApiType.CopyPermanent && part.hasParam("Controller") && !"You".equals(part.getParam("Controller"))) {
+                    return false;
+                }
+                for (final Map.Entry<String, String> param : part.getMapParams().entrySet()) {
+                    if (param.getKey().contains("ManaSpent") || DualcasterMage.readsManaSpent(param.getValue())) {
+                        return false;
+                    }
+                }
+                if (part.usesTargeting() && part.getTargetRestrictions().getMinTargets(host, part) > 1) {
+                    return false;
+                }
+            }
+            return !forge.ai.simulation.StackLoops.notWorthCopying(s) && forge.ai.simulation.DelayedLoss.kind(s) == null;
+        }
+
+        // the StaticAbilityDisableTriggers test DualcasterMage.considerCastTiming inlines, with the runParams
+        // AiController.checkETBEffectsPreparedCard builds
+        private static boolean triggerDisabled(final Game game, final Trigger tr) {
+            final Map<forge.game.ability.AbilityKey, Object> runParams = forge.game.ability.AbilityKey.mapFromCard(tr.getHostCard());
+            runParams.put(forge.game.ability.AbilityKey.Destination, ZoneType.Battlefield.name());
+            return forge.game.staticability.StaticAbilityDisableTriggers.disabled(game, tr, runParams);
+        }
+
+        // DualcasterMage.affordable with blue pips: HonestMana (G2) total covers the engine's test-mode cost, and its
+        // blue covers the cost's U shards
+        private static boolean affordable(final Player ai, final SpellAbility sa) {
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            return mana.total() >= cost.getConvertedManaCost()
+                    && mana.colour(MagicColor.BLUE) >= cost.getUnpaidShards(forge.card.mana.ManaCostShard.BLUE);
+        }
+    }
+
     // Necropotence
     // "Pay 1 life: Exile the top card of your library face down. Put that card into your hand at the
     // beginning of your next end step." The script's AILifeThreshold$ 1 sets the floor of both stock

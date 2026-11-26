@@ -157,6 +157,15 @@ public class CopySpellAbilityAi extends SpellAbilityAi {
             // mandatory with nothing worth copying: the stock answer below (no target; the stack
             // drops the trigger exactly as it did in A)
         }
+        if (SpecialCardAi.NaruMeha.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
+            // dead-card batch 5, row 37: the dry run answers on the top only; on the stack the trigger aims at our spell
+            final AiAbilityDecision d = SpecialCardAi.NaruMeha.chooseTarget(aiPlayer, sa, mandatory);
+            if (d.willingToPlay() || !mandatory) {
+                return d;
+            }
+            // mandatory with nothing of the shape (she entered by another route): the stock answer below, upstream's
+            // own-top-spell branch, else no target
+        }
         // the AI should not miss mandatory activations (e.g. Precursor Golem trigger)
         String logic = sa.getParamOrDefault("AILogic", "");
 

@@ -3179,6 +3179,18 @@ public class AiController {
             // with Demonic Consultation (its script carries no AIRespondsToOwnAbility)
             mustRespond |= ComboExecute.respondsToOwn(player, top);
         }
+        // Naru Meha, Master Wizard (dead-card batch 5, row 37): the one creature spell that answers our own instant or
+        // sorcery. Below, with no CopySpellAbility SA in hand, the AI passes before any chooser runs. Asked only with our
+        // spell on top (a cheap shape test, then a hand scan); playDecision judges it in full (its phase gate is
+        // SpecialCardAi.NaruMeha.considerCastTiming, its ETB dry run NaruMeha.chooseTarget). Ghostly Flicker on top is
+        // StackLoops' (the Flat MC response above), never this hook's.
+        if (topOwnedByAI && !mustRespond) {
+            final SpellAbility naru = SpecialCardAi.NaruMeha.responseCast(player, top);
+            if (naru != null && !castFailedThisPhase(naru.getHostCard())
+                    && playDecision(naru) == AiPlayDecision.WillPlay) {
+                return naru;
+            }
+        }
         if (topOwnedByAI) {
             // AI's own spell: should probably let my stuff resolve first, but may want to copy the SA or respond to it
             // in a scripted timed fashion.

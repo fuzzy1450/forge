@@ -99,6 +99,12 @@ public class PermanentCreatureAi extends PermanentAi {
             return SpecialCardAi.GreenSlime.considerCastTiming(ai, sa);
         }
 
+        if (SpecialCardAi.NaruMeha.NAME.equals(card.getName()) && !sa.isCastFromPlayEffect()) {
+            // a spell copy on a flash body: only with our own copy-worthy instant or sorcery on top (doAdvancedFlashLogic's
+            // ETB branch would cast it with nothing to copy, drawing RNG). RNG-free until the copy judgment.
+            return SpecialCardAi.NaruMeha.considerCastTiming(ai, sa);
+        }
+
         // Flash logic
         boolean advancedFlash = AiProfileUtil.getBoolProperty(ai, AiProps.FLASH_ENABLE_ADVANCED_LOGIC);
         if (card.hasKeyword(Keyword.FLASH) || (!ai.canCastSorcery() && sa.canCastTiming(ai) && !sa.isCastFromPlayEffect())) {

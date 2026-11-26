@@ -288,7 +288,7 @@ public final class StackLoops {
             }
             return null;
         }
-        if (top.getHostCard() != naru || !top.isTrigger() || ai.getManaPool().totalMana() >= naruGoal(ai)) {
+        if (top.getHostCard() != naru || !top.isTrigger() || !copiesFlicker(top) || ai.getManaPool().totalMana() >= naruGoal(ai)) {
             return null;
         }
         final List<Card> lands = landsByAge(ai);
@@ -306,6 +306,19 @@ public final class StackLoops {
             }
         }
         return null;
+    }
+
+    /**
+     * Whether Naru's trigger on the stack copies a Ghostly Flicker: the loop's step, not an ordinary copy (dead-card batch 5,
+     * row 37: her trigger copying a Brainstorm tapped the loop's land for mana nothing spent).
+     */
+    private static boolean copiesFlicker(final SpellAbility trig) {
+        for (final SpellAbility s : trig.getTargets().getTargetSpells()) {
+            if (s.getHostCard() != null && FLICKER.equals(s.getHostCard().getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** A spell of the AI's own that is bad to have twice: it sweeps the board, empties hands or takes the AI's own life. */
