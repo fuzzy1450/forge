@@ -31,6 +31,7 @@ import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
 import forge.ai.SpecialCardAi;
 import forge.ai.SpellAbilityAi;
+import forge.ai.simulation.ComboGuard;
 import forge.card.MagicColor;
 import forge.card.mana.ManaAtom;
 import forge.card.mana.ManaCostShard;
@@ -639,6 +640,71 @@ public class ComboExecuteAiTest extends AITest {
         assertTrue(ai.getCardsIn(ZoneType.Library).isEmpty());
         assertTrue(ComboExecute.finishesLine(ai, draw));
         assertEquals(aiOf(ai).canPlaySa(draw), AiPlayDecision.WillPlay);
+    }
+
+    /** Griselbrand's "Pay 7 life: Draw seven cards" on {@code ai}'s battlefield, ready, with {@code ai} as its
+     *  activator, at 20 life on the board the tests below share (a Laboratory Maniac + Demonic Consultation line,
+     *  Consultation spent, an empty library). */
+    private SpellAbility payLifeDraw() {
+        addCardToZone(CONSULTATION, ai, ZoneType.Graveyard);
+        final Card griselbrand = ready("Griselbrand");
+        SpellAbility draw = null;
+        for (final SpellAbility sa : griselbrand.getSpellAbilities()) {
+            if (sa.isActivatedAbility() && sa.getApi() == ApiType.Draw) {
+                draw = sa;
+            }
+        }
+        assertNotNull(draw);
+        draw.setActivatingPlayer(ai);
+        ai.setLife(20, null);
+        assertTrue(ai.getCardsIn(ZoneType.Library).isEmpty());
+        return draw;
+    }
+
+    /** The Flat MC guard as AiController.guardProblem asks it: ComboGuard.problem with the seat's own deck plan. */
+    private String guard(final SpellAbility sa) {
+        return ComboGuard.problem(ai, sa, null, aiOf(ai).deckPlan(ai).combos);
+    }
+
+    /** The exemption reaches the Flat MC guard too (merge 2026-11-26, ruling MR-35; review interplay F1, selfkill F3):
+     *  ComboGuard.problemImpl asks LifeDrawGuard.reckless as DrawAi does, every harness seat is a Flat MC seat, and the
+     *  winning draw the heuristics approve (MR-11) was dropped by the search as "life-draw-reckless". */
+    @Test
+    public void aPayLifeDrawThatFinishesTheLinePassesTheFlatMcGuard() {
+        start(LAB_CONSULTATION);
+        addCard(LAB, ai);
+        final SpellAbility draw = payLifeDraw();
+        assertTrue(ComboExecute.finishesLine(ai, draw));
+        assertNull(guard(draw));
+        assertEquals(aiOf(ai).canPlaySa(draw), AiPlayDecision.WillPlay);
+    }
+
+    /** The exemption holds only for a payment the AI lives through (MR-35, review finding MR35-R1): at 7 life
+     *  Griselbrand's 7 takes the AI to 0 and the state-based check kills it before the draw resolves, so the draw that
+     *  would finish the line wins nothing, and the Flat MC guard still refuses it; at 8 life the payment leaves 1 and
+     *  the winning draw passes. */
+    @Test
+    public void aPayLifeDrawThatFinishesTheLineIsRefusedWhenThePaymentKills() {
+        start(LAB_CONSULTATION);
+        addCard(LAB, ai);
+        final SpellAbility draw = payLifeDraw();
+        ai.setLife(7, null);
+        assertTrue(ComboExecute.finishesLine(ai, draw));
+        assertEquals(guard(draw), "life-draw-reckless");
+        assertNotEquals(aiOf(ai).canPlaySa(draw), AiPlayDecision.WillPlay);
+        ai.setLife(8, null);
+        assertNull(guard(draw));
+    }
+
+    /** The guard (MR-35): the same board without Laboratory Maniac finishes nothing, and the draw seven from an empty
+     *  library is still refused, by DrawAi and by the Flat MC guard. */
+    @Test
+    public void aPayLifeDrawOnAnEmptyLibraryWithNoWinnerIsStillRefused() {
+        start(LAB_CONSULTATION);
+        final SpellAbility draw = payLifeDraw();
+        assertFalse(ComboExecute.finishesLine(ai, draw));
+        assertEquals(guard(draw), "life-draw-reckless");
+        assertNotEquals(aiOf(ai).canPlaySa(draw), AiPlayDecision.WillPlay);
     }
 
     /** With no line, Consultation and Pact keep their stock decisions and draws on a board where a line would open a

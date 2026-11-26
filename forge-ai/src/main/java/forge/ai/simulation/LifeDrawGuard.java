@@ -1,6 +1,7 @@
 package forge.ai.simulation;
 
 import forge.ai.ComputerUtil;
+import forge.ai.combo.ComboExecute;
 import forge.game.ability.AbilityUtils;
 import forge.game.ability.ApiType;
 import forge.game.card.Card;
@@ -30,6 +31,14 @@ public final class LifeDrawGuard {
     static final int HAND_OVERFLOW = 2;
 
     public static boolean reckless(final Player ai, final SpellAbility sa, final ComboPlan plan) {
+        // the draw that finishes a combo line on our emptied library (Laboratory Maniac, Jace, Doctor Doom's {T}) is
+        // never reckless: the fork's go-off decides first, for DrawAi and for the Flat MC guard alike (merge 2026-11-26,
+        // MR-35, extending MR-11; R5). finishesLine draws nothing and reads no life, so the exemption also needs a payment
+        // the AI lives through (review MR35-R1): Griselbrand's 7 at 7 life kills it before the draw resolves, and for the
+        // Flat MC guard the `dies` clause below is the only life check a pay-life draw meets.
+        if (ai != null && ComboExecute.finishesLine(ai, sa) && livesThroughPayment(ai, sa)) {
+            return false;
+        }
         if (ai == null || sa == null || !sa.isActivatedAbility() || sa.getPayCosts() == null
                 || !sa.getPayCosts().hasSpecificCostType(CostPayLife.class)) {
             return false;
@@ -72,5 +81,16 @@ public final class LifeDrawGuard {
         final boolean overflows = !ai.isUnlimitedHandSize()
                 && ai.getCardsIn(ZoneType.Hand).size() + cardsDrawn > ai.getMaxHandSize() + HAND_OVERFLOW;
         return (dies || decks || overflows) && !ComboGuard.winLikelySoon(ai, plan);
+    }
+
+    // whether the AI is still alive after paying the ability's life (none to pay, as Doctor Doom's {T} or a free draw, is
+    // alive), so the draw that finishes a line resolves at all
+    private static boolean livesThroughPayment(final Player ai, final SpellAbility sa) {
+        if (ai.cantLoseForZeroOrLessLife() || sa.getPayCosts() == null) {
+            return true;
+        }
+        final CostPayLife life = sa.getPayCosts().getCostPartByType(CostPayLife.class);
+        final int pay = life == null ? 0 : life.getAbilityAmount(sa);
+        return pay <= 0 || ai.getLife() > pay;
     }
 }
