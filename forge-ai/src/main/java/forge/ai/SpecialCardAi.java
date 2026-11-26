@@ -9199,6 +9199,52 @@ public class SpecialCardAi {
         }
     }
 
+    // Chronomantic Escape (dead-card batch 5, row 21)
+    // "Until your next turn, creatures can't attack you. Exile Chronomantic Escape with three time counters on it.
+    // Suspend 3 - {2}{W}." A root SP$ Effect with no AILogic and no RememberObjects: EffectAi.checkApiLogic drew its
+    // randomReturn roll and refused it at the no-AILogic fallthrough, at every consult. Reached from the name gate
+    // after that roll, so every consult still draws exactly the stock roll and nothing more.
+    public static class ChronomanticEscape {
+        public static final String NAME = "Chronomantic Escape";
+        public static final int MIN_THREAT = 6; // power that could attack us before our next turn
+
+        // A free cast (the suspend's last counter, a cascade-like Play effect) is always taken: declining leaves the
+        // card exiled for good. A paid cast: our own turn, empty stack, Main 2 (the shield lasts until our next turn,
+        // so the end of our turn wastes none of it), when the creatures that could attack us next turn carry
+        // max(MIN_THREAT, a third of our life) in power; in Main 1 only when that power is lethal. Not while an
+        // effect of this card already protects us. Draws no random numbers (the caller has already drawn the
+        // stock randomReturn roll).
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            if (sa.isCastFromPlayEffect()) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            if (sa.getHostCard() == null || !ph.isPlayerTurn(ai) || !game.getStack().isEmpty()
+                    || !(ph.is(PhaseType.MAIN1) || ph.is(PhaseType.MAIN2))) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (ai.getCardsIn(ZoneType.Command).anyMatch(c -> c.getEffectSource() != null
+                    && NAME.equals(c.getEffectSource().getName()))) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            int threat = 0;
+            for (final Player opp : ai.getOpponents()) {
+                for (final Card c : opp.getCreaturesInPlay()) {
+                    if (ComputerUtilCombat.canAttackNextTurn(c, ai)) {
+                        threat += Math.max(0, c.getNetCombatDamage());
+                    }
+                }
+            }
+            final int life = ai.getLife();
+            final boolean worth = ph.is(PhaseType.MAIN2)
+                    ? threat >= Math.max(MIN_THREAT, (life + 2) / 3)
+                    : threat >= life;
+            return worth ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                    : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+        }
+    }
+
     // Clever Concealment
     // "Convoke. Any number of target nonland permanents you control phase out. (Treat them and
     // anything attached to them as though they don't exist until your next turn.)" (printed text =
