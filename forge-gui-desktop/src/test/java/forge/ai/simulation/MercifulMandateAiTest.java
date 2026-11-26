@@ -111,9 +111,14 @@ public class MercifulMandateAiTest extends FlatMcTestBase {
     }
 
     private SpellAbility attackedBy(final int life, final String attacker, final int count) {
+        return attackedBy(life, attacker, count, 2);
+    }
+
+    /** The same board on {@code plains} Plains, our only mana. */
+    private SpellAbility attackedBy(final int life, final String attacker, final int count, final int plains) {
         fullSeat();
         ai.setLife(life, null);
-        put("Plains", 2, ai, ZoneType.Battlefield);
+        put("Plains", plains, ai, ZoneType.Battlefield);
         final SpellAbility cast = castOf(put(CARD, ai, ZoneType.Hand));
         final List<Card> attackers = put(attacker, count, opp, ZoneType.Battlefield);
         at(PhaseType.COMBAT_DECLARE_BLOCKERS, opp);
@@ -203,6 +208,18 @@ public class MercifulMandateAiTest extends FlatMcTestBase {
         assertEquals(brain().canPlaySa(cast), AiPlayDecision.CantPlayAi, "one damage is not worth a fog");
         final List<SpellAbility> extras = new ArrayList<>();
         assertTrue(walk(List.of(cast), extras).isEmpty(), "the walk approves nothing");
+    }
+
+    /**
+     * G2's total, on its boundary: the serious attack of readmitsAndApprovesTheFogWhenTheAttackIsSerious (nine
+     * damage at 20 life) with one Plains, our only mana. {W} pays the white shard but not the {1}{W} total, so the row
+     * does not readmit the cast and the judgment answers CantAfford.
+     */
+    @Test(timeOut = 120_000)
+    public void refusesWithOnlyOnePlainsInTheWindow() {
+        final SpellAbility cast = attackedBy(20, "Hill Giant", 3, 1);
+        assertFalse(rowReadmits(cast), "one Plains does not pay {1}{W}");
+        assertEquals(consider(cast), AiPlayDecision.CantAfford);
     }
 
     /** A guard, green before the fix and after: outside the window the row does not readmit it. */
