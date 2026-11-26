@@ -14232,6 +14232,11 @@ public class SpecialCardAi {
         }
     }
 
+    // Dead-card batch 5, row 41: LegalityGuard.etbWithoutTarget leaves this card's enters return to checkETBEffects
+    public static class DeadwoodTreefolk {
+        public static final String NAME = "Deadwood Treefolk";
+    }
+
     // Deathgorge Scavenger
     public static class DeathgorgeScavenger {
         public static boolean consider(final Player ai, final SpellAbility sa) {

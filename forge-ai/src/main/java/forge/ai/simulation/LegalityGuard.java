@@ -231,6 +231,13 @@ public final class LegalityGuard {
                     || script.contains("Optional") || params.containsKey("OptionalDecider")) {
                 continue;
             }
+            // Deadwood Treefolk (dead-card batch 5, row 41): its target must have the triggering card's controller
+            // (TargetsWithDefinedController$ TriggeredCardController), and the unbuilt trigger here has no triggering card,
+            // so every graveyard card failed canTarget and the cast was refused on every board. checkETBEffects' dry run
+            // sets the triggering card and judges the return exactly (ChangeZoneAi.knownOriginTriggerAI).
+            if (forge.ai.SpecialCardAi.DeadwoodTreefolk.NAME.equals(card.getName())) {
+                continue;
+            }
             final SpellAbility ability = t.ensureAbility();
             if (ability == null || !ability.usesTargeting()) {
                 continue;

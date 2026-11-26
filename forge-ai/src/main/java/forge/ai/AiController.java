@@ -1408,6 +1408,21 @@ public class AiController {
             }
         }
 
+        // Dead-card batch 5, row 41: Deadwood Treefolk. canPlaySa approves the cast now that LegalityGuard.etbWithoutTarget
+        // leaves its enters return to checkETBEffects (SpecialCardAi.DeadwoodTreefolk); A declined it inside canPlaySa
+        // (BadEtbEffects at saSideEffects, after the same draws), so canPayCost never ran for it, and an unpayable window
+        // would now draw canPayCost's isManaSourceReserved rolls with no visible cast. Refuse a window real mana cannot pay
+        // here, drawing nothing. Binds only where A vetoed: a seat on neither simulation (saSideEffects answered before the
+        // veto on a full_sim seat and on a hybrid seat whose safety check answers, and A went on to canPayCost). No
+        // trigger-disabled exemption: etbWithoutTarget ignores Torpor Orb, so A vetoed there too. Placed after canPlaySa and
+        // after the Cyberdrive Awakener block. Own paid casts; a Play-effect cast never comes here. G1 under G4's contract,
+        // called not edited. A name compare: inert for every other SA.
+        if (sa.isSpell() && host != null && SpecialCardAi.DeadwoodTreefolk.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CommanderCastCeiling.affordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {
