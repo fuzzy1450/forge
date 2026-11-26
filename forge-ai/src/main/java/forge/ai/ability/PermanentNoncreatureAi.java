@@ -49,6 +49,14 @@ public class PermanentNoncreatureAi extends PermanentAi {
                 return window;
             }
         }
+        if (sa.isSpell() && SpecialCardAi.UssDefiantMirrorMigrant.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
+            // Dead-card batch 5, row 38: a save window or the end step before our turn, judged before super.canPlay and
+            // canPlaySa's canPayCost, so a decline draws nothing
+            final AiAbilityDecision window = SpecialCardAi.UssDefiantMirrorMigrant.considerCast(ai, sa);
+            if (!window.willingToPlay()) {
+                return window;
+            }
+        }
         if (SpecialCardAi.Embercleave.isOwnHandCast(ai, sa) && SpecialCardAi.Embercleave.inWindow(ai)) {
             final AiAbilityDecision cleave = SpecialCardAi.Embercleave.considerCast(ai, sa);
             if (!cleave.willingToPlay()) {

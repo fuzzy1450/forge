@@ -72,6 +72,12 @@ public class PhasesAi extends SpellAbilityAi {
                 return decision;
             }
         }
+        if (SpecialCardAi.UssDefiantMirrorMigrant.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa)) && sa.usesTargeting()) {
+            // Dead-card batch 5, row 38: the enters trigger's dry run (checkETBEffectsPreparedCard, not mandatory) and its
+            // stack-time targeting (mandatory) take the cast's save target, else none (TargetMin 0); the stock path below
+            // answered CantPlayAi to the dry run through the phasesPrefTargeting stub
+            return SpecialCardAi.UssDefiantMirrorMigrant.chooseTarget(aiPlayer, sa);
+        }
 
         final TargetRestrictions tgt = sa.getTargetRestrictions();
 

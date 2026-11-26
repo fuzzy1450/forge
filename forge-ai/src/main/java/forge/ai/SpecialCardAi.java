@@ -67959,6 +67959,79 @@ public class SpecialCardAi {
         }
     }
 
+    // U.S.S. Defiant, Mirror Migrant (dead-card batch 5, row 38)
+    // {2} legendary artifact Spacecraft, Flash, "When U.S.S. Defiant enters, it and up to one target creature you
+    // control phase out." Never cast: AiController.checkETBEffectsPreparedCard dry-runs that trigger and
+    // PhasesAi.phasesPrefTargeting is an unconditional stub, so PhasesAi.doTriggerNoCost answered CantPlayAi and
+    // canPlaySa vetoed every cast (BadEtbEffects). Two windows, judged in PermanentNoncreatureAi.canPlay before
+    // super.canPlay and canPlaySa's canPayCost, so every decline draws nothing:
+    // - save: an opponent's spell or ability on top of the stack threatens a creature we control
+    //   (ComputerUtil.predictThreatenedObjects, null saviour, top only) that the trigger can target: the best such
+    //   creature (getBestCreatureAI) phases out with the ship, and the threat fizzles or misses it;
+    // - free: the end step after which our own turn comes next, empty stack (Misleading Signpost's window): the ship
+    //   phases out and back in at our untap a moment later, and the mana was lost at our untap anyway.
+    // Outside both: AnotherTime. Affordability: HonestMana (G2) total against the printed {2}. The trigger (dry run
+    // and stack time alike) takes the same save target, else none: zero targets is legal, only the ship phases out.
+    // RNG-free; allocates nothing beyond the predictor's list; holds nothing.
+    public static class UssDefiantMirrorMigrant {
+        public static final String NAME = "U.S.S. Defiant, Mirror Migrant";
+
+        public static AiAbilityDecision considerCast(final Player ai, final SpellAbility sa) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            final boolean freeWindow = ph.is(PhaseType.END_OF_TURN) && ph.getNextTurn() == ai && game.getStack().isEmpty();
+            if (!freeWindow && saveTarget(ai, null) == null) {
+                return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+            }
+            final Card host = sa.getHostCard();
+            if (host == null || HonestMana.of(ai, sa, true).total() < host.getCMC()) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the enters trigger (PhasesAi.doTriggerNoCost, mandatory or not): the save target or none
+        public static AiAbilityDecision chooseTarget(final Player ai, final SpellAbility trigger) {
+            trigger.resetTargets();
+            final Card save = saveTarget(ai, trigger);
+            if (save != null) {
+                trigger.getTargets().add(save);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // trigger == null: the cast decision (the trigger does not exist yet; shroud is the only bar to our own target)
+        static Card saveTarget(final Player ai, final SpellAbility trigger) {
+            final Game game = ai.getGame();
+            if (game.getStack().isEmpty()) {
+                return null; // cheapest test first: almost every priority
+            }
+            final SpellAbility top = game.getStack().peekAbility();
+            if (top == null || top.getActivatingPlayer() == null || !top.getActivatingPlayer().isOpponentOf(ai)) {
+                return null;
+            }
+            // a Condition* branch the predictor would count as happening: no save (CleverConcealment's walk);
+            // the cast falls back to the free window
+            final SpellAbility threat = top instanceof WrappedAbility w ? w.getWrappedAbility() : top;
+            for (SpellAbility s = threat; s != null; s = s.getSubAbility()) {
+                for (final String k : s.getMapParams().keySet()) {
+                    if (k.startsWith("Condition")) {
+                        return null;
+                    }
+                }
+            }
+            final CardCollection saved = new CardCollection();
+            for (final GameObject o : ComputerUtil.predictThreatenedObjects(ai, null, true)) {
+                if (o instanceof Card c && c.isCreature() && c.isInPlay() && ai.equals(c.getController())
+                        && !StaticAbilityCantPhase.cantPhaseOut(c)
+                        && (trigger == null ? !c.hasKeyword(Keyword.SHROUD) : trigger.canTarget(c))) {
+                    saved.add(c);
+                }
+            }
+            return saved.isEmpty() ? null : ComputerUtilCard.getBestCreatureAI(saved);
+        }
+    }
+
     // Valiant Endeavor (dead-card batch 2, row 96; precon:Aura of Courage (AFC))
     // "Roll two d6 and choose one result. Destroy each creature with power greater than or equal
     // to that result. Then create a number of 2/2 white Knight creature tokens with vigilance
