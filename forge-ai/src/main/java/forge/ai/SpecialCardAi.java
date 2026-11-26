@@ -34718,6 +34718,90 @@ public class SpecialCardAi {
         }
     }
 
+    // Kitesail Larcenist (dead-card batch 5, row 6; held 640 times in nine decks, never cast)
+    // {2}{U} 2/3 flying, ward {1}. "When Kitesail Larcenist enters, for each player, choose up to one other target
+    // artifact or creature that player controls. For as long as Kitesail Larcenist remains on the battlefield, the
+    // chosen permanents become Treasure artifacts ... and lose all other abilities." TrigAnimate (Types$
+    // Artifact,Treasure, no Power$/Toughness$, no AITgts) had no branch in AnimateAi.animateTgtAI, which ended at
+    // CantPlayAi (on an empty board at its no-candidate check):
+    // - the cast-time dry run (AiController.checkETBEffectsPreparedCard, doTrigger(exSA, false)) vetoed every hand
+    //   cast at saSideEffects' BadEtbEffects; the BadETB rescue there needs !isFullyTargetable, which never holds at
+    //   TargetMin 0;
+    // - the mandatory stack-time ask fell to AnimateAi's fallback, which, the effect not being a curse, turns our own
+    //   getWorstAI permanent into a Treasure.
+    // chooseEtbTargets (AILogic KitesailLarcenist, AnimateAi.doTriggerNoCost, after the Abigale branch) answers both
+    // asks and is always willing: zero targets is legal at TargetMin 0, so the body is judged by the stock creature
+    // path (PermanentCreatureAi: our Main 2 unless castPermanentInMain1). The targets, RNG-free, one per opponent in
+    // game order, never one of ours: their best creature worth more than a non-token vanilla 1/1 (131), else their
+    // most expensive nontoken noncreature artifact of mana value 2 or more, else none. Never a candidate with ward or
+    // a "becomes the target -> counter" trigger (Frost Titan, Kira: either counters the whole enters trigger, every
+    // pick with it), one already a noncreature Treasure, a card we own (it would become a Treasure they can
+    // sacrifice), or one an Aura of ours is attached to (a creature-only Aura, Pacifism, falls off when the creature
+    // stops being one, and the creature comes back free when the 2/3 leaves).
+    // castAffordable is the cast's ceiling in AiController.canPlayAndPayForFace (G1, CommanderCastCeiling.affordable,
+    // called not edited), before canPayCost.
+    // Draws nothing, holds nothing, remembers nothing, allocates no SpellAbility; it writes targets only on the
+    // SpellAbility it was handed (the dry run's copy, or the trigger on the stack), as the stock fallback did.
+    public static class KitesailLarcenist {
+        public static final String NAME = "Kitesail Larcenist";
+        public static final String LOGIC = "KitesailLarcenist";
+        static final int MIN_CREATURE_VALUE = 132; // above a non-token vanilla 1/1 (131, see AcornCatapult)
+
+        // both asks: the cast-time dry run (mandatory false) and the trigger going on the stack (mandatory true);
+        // always willing, zero targets is legal at TargetMin 0
+        public static AiAbilityDecision chooseEtbTargets(final Player ai, final SpellAbility sa) {
+            if (!sa.usesTargeting()) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay); // a copy whose text lost the target
+            }
+            sa.resetTargets();
+            for (final Player opp : ai.getOpponents()) { // game order: deterministic
+                final Card pick = pickFor(ai, opp, sa);
+                if (pick != null && sa.canAddMoreTarget() && sa.canTarget(pick)) {
+                    sa.getTargets().add(pick); // canTarget enforces one per controller
+                }
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay); // never one of ours
+        }
+
+        static Card pickFor(final Player ai, final Player opp, final SpellAbility sa) {
+            final CardCollection theirs = CardLists.filter(CardLists.filterControlledBy(
+                    CardLists.getTargetableCards(ai.getGame().getCardsIn(ZoneType.Battlefield), sa), opp),
+                    c -> !c.hasKeyword(Keyword.WARD) // ward would counter the whole trigger
+                            && !(c.getType().hasSubtype("Treasure") && !c.isCreature()) // already a Treasure
+                            && !ai.equals(c.getOwner())
+                            && CardLists.filterControlledBy(c.getEnchantedBy(), ai).isEmpty()
+                            && !countersWhenTargeted(c));
+            final CardCollection creatures = CardLists.filter(theirs, c -> c.isCreature()
+                    && ComputerUtilCard.evaluateCreature(c) >= MIN_CREATURE_VALUE);
+            if (!creatures.isEmpty()) {
+                return ComputerUtilCard.getBestCreatureAI(creatures);
+            }
+            final CardCollection artifacts = CardLists.filter(theirs, c -> !c.isCreature() && c.isArtifact()
+                    && !c.isToken() && c.getCMC() >= 2);
+            return artifacts.isEmpty() ? null : ComputerUtilCard.getMostExpensivePermanentAI(artifacts);
+        }
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa);
+        }
+
+        // a "becomes the target -> counter" trigger without the ward keyword (Frost Titan, Kira): like ward, it
+        // counters the whole enters trigger, every pick with it. ensureAbility is the engine's own idempotent lazy
+        // init of the trigger's ability (Trigger.java:652-667); reads only otherwise.
+        private static boolean countersWhenTargeted(final Card c) {
+            for (final Trigger t : c.getTriggers()) {
+                if (t.getMode() != TriggerType.BecomesTarget) {
+                    continue;
+                }
+                final SpellAbility ex = t.ensureAbility();
+                if (ex != null && ex.getApi() == ApiType.Counter) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     // Knollspine Dragon
     // "When it enters, you may discard your hand and draw cards equal to the damage dealt to target
     // opponent this turn." The target lives on the Draw sub; the "may" is asked at resolution

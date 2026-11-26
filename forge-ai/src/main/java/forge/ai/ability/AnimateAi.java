@@ -593,6 +593,15 @@ public class AnimateAi extends SpellAbilityAi {
         if (SpecialCardAi.AbigaleEloquentFirstYear.LOGIC.equals(sa.getParam("AILogic"))) {
             return SpecialCardAi.AbigaleEloquentFirstYear.chooseEtbTarget(aiPlayer, sa);
         }
+        // Dead-card batch 5, row 6 (Kitesail Larcenist; kitesail_larcenist.txt is the only script with this logic):
+        // its "up to one other target artifact or creature each player controls becomes a Treasure" (Types$
+        // Artifact,Treasure, no Power$/Toughness$, no AITgts) had no branch in animateTgtAI below (CantPlayAi), so the
+        // cast-time dry run vetoed every hand cast (BadEtbEffects), and the trigger going on the stack fell to the
+        // fallback below, which turns our own getWorstAI permanent into a Treasure. The chooser answers both asks,
+        // RNG-free, always willing, opposing permanents only. Draws nothing. See the class comment.
+        if (SpecialCardAi.KitesailLarcenist.LOGIC.equals(sa.getParam("AILogic"))) {
+            return SpecialCardAi.KitesailLarcenist.chooseEtbTargets(aiPlayer, sa);
+        }
         AiAbilityDecision decision;
         if (!mandatory && !sa.usesTargeting() && !worthAnimating(aiPlayer, sa)) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
