@@ -81,6 +81,18 @@ public class ExosuitSaviorCastAiTest extends AITest {
     }
 
     @Test
+    public void theTriggerReturnsNothingOneManaShortOfTheRecast() {
+        // the recast boundary: three of four Plains paid for the Savior, and the one left is a mana short of Wall of
+        // Omens ({1}{W})
+        Player ai = setup(CARD, "Plains", 4);
+        tapLands(ai, 3);
+        addCard("Wall of Omens", ai);
+        SpellAbility trigger = stackedTrigger(ai);
+        brains(ai).doTrigger(trigger, true);
+        AssertJUnit.assertEquals(0, trigger.getTargets().size());
+    }
+
+    @Test
     public void neverReturnsALandATokenOrTheCommander() {
         // the commander is a Wall of Omens the mana would re-cast: the commander exclusion alone keeps it
         Player ai = setup(CARD, "Plains", 6);
