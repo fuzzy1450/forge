@@ -122,6 +122,11 @@ public class TriggerChangesZone extends Trigger {
             if ("Battlefield".equals(getParam("Origin"))
                     || ("Graveyard".equals(getParam("Origin")) && !"Battlefield".equals(getParam("Destination")))) {
                 moved = (Card) runParams.get(AbilityKey.CardLKI);
+            } else if ("Exile".equals(getParam("Origin")) && !"Battlefield".equals(getParam("Destination"))
+                    && "Battlefield".equals(runParams.get(AbilityKey.Destination))) {
+                // a trigger for a card that leaves exile, not for a permanent that enters from there: the battlefield's
+                // copy of what entered knows nothing of the exile, so the card is looked at as it last was there
+                moved = (Card) runParams.get(AbilityKey.CardLKI);
             } else if ("Battlefield".equals(runParams.get(AbilityKey.Destination))) {
                 List<Card> etbLKI = moved.getController().getZone(ZoneType.Battlefield).getCardsAddedThisTurn(null);
                 etbLKI.sort(CardPredicates.compareByGameTimestamp());

@@ -372,13 +372,18 @@ public class CardProperty {
                 return false;
             }
         } else if (property.startsWith("ExiledWithSourceLKI")) {
-            List<Card> exiled = card.getZone().getCardsAddedThisTurn(null);
-            exiled.sort(CardPredicates.compareByGameTimestamp());
-            int idx = exiled.lastIndexOf(card);
-            if (idx == -1) {
-                return false;
+            // a card in a zone is looked up as it last was in the zone it came from; a copy of the card as it last was
+            // (it is in no zone: what a trigger for a card that leaves exile is handed) is read as it is
+            Card lkiExiled = card;
+            if (card.getZone() != null) {
+                List<Card> exiled = card.getZone().getCardsAddedThisTurn(null);
+                exiled.sort(CardPredicates.compareByGameTimestamp());
+                int idx = exiled.lastIndexOf(card);
+                if (idx == -1) {
+                    return false;
+                }
+                lkiExiled = exiled.get(idx);
             }
-            Card lkiExiled = exiled.get(idx);
 
             if (lkiExiled.getExiledWith() == null) {
                 return false;
