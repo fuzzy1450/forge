@@ -21,6 +21,7 @@ import forge.game.player.Player;
 import forge.game.spellability.AbilitySub;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
+import forge.util.MyRandom;
 import org.testng.AssertJUnit;
 import org.testng.annotations.Test;
 
@@ -136,6 +137,57 @@ public class NightmareUnmakingCastAiTest extends AITest {
     }
 
     @Test
+    public void refusesAnUnpayableWindowAndDrawsNothing() {
+        // G1 in readmit: the board of exilesTheirBigCreaturesWithASmallHand on four Swamps, a mana short of {3}{B}{B}.
+        // The plan alone would approve; the row refuses, draws nothing, and the walk approves nothing
+        Player ai = bigBoard(4, 0);
+        SpellAbility sa = spell(ai, CARD);
+        AssertJUnit.assertFalse(SpecialCardAi.CommanderCastCeiling.affordable(ai, sa));
+        AssertJUnit.assertEquals(GT, SpecialCardAi.NightmareUnmaking.plan(ai, sa.getHostCard()));
+        long before = MyRandom.callCount();
+        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(ai, sa));
+        AssertJUnit.assertEquals("the refusal drew", before, MyRandom.callCount());
+        List<SpellAbility> extras = new ArrayList<>();
+        List<SpellAbility> approved = walk(ai, List.of(sa), extras);
+        AssertJUnit.assertFalse("the walk approved an unpayable cast: " + approved, approved.contains(sa));
+
+        // four Islands and one Swamp: the total pays, the {B}{B} shards do not
+        Player blue = bigBoard(1, 4);
+        SpellAbility bsa = spell(blue, CARD);
+        AssertJUnit.assertFalse(SpecialCardAi.CommanderCastCeiling.affordable(blue, bsa));
+        AssertJUnit.assertEquals(GT, SpecialCardAi.NightmareUnmaking.plan(blue, bsa.getHostCard()));
+        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(blue, bsa));
+    }
+
+    @Test
+    public void declinesWhenOursIsMoreThanHalfOfTheirs() {
+        // the greater mode's half rule alone: h = 1; ours Craw Wurm and Serra Angel, theirs the same two and two Hill
+        // Giants. The net clears NET_FLOOR, but ours is more than half of theirs
+        Player ai = setup(1);
+        Player opp = ai.getGame().getPlayers().get(0);
+        List<Card> mine = List.of(addCard("Craw Wurm", ai), addCard("Serra Angel", ai));
+        List<Card> them = List.of(addCard("Craw Wurm", opp), addCard("Serra Angel", opp), addCard("Hill Giant", opp),
+                addCard("Hill Giant", opp));
+        settle(ai);
+        int ours = 0;
+        for (Card c : mine) {
+            ours += ComputerUtilCard.evaluateCreature(c);
+        }
+        int theirs = 0;
+        for (Card c : them) {
+            theirs += ComputerUtilCard.evaluateCreature(c);
+        }
+        AssertJUnit.assertTrue("the net is under the floor: ours " + ours + ", theirs " + theirs,
+                theirs - ours >= NET_FLOOR);
+        AssertJUnit.assertTrue("ours is at most half of theirs: ours " + ours + ", theirs " + theirs,
+                2 * ours > theirs);
+        SpellAbility sa = spell(ai, CARD);
+        AssertJUnit.assertEquals(1, SpecialCardAi.NightmareUnmaking.handAtResolution(ai, sa.getHostCard()));
+        AssertJUnit.assertNull(SpecialCardAi.NightmareUnmaking.plan(ai, sa.getHostCard()));
+        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(ai, sa));
+    }
+
+    @Test
     public void notOnTheOpponentsTurn() {
         Player ai = bigBoard();
         Player opp = ai.getGame().getPlayers().get(0);
@@ -211,7 +263,12 @@ public class NightmareUnmakingCastAiTest extends AITest {
     // the design's first board: our Main 1, 5 Swamps, hand the card and one Swamp; ours Llanowar Elves, theirs Craw
     // Wurm and Serra Angel
     private Player bigBoard() {
-        Player ai = setup(1);
+        return bigBoard(5, 0);
+    }
+
+    // the same board on `swamps` Swamps and `islands` Islands
+    private Player bigBoard(int swamps, int islands) {
+        Player ai = setup(1, swamps, islands);
         Player opp = ai.getGame().getPlayers().get(0);
         addCard("Llanowar Elves", ai);
         addCard("Craw Wurm", opp);
@@ -223,6 +280,11 @@ public class NightmareUnmakingCastAiTest extends AITest {
     // ai: player 1 on the Default profile, Flat MC on for the game and the seat, no AI deadline, in its own Main 1 with
     // five untapped Swamps, the card in hand and `others` Swamps beside it; ten Swamps in each library
     private Player setup(int others) {
+        return setup(others, 5, 0);
+    }
+
+    // the same seat on `swamps` untapped Swamps and `islands` untapped Islands instead of five Swamps
+    private Player setup(int others, int swamps, int islands) {
         Game game = initAndCreateGame();
         game.AI_FLAT_MONTE_CARLO = true;
         game.AI_TIMEOUT = Integer.MAX_VALUE;
@@ -230,8 +292,11 @@ public class NightmareUnmakingCastAiTest extends AITest {
         Player opp = game.getPlayers().get(0);
         ((LobbyPlayerAi) ai.getLobbyPlayer()).setAiProfile("Default");
         brains(ai).setUseSimulation(null);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < swamps; i++) {
             addCard("Swamp", ai);
+        }
+        for (int i = 0; i < islands; i++) {
+            addCard("Island", ai);
         }
         for (int i = 0; i < 10; i++) {
             addCardToZone("Swamp", ai, ZoneType.Library);
