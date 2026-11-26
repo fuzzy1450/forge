@@ -64376,6 +64376,50 @@ public class SpecialCardAi {
         }
     }
 
+    // Threefold Thunderhulk (dead-card batch 5, row 24; precon:Counter Intelligence (EOC), held 325 times, never
+    // cast). Gate: AiController.checkETBEffectsPreparedCard dry-runs the enters trigger (SVar:TrigToken, a root
+    // DB$ Token with TokenAmount$ X = Count$CardPower) on the LKI copy of the hand card, a 0/0 whose three etbCounter
+    // counters are not placed yet, so TokenAi.doTriggerNoCost reads X = 0 and refuses the non-mandatory ask, and
+    // saSideEffects turned it into BadEtbEffects on every cast. The script's AILogic$ Always lets the dry run through
+    // (SpellAbilityAi.doTriggerNoCostWithSubs); at resolution the trigger is mandatory and X reads the power 3 or more
+    // of the creature on the battlefield. Floor, in AiController.canPlayAndPayForFace after canPlaySa and before
+    // upstream's guards and canPayCost: none in a window real mana cannot pay (G1, CommanderCastCeiling, called not
+    // edited, under G4's contract; RNG-free for this card: {7} generic, no Announce$, no Convoke, Improvise, Delve or
+    // other cost feature that asks a controller), CantAfford. Binds only where A vetoed: a seat on neither
+    // simulation, the trigger not disabled by an ETB-disabling static (triggerDisabled; where it is,
+    // checkETBEffectsPreparedCard answered true in A, which went on to canPayCost).
+    // RNG: A declined inside canPlaySa, so canPayCost never ran for the card; B makes the same draws in canPlaySa,
+    // the dry run passes without drawing, and the floor's decline returns before canPayCost, whose test payment draws
+    // in ComputerUtilMana.isManaSourceReserved on a seat whose Flat MC is not active (the rollouts' heuristic seats,
+    // a tripped or paused seat). So a held, unaffordable Thunderhulk keeps A's stream; B's first new draw is
+    // canPayCost's, in a window A vetoed that the floor passes: a removed decline, divergent by design from there.
+    // Reads only, draws nothing, holds nothing.
+    public static class ThreefoldThunderhulk {
+        public static final String NAME = "Threefold Thunderhulk";
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa);
+        }
+
+        // whether an ETB-disabling static turns the enters trigger off: the test checkETBEffectsPreparedCard makes
+        // before its dry run. A private copy of CyberdriveAwakener.triggerDisabled, so this row stands if that class
+        // changes or is reverted alone. Reads only.
+        public static boolean triggerDisabled(final Card host) {
+            for (final Trigger tr : host.getTriggers()) {
+                if (tr.getMode() != TriggerType.ChangesZone
+                        || !ZoneType.Battlefield.toString().equals(tr.getParam("Destination"))) {
+                    continue;
+                }
+                final Map<forge.game.ability.AbilityKey, Object> runParams = forge.game.ability.AbilityKey.mapFromCard(tr.getHostCard());
+                runParams.put(forge.game.ability.AbilityKey.Destination, ZoneType.Battlefield.name());
+                if (forge.game.staticability.StaticAbilityDisableTriggers.disabled(host.getGame(), tr, runParams)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     // Time Lord Regeneration
     // "Until end of turn, target Time Lord you control gains 'When this creature
     // dies, reveal cards until you reveal a Time Lord creature card and put it onto

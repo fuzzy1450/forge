@@ -1370,6 +1370,19 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 5, row 24: Threefold Thunderhulk. canPlaySa approved the cast now that the script's
+        // AILogic$ Always lets its enters token trigger through checkETBEffectsPreparedCard's dry run (X read the 0/0
+        // hand LKI's power); A declined it inside canPlaySa (BadEtbEffects at saSideEffects), so canPayCost never ran
+        // for it, and every window B now declines must draw nothing either. Binds only where A vetoed: a seat on
+        // neither simulation, the trigger not disabled. G1 under G4's contract, called not edited. Own paid casts; a
+        // Play-effect cast never comes here. A name compare: inert for every other SA.
+        if (sa.isSpell() && host != null && SpecialCardAi.ThreefoldThunderhulk.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.ThreefoldThunderhulk.triggerDisabled(host)
+                && !SpecialCardAi.ThreefoldThunderhulk.castAffordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {
