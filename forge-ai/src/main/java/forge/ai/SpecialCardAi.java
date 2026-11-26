@@ -16521,6 +16521,60 @@ public class SpecialCardAi {
         }
     }
 
+    // Kai Winn, Faithless Leader (dead-card batch 5, row 49)
+    // {1}{B} 3/1, "As Kai Winn enters, choose a nonland card name. Whenever an opponent casts a spell with the chosen
+    // name or activates an ability of a source with the chosen name, that player loses 3 life." Never cast: the name
+    // is an ETBReplacement:Other NameCard sub with no AILogic, so AiController.checkETBEffectsPreparedCard's dry run
+    // reached ChooseCardNameAi.doTriggerNoCost's stock tail, CantPlayAi, and canPlaySa vetoed every cast with
+    // BadEtbEffects. considerEtb answers that dry run: yes (the 3/1 body is the cast's value, judged by
+    // PermanentCreatureAi as for any creature; a name is always found, by chooseName or the stock pick). G1
+    // (CommanderCastCeiling.affordable, called unchanged) refuses an unpayable window in
+    // AiController.canPlayAndPayForFace before canPayCost's test payment. chooseName: an opposing commander, in the
+    // command zone or on the battlefield, ability or not (its next cast and every recast pay 3; this card's decks kill
+    // commanders), else the opposing planeswalker or nontoken nonland permanent with the best non-mana battlefield
+    // ability nothing stops today (PithingNeedle's ability score, Disruptor Flute's weights: 200 a commander, 100 a
+    // planeswalker; the first seen wins a tie). Unlike the Flute it names a card we own too, and a name a lock covers:
+    // the trigger hits opponents only, and a locked commander is still cast. PlayerControllerAi.chooseCardName takes
+    // it for every Kai Winn entry; null keeps the stock pick. Draws nothing; holds nothing.
+    public static class KaiWinnFaithlessLeader {
+        public static final String NAME = "Kai Winn, Faithless Leader";
+
+        public static AiAbilityDecision considerEtb(final Player ai, final SpellAbility sa) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // null = nothing worth naming: the caller's stock pick
+        public static String chooseName(final Player ai) {
+            final Set<String> none = Collections.emptySet();
+            String best = null;
+            int bestScore = 0;
+            for (final Player opp : ai.getOpponents()) {
+                for (final Card c : opp.getCardsIn(ZoneType.Command)) {
+                    if (c.isCommander() && DisruptorFlute.nameable(c, none) && DisruptorFlute.COMMANDER > bestScore) {
+                        best = c.getName();
+                        bestScore = DisruptorFlute.COMMANDER;
+                    }
+                }
+                for (final Card c : opp.getCardsIn(ZoneType.Battlefield)) {
+                    if (c.isLand() || !DisruptorFlute.nameable(c, none)) {
+                        continue;
+                    }
+                    final boolean commander = c.isCommander();
+                    if (!commander && !DisruptorFlute.hasLockableAbility(c)) {
+                        continue;
+                    }
+                    final int score = PithingNeedle.scoreCardAbilities(c, true) + (commander ? DisruptorFlute.COMMANDER
+                            : c.isPlaneswalker() ? DisruptorFlute.PLANESWALKER : 0);
+                    if (score > bestScore) {
+                        best = c.getName();
+                        bestScore = score;
+                    }
+                }
+            }
+            return best;
+        }
+    }
+
     // Sickening Shoal (dead-card batch 4, row 35; Yuriko Midrange 8718e1d2, deck 513)
     // "You may exile a black card with mana value X from your hand rather than pay this spell's mana
     // cost. Target creature gets -X/-X until end of turn." ({X}{B}{B} Instant - Arcane.) Never cast on

@@ -1253,6 +1253,17 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 5, row 49: Kai Winn, Faithless Leader. ChooseCardNameAi.doTriggerNoCost now answers its enters
+        // name's dry run (SpecialCardAi.KaiWinnFaithlessLeader.considerEtb), so canPlaySa approves where A returned
+        // BadEtbEffects at saSideEffects, and canPayCost below would run its test payment (isManaSourceReserved draws
+        // MyRandom per source) in windows that cannot pay: a held game would re-roll with no visible cast. G1 refuses
+        // those first, drawing nothing, as A's decline drew nothing after canPlaySa. Own paid casts; a Play-effect cast
+        // never comes here. G1 under G4's contract, called not edited. A name compare: inert for every other SA.
+        if (sa.isSpell() && host != null && SpecialCardAi.KaiWinnFaithlessLeader.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !SpecialCardAi.CommanderCastCeiling.affordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // Dead-card batch 4, row 32, part 32B2: Gifts Ungiven. In A its sub-ability's targeting
         // (ChangeZoneAi.hiddenOriginPlayDrawbackAI, a non-curse that could only target opponents) refused
         // every consult inside canPlaySa, so canPayCost never ran for it; with IsCurse$ on that sub (32A)

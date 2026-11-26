@@ -2213,6 +2213,14 @@ public class PlayerControllerAi extends PlayerController {
                 return name;
             }
         }
+        if (sa.getHostCard() != null && SpecialCardAi.KaiWinnFaithlessLeader.NAME.equals(sa.getHostCard().getName())) {
+            // Dead-card batch 5, row 49: an opposing commander or their best activated permanent; null = the stock
+            // no-AILogic pick below (Kai Winn's NameCard has no AILogic)
+            final String name = SpecialCardAi.KaiWinnFaithlessLeader.chooseName(player);
+            if (name != null) {
+                return name;
+            }
+        }
         if (sa.hasParam("AILogic")) {
             CardCollectionView aiLibrary = player.getCardsIn(ZoneType.Library);
             CardCollectionView oppLibrary = player.getStrongestOpponent().getCardsIn(ZoneType.Library);

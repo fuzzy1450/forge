@@ -78,6 +78,13 @@ public class ChooseCardNameAi extends SpellAbilityAi {
             // WillPlay below.
             return SpecialCardAi.DisruptorFlute.consider(ai, sa);
         }
+        if (!mandatory && sa.getHostCard() != null
+                && SpecialCardAi.KaiWinnFaithlessLeader.NAME.equals(sa.getHostCard().getName())) {
+            // Dead-card batch 5, row 49: the dry run of its "as it enters" name (checkETBEffectsPreparedCard); the stock
+            // tail below answered CantPlayAi to every non-mandatory ask. The replacement itself is mandatory and keeps
+            // the stock WillPlay.
+            return SpecialCardAi.KaiWinnFaithlessLeader.considerEtb(ai, sa);
+        }
         String aiLogic = sa.getParamOrDefault("AILogic", "");
         if ("PhyrexianRevoker".equals(aiLogic) && !mandatory) {
             // Phyrexian Revoker names a card as it enters, so
