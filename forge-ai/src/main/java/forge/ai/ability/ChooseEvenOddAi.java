@@ -3,6 +3,7 @@ package forge.ai.ability;
 import forge.ai.AiAbilityDecision;
 import forge.ai.AiAttackController;
 import forge.ai.AiPlayDecision;
+import forge.ai.SpecialCardAi;
 import forge.ai.SpellAbilityAi;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -11,6 +12,10 @@ public class ChooseEvenOddAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player aiPlayer, SpellAbility sa) {
+        // Dead-card batch 5, row 33: Extinction Event judges both parities (SpecialCardAi.ExtinctionEvent)
+        if (SpecialCardAi.ExtinctionEvent.isExtinctionEvent(sa)) {
+            return SpecialCardAi.ExtinctionEvent.consider(aiPlayer, sa);
+        }
         if (!sa.hasParam("AILogic")) {
             return new AiAbilityDecision(0, AiPlayDecision.MissingLogic);
         }

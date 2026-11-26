@@ -21736,6 +21736,151 @@ public class SpecialCardAi {
         }
     }
 
+    // Extinction Event (dead-card batch 5, row 33; Odds and Ends). "Choose odd or even. Exile each creature with mana
+    // value of the chosen quality." The script has no AILogic, so ChooseEvenOddAi answered MissingLogic on every cast
+    // and the stock chooser at resolution flipped a coin. Routed from ChooseEvenOddAi.checkApiLogic (consider) and
+    // AiController.chooseEvenOdd (chooseOdd): cast when one parity exiles clearly more opposing creature value than
+    // ours, at least one real card of theirs, never a card down, never our commander, never an own jailer or an
+    // own self leaves-the-battlefield trigger, never an opposing leaves-the-battlefield payoff; resolve the parity the
+    // rule judged. Parity from getCMC only (the host's chosen parity is sticky across casts). RNG-free: no MyRandom
+    // draw, nothing stored on a card, an SVar or a static map.
+    public static class ExtinctionEvent {
+        public static final String NAME = "Extinction Event";
+        public static final int MARGIN = WaveOfReckoning.MARGIN; // 200
+        public static final int COMMANDER_TAX = 100;
+
+        public static boolean isExtinctionEvent(final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))
+                    || (host != null && NAME.equals(host.getName()))
+                    || (sa.getCardState() != null && NAME.equals(sa.getCardState().getName()));
+        }
+
+        private static boolean hasAny(final String list, final String... words) {
+            if (list == null) {
+                return false;
+            }
+            final List<String> parts = Arrays.asList(list.split(","));
+            for (final String w : words) {
+                if (parts.contains(w)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // value(opponents' exiled) - value(ours exiled) for one parity, or Integer.MIN_VALUE (a veto). cards[0]: our
+        // cards lost (2 a nontoken), cards[1]: theirs (2 a nontoken, 1 a token), cards[2]: theirs worth a card
+        public static int net(final Player ai, final SpellAbility sa, final boolean odd, final int[] cards) {
+            final List<Card> swept = new ArrayList<>();
+            for (final Card c : CardLists.filter(ai.getGame().getCardsIn(ZoneType.Battlefield), CardPredicates.CREATURES)) {
+                if (!c.isPhasedOut() && (c.getCMC() % 2 == 1) == odd) {
+                    swept.add(c);
+                }
+            }
+            // an opposing "leaves the battlefield" payoff (any permanent type) that an exiled card would trigger
+            for (final Card p : ai.getOpponents().getCardsIn(ZoneType.Battlefield)) {
+                for (final Trigger t : p.getTriggers()) {
+                    final String k;
+                    if (t.getMode() == TriggerType.ChangesZone) {
+                        k = "ValidCard";
+                    } else if (t.getMode() == TriggerType.ChangesZoneAll) {
+                        k = "ValidCards";
+                    } else {
+                        continue;
+                    }
+                    if (!hasAny(t.getParam("Origin"), "Battlefield", "Any")) {
+                        continue;
+                    }
+                    if (t.hasParam("Destination") && !hasAny(t.getParam("Destination"), "Exile", "Any")) {
+                        continue;
+                    }
+                    for (final Card c : swept) {
+                        if (t.hasParam(k) && t.matchesValidParam(k, c)) {
+                            return Integer.MIN_VALUE;
+                        }
+                    }
+                }
+            }
+            int net = 0;
+            for (final Card c : swept) {
+                if (ai.equals(c.getController()) || ai.equals(c.getOwner())) {
+                    if (c.isCommander() && ai.equals(c.getOwner())) {
+                        return Integer.MIN_VALUE;
+                    }
+                    // an own jailer: the card it holds goes back to its owner
+                    for (final Card held : c.getUntilLeavesBattlefield()) {
+                        if (!ai.equals(held.getOwner())) {
+                            return Integer.MIN_VALUE;
+                        }
+                    }
+                    // any self leaves-the-battlefield trigger, conservatively
+                    for (final Trigger t : c.getTriggers()) {
+                        if (t.getMode() == TriggerType.ChangesZone && hasAny(t.getParam("Origin"), "Battlefield", "Any")
+                                && "Card.Self".equals(t.getParam("ValidCard"))) {
+                            return Integer.MIN_VALUE;
+                        }
+                    }
+                    net -= ComputerUtilCard.evaluateCreature(c);
+                    cards[0] += c.isToken() ? 0 : 2;
+                } else if (c.getController() != null && c.getController().isOpponentOf(ai)) {
+                    net += ComputerUtilCard.evaluateCreature(c) + (c.isCommander() ? COMMANDER_TAX : 0);
+                    cards[1] += c.isToken() ? 1 : 2;
+                    if (!c.isToken() && (c.getCMC() >= 2 || c.getNetPower() >= 3)) {
+                        cards[2]++;
+                    }
+                }
+            }
+            return net;
+        }
+
+        private static boolean passes(final int net, final int[] cards) {
+            return cards[2] > 0 && cards[1] >= Math.max(2, cards[0] + 2) && net > MARGIN;
+        }
+
+        // true: odd is the better parity (the larger net; ties: the one with fewer of our cards, then odd)
+        private static boolean betterIsOdd(final int oddNet, final int[] oddCards, final int evenNet, final int[] evenCards) {
+            if (oddNet != evenNet) {
+                return oddNet > evenNet;
+            }
+            return oddCards[0] <= evenCards[0];
+        }
+
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            final AbilitySub sub = sa.getSubAbility();
+            // a. shape bound: a reshaped script never approves blind
+            if (sa.getApi() != ApiType.ChooseEvenOdd || sub == null || sub.getApi() != ApiType.ChangeZoneAll
+                    || !"Creature.cmcChosenEvenOdd".equals(sub.getParam("ChangeType"))
+                    || !"Battlefield".equals(sub.getParam("Origin")) || !"Exile".equals(sub.getParam("Destination"))) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            // b. payable (G1, before canPayCost's draws)
+            if (!sa.isCastFromPlayEffect() && !CommanderCastCeiling.affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            // c. the better parity, and its floors
+            final int[] oddCards = new int[3];
+            final int[] evenCards = new int[3];
+            final int oddNet = net(ai, sa, true, oddCards);
+            final int evenNet = net(ai, sa, false, evenCards);
+            final boolean odd = betterIsOdd(oddNet, oddCards, evenNet, evenCards);
+            if (!(odd ? passes(oddNet, oddCards) : passes(evenNet, evenCards))) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // at resolution: the same comparison on the board as it is now; the spell is resolving, so a parity is
+        // returned even when neither passes (the larger net)
+        public static boolean chooseOdd(final Player ai, final SpellAbility sa) {
+            final int[] oddCards = new int[3];
+            final int[] evenCards = new int[3];
+            final int oddNet = net(ai, sa, true, oddCards);
+            final int evenNet = net(ai, sa, false, evenCards);
+            return betterIsOdd(oddNet, oddCards, evenNet, evenCards);
+        }
+    }
+
     // Extraplanar Lens
     public static class ExtraplanarLens {
         public static boolean consider(final Player ai, final SpellAbility sa) {

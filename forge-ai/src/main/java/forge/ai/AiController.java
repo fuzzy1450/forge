@@ -5143,6 +5143,10 @@ public class AiController {
     }
 
     public boolean chooseEvenOdd(SpellAbility sa) {
+        // Dead-card batch 5, row 33: the parity Extinction Event's rule judged, never the coin
+        if (SpecialCardAi.ExtinctionEvent.isExtinctionEvent(sa)) {
+            return SpecialCardAi.ExtinctionEvent.chooseOdd(player, sa);
+        }
         String aiLogic = sa.getParamOrDefault("AILogic", "");
 
         if (aiLogic.equals("AlwaysEven")) {
