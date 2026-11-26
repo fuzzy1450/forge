@@ -2221,6 +2221,14 @@ public class ChangeZoneAi extends SpellAbilityAi {
                 return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
             }
             return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        } else if (SpecialCardAi.OathOfTeferi.LOGIC.equals(logic)) {
+            // Oath of Teferi's own blink (dead-card batch 5, row 12): the cast-time probe (not
+            // mandatory) and the trigger going on the stack (mandatory) take the same pick; a
+            // mandatory call with nothing picked falls through to the stock chooser below
+            final AiAbilityDecision oath = SpecialCardAi.OathOfTeferi.chooseTarget(ai, sa, mandatory);
+            if (oath != null) {
+                return oath;
+            }
         } else if ("AniktheaHandOfErebos".equals(logic)) {
             // Own-graveyard enchantment for a 3/3 Zombie copy. isPreferredTarget below keeps
             // only opponents' cards for Destination$ Exile, so the pre-cast probe vetoed every cast.

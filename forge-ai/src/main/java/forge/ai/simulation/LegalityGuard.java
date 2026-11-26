@@ -250,6 +250,13 @@ public final class LegalityGuard {
                 continue;
             }
             ability.setActivatingPlayer(ai);
+            if (forge.ai.SpecialCardAi.OathOfTeferi.LOGIC.equals(ability.getParam("AILogic"))) {
+                // a blink of our own land, not removal: no objection while it has a land to blink
+                if (forge.ai.SpecialCardAi.OathOfTeferi.pick(ai, ability, card) == null) {
+                    return true;
+                }
+                continue;
+            }
             final TargetRestrictions tr = ability.getTargetRestrictions();
             if (tr == null) {
                 continue;

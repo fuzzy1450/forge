@@ -46847,6 +46847,54 @@ public class SpecialCardAi {
         }
     }
 
+    // Oath of Teferi (dead-card batch 5, row 12)
+    // "When Oath of Teferi enters, exile another target permanent you control. Return it ... at the
+    // beginning of the next end step. You may activate the loyalty abilities of planeswalkers you
+    // control twice each turn." Its enters exile is a blink of our own permanent, not removal, but
+    // LegalityGuard.etbWithoutTarget calls every Battlefield-origin exile hostile and, with no enemy
+    // among the candidates, vetoed every cast (BadEtbEffects at saSideEffects); behind it the stock
+    // blink pick (ChangeZoneAi.isPreferredTarget) wants an ETB permanent or refuses. The script's
+    // AILogic$ OathOfTeferi routes both to pick(): a land we own and control that loses nothing by
+    // leaving until the end step -- a tapped one first (it returns untapped), else an untapped one.
+    // Only a plain land: no enters trigger or enters replacement of its own (a Karoo bounces a land,
+    // Lotus Field sacrifices two, a shockland or a tapland re-enters at a price), not a token, not
+    // the commander, no counters, not attached, no attachments, holding no exiled card. No other
+    // permanent is ever blinked: a mandatory ETB re-run at the end step can hurt us (a sacrifice-
+    // unless body, echo, removal with only our own creatures left to aim at), and the card's value is
+    // the static. The cast itself keeps the stock judgment (PermanentNoncreatureAi, own Main 2,
+    // NeedsToPlay: a planeswalker we control); AiController.canPlayAndPayForFace adds G1 for it.
+    // RNG-free; nothing stored.
+    public static class OathOfTeferi {
+        public static final String NAME = "Oath of Teferi";
+        public static final String LOGIC = "OathOfTeferi";
+
+        public static Card pick(final Player ai, final SpellAbility sa, final Card host) {
+            final CardCollection lands = CardLists.filter(
+                    CardLists.getTargetableCards(ai.getCardsIn(ZoneType.Battlefield), sa),
+                    c -> c.isLand() && !c.equals(host) && !c.isToken() && !c.isCommander()
+                            && ai.equals(c.getOwner()) && !c.hasExiledCard() && c.getCounters().isEmpty()
+                            && c.getAttachedTo() == null && !c.hasCardAttachments()
+                            && !c.hasETBTrigger(false) && !c.hasETBReplacement());
+            if (lands.isEmpty()) {
+                return null;
+            }
+            final CardCollection tapped = CardLists.filter(lands, Card::isTapped);
+            return ComputerUtilCard.getWorstLand(tapped.isEmpty() ? lands : tapped);
+        }
+
+        // ChangeZoneAi's stock chooser for this trigger (knownOriginTriggerAI): the pick, or null for a
+        // mandatory call with nothing picked (the stock chooser then aims it, as before)
+        public static AiAbilityDecision chooseTarget(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            sa.resetTargets();
+            final Card c = pick(ai, sa, sa.getHostCard());
+            if (c != null && sa.canTarget(c)) {
+                sa.getTargets().add(c);
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            return mandatory ? null : new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+    }
+
     // Ob Nixilis of the Black Oath (dead-card batch 2, row 128)
     // The commander of precon:Sworn to Darkness (C14). Its AI:RemoveDeck:All hint made
     // AiController.getSpellAbilityToPlay remove the command-zone spell before any handler, so A

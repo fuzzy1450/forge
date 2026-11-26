@@ -1469,6 +1469,20 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 5, row 12: Oath of Teferi. AILogic$ OathOfTeferi on its enters exile lets
+        // LegalityGuard.etbWithoutTarget and the ETB dry run blink one of our own plain lands, so canPlaySa approves
+        // where A answered BadEtbEffects at saSideEffects after the same draws, and canPayCost never ran for it. The
+        // block binds only in those windows (neither simulation; etbWithoutTarget reads no disabling static, so A
+        // vetoed under Torpor Orb too): there G1 refuses a window real mana cannot pay, drawing nothing, before
+        // canPayCost's isManaSourceReserved rolls. Placed after canPlaySa, so B has made exactly A's evaluation first,
+        // and after the Cyberdrive Awakener block. Own paid casts; a Play-effect cast never comes here. G1 under G4's
+        // contract, called not edited. A name compare: inert for every other SA. See the class comment.
+        if (sa.isSpell() && host != null && SpecialCardAi.OathOfTeferi.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CommanderCastCeiling.affordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {
