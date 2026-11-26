@@ -11,6 +11,7 @@ import forge.ai.AiPlayDecision;
 import forge.ai.ComputerUtil;
 import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
+import forge.ai.SpecialCardAi;
 import forge.ai.SpellApiToAi;
 import forge.ai.simulation.LegalityGuard;
 import forge.game.Game;
@@ -133,10 +134,13 @@ public class ThorGodOfThunderCastAiTest extends AITest {
 
     @Test
     public void refusesWithOneRedSource() throws ReflectiveOperationException {
-        // five lands pay the total, but only one makes red: {R}{R} needs two separate red sources
+        // five lands pay the total, but only one makes red: G1's red-shard count (one red against {R}{R}) refuses
+        // already. With every coloured pip red, the separate-mana check after G1 refuses nothing G1 passes (a source
+        // of "X mana of any one color" pays both {R} from one activation), so G1 is pinned here directly
         Player ai = setup("Island", 4);
         addCard("Mountain", ai);
         addCardToZone("Lightning Bolt", ai, ZoneType.Graveyard);
+        AssertJUnit.assertFalse(SpecialCardAi.CommanderCastCeiling.affordable(ai, spell(ai, CARD)));
         AssertJUnit.assertFalse(castAffordable(ai, spell(ai, CARD)));
         AssertJUnit.assertEquals(AiPlayDecision.CantAfford, canPlayAndPayFor(ai, CARD));
     }
