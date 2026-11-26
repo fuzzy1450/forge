@@ -1070,7 +1070,11 @@ public class FlatMonteCarloPactGuardTest extends AITest {
         tendrils.setActivatingPlayer(ai);
         tendrils.getTargets().add(opp);
         game.getStack().add(tendrils);
-        AssertJUnit.assertNull("the Tendrils takes the last two life: the upkeep never comes",
-                ComboGuard.problem(ai, pact, null, ComboPlan.EMPTY));
+        // Re-pinned to the fork's answer (merge 2026-11-26, ruling MR-4): upstream's ff18189b7c1 expects null here, its
+        // waiver letting a Pact go without the upkeep mana while the AI's lethal per-copy storm spell is on the stack.
+        // The fork keeps one Pact rule, DelayedLoss (RU-1), which waives a Pact only on the turn the library runs out,
+        // so with three Islands for {3}{U}{U} it answers pact-unpayable, the Tendrils on the stack or not.
+        AssertJUnit.assertEquals("the Tendrils takes the last two life, but the fork's Pact rule still asks for the upkeep's mana",
+                forge.ai.simulation.DelayedLoss.PACT_UNPAYABLE, ComboGuard.problem(ai, pact, null, ComboPlan.EMPTY));
     }
 }
