@@ -1151,6 +1151,16 @@ public class AttachAi extends SpellAbilityAi {
                     ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
                     : new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
         }
+        if (!sa.usesTargeting() && sa.hasParam("Optional") && sa.hasParam("Choices") && sa.getParent() != null
+                && sa.getParent().getApi() == ApiType.GainControl
+                && SpecialCardAi.YuffieMateriaHunter.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
+            // Dead-card batch 5, row 31: Yuffie's "then you may attach an Equipment you control to Yuffie" fell through
+            // to the refusal below and vetoed the whole creature at AiController.checkETBEffects (BadEtbEffects). The
+            // attach is chosen at resolution by chooseSingleCard -> NahiriTheLithomancer.chooseEquipment (which this
+            // branch requires: the stock chooser is called mandatory and would strip a worn Equipment), null
+            // declines it. Draws no random numbers, like the refusal it replaces.
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         if (sa.isTrigger() && sa.usesTargeting()) {
             CardCollection targetables = CardLists.getTargetableCards(ai.getCardsIn(ZoneType.Battlefield), sa);
             CardCollection source = AbilityUtils.getDefinedCards(sa.getHostCard(), sa.getParam("Object"), sa);
@@ -2125,12 +2135,15 @@ public class AttachAi extends SpellAbilityAi {
 
     @Override
     protected Card chooseSingleCard(Player ai, SpellAbility sa, Iterable<Card> options, boolean isOptional, Player targetedPlayer, Map<String, Object> params) {
-        if (SpecialCardAi.NahiriTheLithomancer.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))
+        final String srcName = ComputerUtilAbility.getAbilitySourceName(sa);
+        if ((SpecialCardAi.NahiriTheLithomancer.NAME.equals(srcName) || SpecialCardAi.YuffieMateriaHunter.NAME.equals(srcName))
                 && sa.hasParam("Choices") && (params == null || !params.containsKey("Attachments"))) {
             // Nahiri, the Lithomancer's +2: "You may attach an Equipment you control to it" (the
             // new Kor Soldier). Only AttachEffect's Equipment pick (params "Target"), never the
             // attach-target pick that follows (params "Attachments"). RNG-free; reached only when
-            // her +2 resolves, i.e. only in games where she was cast.
+            // her +2 resolves, i.e. only in games where she was cast. Dead-card batch 5, row 31:
+            // Yuffie, Materia Hunter's enters attach ("you may attach an Equipment you control to
+            // Yuffie") takes the same chooser, reached only when her enters trigger resolves.
             return SpecialCardAi.NahiriTheLithomancer.chooseEquipment(ai, sa, options, params);
         }
         final Card bofAura = sa.getHostCard();

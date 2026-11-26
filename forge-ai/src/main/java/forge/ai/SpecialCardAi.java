@@ -73592,6 +73592,32 @@ public class SpecialCardAi {
         }
     }
 
+    // Yuffie, Materia Hunter (dead-card batch 5, row 31; precon:Limit Break: Final Fantasy VII (FIC))
+    // "When Yuffie enters, gain control of target noncreature artifact for as long as you control Yuffie. Then you may
+    // attach an Equipment you control to Yuffie." ({2}{R} 3/3.) The enters trigger's optional DB$ Attach sub (Defined$
+    // Self, no target) fell through AttachAi.chkDrawback to CantPlayAi, which vetoed the cast-time dry run
+    // (AiController.checkETBEffectsPreparedCard) and so every hand cast (BadEtbEffects at saSideEffects) on a board
+    // with a noncreature artifact; the board with none is refused before it by LegalityGuard.etbWithoutTarget, and
+    // stays refused. Three name-gated parts:
+    // - AttachAi.chkDrawback approves the sub under its GainControl parent (WillPlay), drawing nothing;
+    // - AttachAi.chooseSingleCard sends the resolution-time Equipment pick to NahiriTheLithomancer.chooseEquipment
+    //   (name-agnostic): only an idle Equipment moves (unattached, or on a creature we do not control: a stolen one
+    //   still on its old bearer), never a curse Equipment, never one already on a creature of ours, the highest mana
+    //   value first; none: null, and the "may" is declined. The stock chooser is asked mandatory (AttachEffect's
+    //   4-arg chooseSingleEntityForEffect) and would strip a worn Equipment off our own creature;
+    // - castAffordable is the cast's ceiling in AiController.canPlayAndPayForFace (G1, CommanderCastCeiling.affordable,
+    //   called not edited), before canPayCost, so a window A vetoed and real mana cannot pay draws nothing.
+    // The steal itself is stock (ControlGainAi.canPlay on a trigger keeps every targetable opposing artifact and takes
+    // the highest mana value, else our own worst). Residual: the pick is by mana value alone, so a self-harming
+    // artifact (The One Ring with burden counters, a Jinxed Idol) can be taken. Holds nothing, remembers nothing.
+    public static class YuffieMateriaHunter {
+        public static final String NAME = "Yuffie, Materia Hunter";
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa);
+        }
+    }
+
     // Zimone's Hypothesis (dead-card batch 2, row 38)
     // "You may put a +1/+1 counter on a creature. Then choose odd or even. Return each creature
     // with power of the chosen quality to its owner's hand. (Zero is even.)" Instant, {3}{U}{U}.

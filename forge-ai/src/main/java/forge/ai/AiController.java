@@ -1515,6 +1515,24 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 5, row 31: Yuffie, Materia Hunter. canPlaySa approved the cast now that AttachAi.chkDrawback
+        // approves her enters trigger's optional Equipment attach under its GainControl steal; A declined it inside
+        // canPlaySa (BadEtbEffects at saSideEffects, after the same draws and the same LKI and exSA copies), so
+        // canPayCost never ran for it, and an unpayable window B now approves must not reach canPayCost's
+        // isManaSourceReserved rolls. The block binds only where A vetoed: a seat on neither simulation (saSideEffects
+        // answered before the dry run on a full_sim seat and on a hybrid seat whose safety check answers, and A went on
+        // to canPayCost) with the trigger not disabled (an ETB-disabling static made checkETBEffectsPreparedCard answer
+        // true in A). There G1 refuses a window real mana cannot pay (CantAfford), drawing nothing. Placed after
+        // canPlaySa (B3x-3's rule for new rows), after the Cyberdrive Awakener block and the blocks that follow it. Own
+        // paid casts; a Play-effect cast never comes here. G1 under G4's contract, called not edited. A name compare:
+        // inert for every other SA. See the class comment.
+        if (sa.isSpell() && host != null && SpecialCardAi.YuffieMateriaHunter.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)
+                && !SpecialCardAi.YuffieMateriaHunter.castAffordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {
