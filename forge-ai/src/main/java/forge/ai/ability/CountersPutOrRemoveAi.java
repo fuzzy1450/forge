@@ -49,6 +49,7 @@ public class CountersPutOrRemoveAi extends SpellAbilityAi {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        if (SpecialCardAi.PlagueBoiler.isOwnActivation(ai, sa)) { return SpecialCardAi.PlagueBoiler.considerActivation(ai, sa); }
         if (sa.usesTargeting()) {
             if (doTgt(ai, sa, false)) {
                 return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
@@ -278,6 +279,7 @@ public class CountersPutOrRemoveAi extends SpellAbilityAi {
             CounterType type = (CounterType) params.get("CounterType");
             CounterType ice = CounterType.getType("ICE");
 
+            if (tgt != null && SpecialCardAi.PlagueBoiler.NAME.equals(tgt.getName()) && ai.equals(tgt.getController())) { return SpecialCardAi.PlagueBoiler.chooseAdd(ai, tgt); }
             if (tgt.getController().isOpponentOf(ai)) {
                 if (type.is(CounterEnumType.LOYALTY) && tgt.isPlaneswalker()) {
                     return false;

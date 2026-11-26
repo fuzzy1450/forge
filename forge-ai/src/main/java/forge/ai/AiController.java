@@ -1574,6 +1574,20 @@ public class AiController {
             return AiPlayDecision.AnotherTime;
         }
 
+        // Dead-card batch 5, row 47: Plague Boiler. Hint dropped. A delayed wipe of every nonland permanent: cast only while
+        // the wipe would win the board now (SpecialCardAi.PlagueBoiler.wipeFavoursUs, MassRemoval's value rule copied, the
+        // Boiler itself left out: it is sacrificed as the cost), and only from real mana. Both refusals draw nothing and come
+        // before canPayCost. Own paid casts only.
+        if (sa.isSpell() && host != null && SpecialCardAi.PlagueBoiler.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect()) {
+            if (!SpecialCardAi.PlagueBoiler.castAffordable(player, sa)) {
+                return AiPlayDecision.CantAfford;
+            }
+            if (!SpecialCardAi.PlagueBoiler.wipeFavoursUs(player, host)) {
+                return AiPlayDecision.CantPlayAi;
+            }
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {
@@ -3178,6 +3192,10 @@ public class AiController {
             // Combo-aware AI (spec 2026-10-22-combo-aware-ai-core-design.md section 6.4): our Fblthp trigger, answered
             // with Demonic Consultation (its script carries no AIRespondsToOwnAbility)
             mustRespond |= ComboExecute.respondsToOwn(player, top);
+            // Dead-card batch 5, row 47: our Plague Boiler's upkeep counter trigger would add the third counter and fire
+            // a wipe that clearly hurts us; answer it with the Boiler's own removal (SpecialCardAi.PlagueBoiler). A name
+            // compare on the top's host first: inert for every other stack item
+            mustRespond |= SpecialCardAi.PlagueBoiler.respondsToOwn(player, top);
         }
         // Naru Meha, Master Wizard (dead-card batch 5, row 37): the one creature spell that answers our own instant or
         // sorcery. Below, with no CopySpellAbility SA in hand, the AI passes before any chooser runs. Asked only with our

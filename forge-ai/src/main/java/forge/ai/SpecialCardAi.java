@@ -50927,6 +50927,142 @@ public class SpecialCardAi {
         }
     }
 
+    // Plague Boiler (dead-card batch 5, row 47; precon:Power Hungry (C13), held 169 times, never cast). {3} artifact: an
+    // upkeep trigger puts a plague counter on it, {1}{B}{G} puts one on or takes one off, and at three counters a state
+    // trigger sacrifices it to destroy every nonland permanent. Its AI:RemoveDeck:All hint is dropped (B3-1), not
+    // readmitted: under Flat MC the hint made every cast and every activation a Flat-MC-only play
+    // (AiController.isFlatMcOnlyPlay, no readmit row), never approved and never discovered, and the stock
+    // CountersPutOrRemoveAi it guarded would have pumped counters onto our own Boiler at random (the base 80% WillPlay,
+    // chooseBinary adding a counter that is not negative). This class owns the cast and the counter instead:
+    // - the cast (AiController.canPlayAndPayForFace): only while the wipe would win the board now (wipeFavoursUs), and
+    //   only from real mana (G1, castAffordable), both before canPayCost;
+    // - the activation (CountersPutOrRemoveAi.checkApiLogic, considerActivation): ADD in our own Main 2 on an empty stack
+    //   while the wipe still favours us; REMOVE while it clearly hurts us (wipeHurtsUs), at the opponent's end step
+    //   before our turn on an empty stack or over this Boiler's own upkeep counter trigger (respondsToOwn opens
+    //   AiController's mustRespond there); both at two counters, under G1; every other window CantPlayAi. Between the
+    //   two value tests the board is neutral and the upkeep counter decides;
+    // - the add-or-remove choice (CountersPutOrRemoveAi.chooseBinary, chooseAdd): add while the wipe favours us.
+    // The value rule is MassRemoval's (value and valueWipe, private there), copied: a creature by CreatureEvaluator, any
+    // other nonland permanent 40 per mana value plus one, nothing indestructible or with a shield counter, lands and the
+    // Boiler itself left out, since it is sacrificed as the cost (TrigDestroyAll's Sac<1/CARDNAME>) and never destroyed
+    // by the wipe; so the cast, every activation and the choice judge the same board.
+    // RNG-free and write-free: it reads zones, controllers, counters, keywords, CreatureEvaluator and G1 only; no MyRandom,
+    // no SpellAbility created, no setActivatingPlayer or ensureAbility on a live object; holds nothing.
+    // Residual: in the upkeep REMOVE window the whole chooser runs over our own trigger (the mustRespond hook), so
+    // another play may be chosen there too (the carrier deck only, only while the Boiler is out at two counters on a
+    // board that clearly hurts us; plain spells stay deferred in the upkeep by shouldDeferEarlySpell). The REMOVE valve
+    // costs {1}{B}{G} every turn cycle while the wipe clearly hurts us, the card's own price; the picker may still pass
+    // over the upkeep REMOVE, and the wipe then resolves at that upkeep.
+    public static class PlagueBoiler {
+        public static final String NAME = "Plague Boiler";
+        static final int MARGIN = 150;          // MassRemoval.MARGIN (package-private there)
+        static final int PERMANENT_VALUE = 40;  // MassRemoval.PERMANENT_VALUE (private there)
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa);
+        }
+
+        // the host still has its state trigger (an ability-removing effect leaves no wipe to judge). Reads only
+        static boolean hasWipe(final Card host) {
+            for (final Trigger t : host.getTriggers()) {
+                if (t.getMode() == TriggerType.Always) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static int plague(final Card host) {
+            return host.getCounters(CounterEnumType.PLAGUE);
+        }
+
+        // {opp, mine}: the value the DestroyAll would destroy on each side. MassRemoval.value and its DestroyAll dies rule
+        // (no indestructible, no shield counter); lands and the host are left out (the host is sacrificed as the cost)
+        public static int[] losses(final Player ai, final Card host) {
+            int opp = 0;
+            int mine = 0;
+            for (final Card c : ai.getGame().getCardsIn(ZoneType.Battlefield)) {
+                if (c.equals(host) || c.isLand() || c.hasKeyword(Keyword.INDESTRUCTIBLE)
+                        || c.getCounters(CounterEnumType.SHIELD) > 0) {
+                    continue;
+                }
+                final int v = c.isCreature() ? ComputerUtilCard.evaluateCreature(c) : PERMANENT_VALUE * (c.getCMC() + 1);
+                if (c.getController().equals(ai)) {
+                    mine += v;
+                } else if (c.getController().isOpponentOf(ai)) {
+                    opp += v;
+                }
+            }
+            return new int[] { opp, mine };
+        }
+
+        public static boolean wipeFavoursUs(final Player ai, final Card host) {
+            if (!hasWipe(host)) {
+                return false;
+            }
+            final int[] l = losses(ai, host);
+            return l[0] >= MARGIN && l[0] - l[1] >= MARGIN && l[1] * 2 <= l[0];
+        }
+
+        public static boolean wipeHurtsUs(final Player ai, final Card host) {
+            if (!hasWipe(host)) {
+                return false;
+            }
+            final int[] l = losses(ai, host);
+            return l[1] >= MARGIN && l[1] - l[0] >= MARGIN && l[0] * 2 <= l[1];
+        }
+
+        public static boolean isOwnActivation(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && NAME.equals(host.getName()) && sa.isActivatedAbility()
+                    && sa.getApi() == ApiType.AddOrRemoveCounter && ai.equals(host.getController());
+        }
+
+        // this Boiler's own upkeep PutPlagueCounter trigger, ours, on top of the stack
+        static boolean ownUpkeepTrigger(final Player ai, final Card host, final SpellAbility top) {
+            return top != null && top.isTrigger() && top.getApi() == ApiType.PutCounter && host.equals(top.getHostCard())
+                    && ai.equals(top.getActivatingPlayer());
+        }
+
+        // AiController's mustRespond line: our upkeep, our own Boiler's counter trigger on top, two counters already,
+        // and the wipe the third would fire clearly hurts us. The name compare comes first: inert for every other top
+        public static boolean respondsToOwn(final Player ai, final SpellAbility top) {
+            final Card host = top == null ? null : top.getHostCard();
+            if (host == null || !NAME.equals(host.getName()) || !ai.equals(host.getController())) {
+                return false;
+            }
+            final PhaseHandler ph = ai.getGame().getPhaseHandler();
+            return ph.is(PhaseType.UPKEEP, ai) && ownUpkeepTrigger(ai, host, top) && plague(host) >= 2
+                    && wipeHurtsUs(ai, host);
+        }
+
+        public static AiAbilityDecision considerActivation(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            if (plague(host) < 2) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            final boolean emptyStack = game.getStack().isEmpty();
+            final SpellAbility top = emptyStack ? null : game.getStack().peekAbility();
+            final boolean add = emptyStack && ph.is(PhaseType.MAIN2, ai) && wipeFavoursUs(ai, host);
+            final boolean remove = !add && wipeHurtsUs(ai, host)
+                    && ((emptyStack && ph.is(PhaseType.END_OF_TURN) && ph.isPlayerNextTurn(ai))
+                        || (ph.is(PhaseType.UPKEEP, ai) && ownUpkeepTrigger(ai, host, top)));
+            if (!add && !remove) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (!castAffordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        public static boolean chooseAdd(final Player ai, final Card host) {
+            return wipeFavoursUs(ai, host);
+        }
+    }
+
     // Power Struggle
     public static class PowerStruggle {
         public static boolean considerFirstTarget(final Player ai, final SpellAbility sa) {
