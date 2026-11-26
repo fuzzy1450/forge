@@ -2225,6 +2225,11 @@ public class ChangeZoneAi extends SpellAbilityAi {
             // Own-graveyard enchantment for a 3/3 Zombie copy. isPreferredTarget below keeps
             // only opponents' cards for Destination$ Exile, so the pre-cast probe vetoed every cast.
             return SpecialCardAi.AniktheaHandOfErebos.chooseTarget(ai, sa, mandatory);
+        } else if (SpecialCardAi.ThorGodOfThunder.LOGIC.equals(logic)) {
+            // Thor's "exile target Equipment, instant, or sorcery card from your graveyard; you may play it until the
+            // end of your next turn": isPreferredTarget below keeps only opponents' cards for Destination$ Exile and
+            // times it for their end step, so the pre-cast probe vetoed every cast
+            return SpecialCardAi.ThorGodOfThunder.chooseTarget(ai, sa, mandatory);
         } else if ("ExileCombatThreat".equals(logic)) {
             return doExileCombatThreatLogic(ai, sa);
         }

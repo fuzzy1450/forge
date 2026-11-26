@@ -1456,6 +1456,19 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 5, row 7: Thor, God of Thunder. canPlaySa approved the cast now that its enters exile of a
+        // card of ours passes etbWithoutTarget (the name skip) and checkETBEffectsPreparedCard's dry run (AILogic$
+        // ThorGodOfThunder); A declined it inside canPlaySa (BadEtbEffects at saSideEffects), so canPayCost never ran
+        // for it, and every window B now declines must draw nothing either. Binds only where A vetoed: a seat on
+        // neither simulation, the trigger not disabled. G1 plus R and R on separate mana (Anikthea's check, called not
+        // edited). Own paid casts; a Play-effect cast never comes here. A name compare: inert for every other SA.
+        if (sa.isSpell() && host != null && SpecialCardAi.ThorGodOfThunder.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)
+                && !SpecialCardAi.ThorGodOfThunder.castAffordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {

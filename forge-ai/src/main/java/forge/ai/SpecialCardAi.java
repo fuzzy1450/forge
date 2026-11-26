@@ -64958,6 +64958,80 @@ public class SpecialCardAi {
         }
     }
 
+    // Thor, God of Thunder (dead-card batch 5, row 7; held 639 times in nine decks, never cast). "When Thor enters,
+    // exile target Equipment, instant, or sorcery card from your graveyard. Until the end of your next turn, you may
+    // play that card." Gate, two-way, both in AiController.saSideEffects: with no such card of ours in the graveyard
+    // LegalityGuard.etbWithoutTarget answered true (BadEtbEffects; the row's name skip there now continues), and with
+    // one or more checkETBEffectsPreparedCard's dry run reached ChangeZoneAi.knownOriginTriggerAI's isPreferredTarget,
+    // which keeps only opponents' cards for Destination$ Exile without AITgtOwnCards (BadEtbEffects). The script's
+    // AILogic$ ThorGodOfThunder routes knownOriginTriggerAI here: the pre-cast probe (not mandatory) approves, the
+    // 5/5 flier being the value; the stack-time call (mandatory) picks the card we can most likely play by the end of
+    // our next turn, a budget of our lands + 1 (a land drop), first among cards we lose nothing by exiling (no
+    // AI:RemoveDeck, no X, not cast from the graveyard: flashback, escape, jump-start, retrace, aftermath, harmonize),
+    // then among any, and when nothing fits the cheapest. The exiled card is then played by the ordinary AI from exile
+    // (ComputerUtilAbility.getAvailableCards adds every exile card). Floor, in AiController.canPlayAndPayForFace after
+    // canPlaySa and before upstream's guards and canPayCost: none in a window real mana cannot pay (castAffordable:
+    // Anikthea's G1 plus R and R on separate mana, called not edited), CantAfford. Binds only where A vetoed: a seat on
+    // neither simulation, the trigger not disabled. Reads only, draws nothing, holds nothing.
+    public static class ThorGodOfThunder {
+        public static final String NAME = "Thor, God of Thunder";
+        public static final String LOGIC = "ThorGodOfThunder";
+
+        public static AiAbilityDecision chooseTarget(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            sa.resetTargets();
+            if (!mandatory) {
+                // the pre-cast probe: the 5/5 flyer is the value; with no candidate the trigger leaves unused
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            // mandatory with zero candidates never comes here (SpellAbilityAi.doTrigger drops it first)
+            final Card pick = pick(ai, CardLists.getTargetableCards(ai.getCardsIn(ZoneType.Graveyard), sa));
+            if (pick != null && sa.canTarget(pick)) {
+                sa.getTargets().add(pick);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the card we can most likely play by the end of our next turn: a budget of our lands + 1 (a land drop);
+        // first a card we would lose nothing by exiling, then any
+        static Card pick(final Player ai, final CardCollection mine) {
+            if (mine.isEmpty()) {
+                return null;
+            }
+            final int budget = ai.getLandsInPlay().size() + 1;
+            final CardCollection clean = CardLists.filter(mine, c -> !ComputerUtilCard.isCardRemAIDeck(c)
+                    && c.getManaCost().countX() == 0 && !castsFromGraveyard(c));
+            for (final CardCollection pool : List.of(clean, mine)) {
+                Card best = null;
+                for (final Card c : pool) {           // graveyard order: deterministic, first max wins
+                    if (c.getCMC() <= budget && (best == null || c.getCMC() > best.getCMC())) {
+                        best = c;
+                    }
+                }
+                if (best != null) {
+                    return best;
+                }
+            }
+            Card cheapest = null;                     // nothing fits: the cheapest, to waste the least
+            for (final Card c : mine) {
+                if (cheapest == null || c.getCMC() < cheapest.getCMC()) {
+                    cheapest = c;
+                }
+            }
+            return cheapest;
+        }
+
+        // a card that is cast from the graveyard keeps that option only while it stays there
+        static boolean castsFromGraveyard(final Card c) {
+            return c.hasKeyword(Keyword.FLASHBACK) || c.hasKeyword(Keyword.ESCAPE)
+                    || c.hasKeyword(Keyword.JUMP_START) || c.hasKeyword(Keyword.RETRACE)
+                    || c.hasKeyword(Keyword.AFTERMATH) || c.hasKeyword(Keyword.HARMONIZE);
+        }
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return AniktheaHandOfErebos.castAffordable(ai, sa);   // G1 + Hall: R and R on separate mana
+        }
+    }
+
     // Threefold Thunderhulk (dead-card batch 5, row 24; precon:Counter Intelligence (EOC), held 325 times, never
     // cast). Gate: AiController.checkETBEffectsPreparedCard dry-runs the enters trigger (SVar:TrigToken, a root
     // DB$ Token with TokenAmount$ X = Count$CardPower) on the LKI copy of the hand card, a 0/0 whose three etbCounter

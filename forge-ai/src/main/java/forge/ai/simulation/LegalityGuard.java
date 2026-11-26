@@ -238,6 +238,13 @@ public final class LegalityGuard {
             if (forge.ai.SpecialCardAi.DeadwoodTreefolk.NAME.equals(card.getName())) {
                 continue;
             }
+            // Dead-card batch 5, row 7: Thor, God of Thunder. Its enters exile takes a card of ours from our
+            // graveyard; with none the trigger simply leaves and the 5/5 flier is the value. checkETBEffects (now
+            // approving through SpecialCardAi.ThorGodOfThunder) decides instead. A name compare: inert for every
+            // other card.
+            if (forge.ai.SpecialCardAi.ThorGodOfThunder.NAME.equals(card.getName())) {
+                continue;
+            }
             final SpellAbility ability = t.ensureAbility();
             if (ability == null || !ability.usesTargeting()) {
                 continue;
