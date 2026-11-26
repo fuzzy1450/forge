@@ -112,6 +112,27 @@ public class OathOfTeferiCastAiTest extends AITest {
     }
 
     @Test
+    public void theStackTimeTargetIsATappedCreatureLand() {
+        // the tapped-first rule where getWorstLand alone would differ: it scores a tapped Dryad Arbor (a land
+        // creature, no enters trigger, no counters) 2 - 4 = -2 and an untapped Forest 1, so only the tapped-first
+        // filter picks the Arbor
+        Player ai = setup(true, 0, 0);
+        addCard("Forest", ai);
+        Card arbor = addCard("Dryad Arbor", ai);
+        arbor.setTapped(true);
+        Card oath = addCard(CARD, ai);
+        SpellAbility trigger = etb(oath);
+        trigger.setActivatingPlayer(ai);
+        AiAbilityDecision decision = SpecialCardAi.OathOfTeferi.chooseTarget(ai, trigger, true);
+        AssertJUnit.assertNotNull(decision);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, decision.decision());
+        AssertJUnit.assertEquals(1, trigger.getTargets().size());
+        Card target = trigger.getTargets().getFirstTargetedCard();
+        AssertJUnit.assertSame(arbor, target);
+        AssertJUnit.assertTrue("the target is untapped", target.isTapped());
+    }
+
+    @Test
     public void aTappedKarooIsNeverPicked() {
         Player ai = setup(true, 0, 0);
         addCard("Azorius Chancery", ai).setTapped(true);
