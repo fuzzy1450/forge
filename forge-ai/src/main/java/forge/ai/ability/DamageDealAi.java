@@ -937,9 +937,9 @@ public class DamageDealAi extends DamageAiBase {
                     tcs.add(c);
                     if (divided) {
                         final int assignedDamage = ComputerUtilCombat.getEnoughDamageToKill(c, dmg, source, false, noPrevention);
-                        if (assignedDamage <= dmg) {
-                            sa.addDividedAllocation(c, assignedDamage);
-                        }
+                        // every target has a share: one that the damage left does not kill (the chooser also offers a
+                        // creature that is sacrificed when it becomes a target, SVar:Targeting:Dies) takes what is left
+                        sa.addDividedAllocation(c, Math.min(assignedDamage, dmg));
                         dmg = dmg - assignedDamage;
                         if (dmg <= 0) {
                             break;
