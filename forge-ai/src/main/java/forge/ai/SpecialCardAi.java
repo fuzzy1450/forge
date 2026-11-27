@@ -46621,23 +46621,100 @@ public class SpecialCardAi {
         public static final String NAME = "Naru Meha, Master Wizard";
         static final String FLICKER = "Ghostly Flicker";
 
-        /** AiController's own-spell hook: Naru's cast from our hand when the top is our copy-worthy spell, else null. */
+        /**
+         * AiController's own-spell hook: Naru's cast from our hand when the top is our copy-worthy spell, else null. Asked
+         * for every deck whenever our own spell is on top, so the cheap tests come first (follow-up 37B): Naru in our
+         * hand, Naru not in play, then no Ghostly Flicker of ours to find (the Naru loop is worth more than one copy),
+         * then the shape test, then no mass effect of ours lower on the stack that would take her with it. Every test
+         * reads and draws nothing; the one write, setActivatingPlayer, is made on the spell returned, as before.
+         */
         public static SpellAbility responseCast(final Player ai, final SpellAbility top) {
-            if (top == null || !ai.equals(top.getActivatingPlayer()) || !isOwnCopyableShape(ai, top)
-                    || ai.isCardInPlay(NAME)) {
+            if (top == null || !ai.equals(top.getActivatingPlayer())) {
                 return null;
             }
+            SpellAbility cast = null;
+            search:
             for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
                 if (NAME.equals(c.getName())) {
                     for (final SpellAbility sa : c.getSpells()) {
                         if (sa.isSpell() && !sa.isCastFromPlayEffect()) {
-                            sa.setActivatingPlayer(ai);
-                            return sa;
+                            cast = sa;
+                            break search;
                         }
                     }
                 }
             }
-            return null;
+            if (cast == null || ai.isCardInPlay(NAME) || flickerOurs(ai) || !isOwnCopyableShape(ai, top)
+                    || ownMassRemovalBelow(ai, top, cast.getHostCard())) {
+                return null;
+            }
+            cast.setActivatingPlayer(ai);
+            return cast;
+        }
+
+        // a Ghostly Flicker we own in our hand, library or graveyard: the Naru loop (StackLoops) is ours to find, and
+        // the hook does not spend her on an ordinary copy (follow-up 37B, review finding I3). Reads only
+        static boolean flickerOurs(final Player ai) {
+            for (final ZoneType z : new ZoneType[] {ZoneType.Hand, ZoneType.Library, ZoneType.Graveyard}) {
+                if (ai.getCardsIn(z).anyMatch(CardPredicates.nameEquals(FLICKER))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // another spell or ability of ours on the stack, below the top, that would take `naru` (a creature of ours
+        // entering now) with it when it resolves: DamageAll for at least her toughness, DestroyAll, SacrificeAll,
+        // ChangeZoneAll from the battlefield to anywhere else, PumpAll lowering her toughness to 0 or less, each over the
+        // effect's own valid-card parameter as its *AllAi class reads it (ValidCards; ChangeType for ChangeZoneAll),
+        // asked of her card. An effect of those APIs with no such parameter is taken as harmful (conservative). The
+        // deal d49db214526e5: her cast on top of a free sorcery over our own Blasphemous Act. Reads only
+        static boolean ownMassRemovalBelow(final Player ai, final SpellAbility top, final Card naru) {
+            for (final SpellAbilityStackInstance si : ai.getGame().getStack()) {
+                final SpellAbility s = si.getSpellAbility();
+                if (s == null || s == top || !ai.equals(s.getActivatingPlayer())) {
+                    continue;
+                }
+                for (SpellAbility part = s; part != null; part = part.getSubAbility()) {
+                    if (takesHer(part, naru)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static boolean takesHer(final SpellAbility part, final Card naru) {
+            final ApiType api = part.getApi();
+            if (api != ApiType.DamageAll && api != ApiType.DestroyAll && api != ApiType.SacrificeAll
+                    && api != ApiType.ChangeZoneAll && api != ApiType.PumpAll) {
+                return false;
+            }
+            final Card host = part.getHostCard();
+            if (api == ApiType.ChangeZoneAll) {
+                if (!part.hasParam("Origin") || !ZoneType.listValueOf(part.getParam("Origin")).contains(ZoneType.Battlefield)
+                        || "Battlefield".equals(part.getParam("Destination"))) {
+                    return false;
+                }
+                return !part.hasParam("ChangeType")
+                        || !AbilityUtils.filterListByType(new CardCollection(naru), part.getParam("ChangeType"), part).isEmpty();
+            }
+            if (!part.hasParam("ValidCards")) {
+                return true;
+            }
+            if (CardLists.getValidCards(new CardCollection(naru), part.getParam("ValidCards"),
+                    host == null ? null : host.getController(), host, part).isEmpty()) {
+                return false;
+            }
+            if (api == ApiType.DamageAll) {
+                return !part.hasParam("NumDmg")
+                        || AbilityUtils.calculateAmount(host, part.getParam("NumDmg"), part) >= naru.getNetToughness();
+            }
+            if (api == ApiType.PumpAll) {
+                return part.hasParam("NumDef")
+                        && naru.getNetToughness() + AbilityUtils.calculateAmount(host, part.getParam("NumDef"), part) <= 0;
+            }
+            return true;
         }
 
         /** PermanentCreatureAi.checkPhaseRestrictions name gate (as DualcasterMage.considerCastTiming). */
@@ -46647,7 +46724,10 @@ public class SpecialCardAi {
                 return false;
             }
             final SpellAbility top = game.getStack().peekAbility();
-            if (!isOwnCopyableShape(ai, top)) {
+            // follow-up 37B: no response cast while a Ghostly Flicker of ours is to be found. This gate answers true only
+            // over our own spell of the shape, which never is a Ghostly Flicker, so the loop's cast of Naru over the
+            // Flicker (refused here by the shape test already) and an empty stack (refused above) are unchanged
+            if (flickerOurs(ai) || !isOwnCopyableShape(ai, top)) {
                 return false;
             }
             final Trigger tr = sa.getHostCard() == null ? null : DualcasterMage.copyTrigger(sa.getHostCard());

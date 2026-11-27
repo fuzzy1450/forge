@@ -221,6 +221,67 @@ public class NaruMehaCastAiTest extends AITest {
     }
 
     @Test
+    public void theHookYieldsWhileGhostlyFlickerIsInOurLibrary() throws ReflectiveOperationException {
+        // follow-up 37B, red before: respondsToOurOwnDivination's board plus one Ghostly Flicker of ours in our
+        // library, our hand, our graveyard. The Naru loop is worth more than one copy: the hook yields, the timing gate
+        // refuses the response window, and the AI passes with our spell on top
+        for (ZoneType zone : new ZoneType[] {ZoneType.Library, ZoneType.Hand, ZoneType.Graveyard}) {
+            Player ai = setup(6, 20, Window.OPPONENTS_END);
+            addCardToZone("Ghostly Flicker", ai, zone);
+            SpellAbility top = castOntoStack(ai, "Divination");
+            AssertJUnit.assertNull("Flicker in our " + zone + ": the hook answered",
+                    SpecialCardAi.NaruMeha.responseCast(ai, top));
+            assertNoCast(canPlayAndPayFor(ai, spell(ai, CARD)));
+            MyRandom.setRandom(new Random(0));
+            List<SpellAbility> plays = brains(ai).chooseSpellAbilityToPlay();
+            AssertJUnit.assertTrue("Flicker in our " + zone + ": the AI played " + plays, plays == null || plays.isEmpty());
+        }
+    }
+
+    @Test
+    public void anOpponentsFlickerDoesNotSilenceTheHook() {
+        // follow-up 37B: a Ghostly Flicker the opponent owns is not our loop; the hook answers as on the bare board
+        Player ai = setup(6, 20, Window.OPPONENTS_END);
+        addCardToZone("Ghostly Flicker", opponent(ai), ZoneType.Library);
+        SpellAbility top = castOntoStack(ai, "Divination");
+        AssertJUnit.assertNotNull(SpecialCardAi.NaruMeha.responseCast(ai, top));
+        assertCastsNaru(ai);
+    }
+
+    @Test
+    public void noResponseCastIntoOurOwnBlasphemousAct() {
+        // follow-up 37B, red before: deal d49db214526e5 in small. Our own Main 1, our Blasphemous Act on the stack and a
+        // copy-worthy sorcery of ours on top of it: the Act would kill her (a 3/3) when it resolves
+        Player ai = setup(6, 20, Window.OWN_MAIN1);
+        castOntoStack(ai, "Blasphemous Act");
+        SpellAbility top = castOntoStack(ai, "Divination");
+        AssertJUnit.assertNull("the hook cast her into our own Blasphemous Act", SpecialCardAi.NaruMeha.responseCast(ai, top));
+        assertNoNaruCast(ai);
+    }
+
+    @Test
+    public void aOneSidedWipeOfOursDoesNotSilenceTheHook() {
+        // follow-up 37B: our Plague Wind (destroy all creatures you don't control) below the top spares her: the hook
+        // answers as it does with nothing below
+        Player ai = setup(6, 20, Window.OWN_MAIN1);
+        castOntoStack(ai, "Plague Wind");
+        SpellAbility top = castOntoStack(ai, "Divination");
+        AssertJUnit.assertNotNull(SpecialCardAi.NaruMeha.responseCast(ai, top));
+        assertCastsNaru(ai);
+    }
+
+    @Test
+    public void anOpponentsWipeLowerOnTheStackIsNotThisRule() {
+        // follow-up 37B: the rule reads only our own items; an opponent's Blasphemous Act lower on the stack leaves the
+        // hook's answer as it was
+        Player ai = setup(6, 20, Window.OPPONENTS_END);
+        castOntoStack(opponent(ai), "Blasphemous Act");
+        SpellAbility top = castOntoStack(ai, "Divination");
+        AssertJUnit.assertNotNull(SpecialCardAi.NaruMeha.responseCast(ai, top));
+        assertCastsNaru(ai);
+    }
+
+    @Test
     public void dualcasterMageKeepsItsAnswer() {
         // a neighbour guard: Dualcaster Mage copies an opponent's spell, never ours; the same board passes
         Player ai = setup(6, 20, Window.OPPONENTS_END, "Dualcaster Mage");

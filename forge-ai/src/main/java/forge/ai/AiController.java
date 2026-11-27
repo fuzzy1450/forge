@@ -3199,7 +3199,8 @@ public class AiController {
         }
         // Naru Meha, Master Wizard (dead-card batch 5, row 37): the one creature spell that answers our own instant or
         // sorcery. Below, with no CopySpellAbility SA in hand, the AI passes before any chooser runs. Asked only with our
-        // spell on top (a cheap shape test, then a hand scan); playDecision judges it in full (its phase gate is
+        // spell on top (a hand scan for her first, then the costlier shape test and stack scan, follow-up 37B); it yields
+        // while a Ghostly Flicker of ours is to be found; playDecision judges it in full (its phase gate is
         // SpecialCardAi.NaruMeha.considerCastTiming, its ETB dry run NaruMeha.chooseTarget). Ghostly Flicker on top is
         // StackLoops' (the Flat MC response above), never this hook's.
         if (topOwnedByAI && !mustRespond) {
