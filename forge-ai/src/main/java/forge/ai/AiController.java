@@ -4365,6 +4365,17 @@ public class AiController {
             return false;
         }
 
+        // Dead-card batch 5, row 35, part 35C: Phyrexian Reclamation's activation keeps 12 life (AILifeThreshold$ 12).
+        // canPlaySa refuses a payment below it (CantPlayAi, from checkAiSpecificRestrictions or checkLifeCost), but a
+        // CantPlayAi opinion passes the refusal switch below, so under Flat MC the activation was discovered and the
+        // rollouts paid down to 10 (deal d9ecb41e69f6e). Not discovered while the payment would leave less than the
+        // script's threshold, read through lifeToKeep. A name compare first: inert for every other ability; reads only
+        if (sa.isActivatedAbility() && !sa.isSpell() && sa.getHostCard() != null
+                && "Phyrexian Reclamation".equals(sa.getHostCard().getName())
+                && player.getLife() - lifePaid(sa) < ComputerUtilCost.lifeToKeep(sa, 4)) {
+            return false;
+        }
+
         if (!sa.checkRestrictions(player)) {
             return false;
         }
@@ -4436,6 +4447,19 @@ public class AiController {
         } catch (final RuntimeException e) {
             return false;
         }
+    }
+
+    // the life the ability's own cost pays (its PayLife parts), as ComputerUtilCost.checkLifeCost reads it
+    private static int lifePaid(final SpellAbility sa) {
+        int paid = 0;
+        if (sa.getPayCosts() != null) {
+            for (final forge.game.cost.CostPart part : sa.getPayCosts().getCostParts()) {
+                if (part instanceof forge.game.cost.CostPayLife payLife) {
+                    paid += payLife.getAbilityAmount(sa);
+                }
+            }
+        }
+        return paid;
     }
 
     boolean isStillCastable(final SpellAbility sa) {

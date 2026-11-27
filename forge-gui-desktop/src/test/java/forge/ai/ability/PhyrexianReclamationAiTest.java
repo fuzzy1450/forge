@@ -168,6 +168,81 @@ public class PhyrexianReclamationAiTest extends AITest {
         AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, activation(ai)));
     }
 
+    // the windows of part 35C's trace: our own Main 1 and Main 2, our own declare-blockers step after the opponent has
+    // blocked (deal d9ecb41e69f6e), the opponent's end step
+    // (built on use: PhaseType must not be loaded while TestNG instantiates the class)
+    private static Object[][] windows() {
+        return new Object[][] {{PhaseType.MAIN1, true}, {PhaseType.MAIN2, true},
+            {PhaseType.COMBAT_DECLARE_BLOCKERS, true}, {PhaseType.END_OF_TURN, false}};
+    }
+
+    @Test
+    public void noActivationBelowTheFloorOnAnyPath() throws ReflectiveOperationException {
+        // follow-up 35C, red before: under Flat MC the activation canPlaySa refuses (CantPlayAi) was discovered
+        // (isLegalDiscovery's refusal switch omits CantPlayAi) and the rollouts chose it at 12 and 13 life
+        for (Object[] w : windows()) {
+            for (int life : new int[] {12, 13}) {
+                Player ai = flatMcSetup((PhaseType) w[0], (Boolean) w[1], life);
+                String board = w[0] + (((Boolean) w[1]) ? " of our turn" : " of theirs") + ", life " + life;
+                AssertJUnit.assertTrue(board + ": Flat MC is off", brains(ai).flatMonteCarloActive());
+                SpellAbility sa = activation(ai);
+                AiPlayDecision opinion = canPlayAndPayFor(ai, sa);
+                AssertJUnit.assertEquals(board, AiPlayDecision.CantPlayAi, opinion);
+                sa.resetTargets();
+                AssertJUnit.assertFalse(board + ": discovered", isLegalDiscovery(ai, sa, opinion));
+                sa.resetTargets();
+                List<SpellAbility> chosen = ai.getController().chooseSpellAbilityToPlay();
+                AssertJUnit.assertTrue(board + ": the AI activated it: " + chosen, chosen == null
+                        || chosen.stream().noneMatch(p -> p.getHostCard() != null && CARD.equals(p.getHostCard().getName())));
+                AssertJUnit.assertEquals(board, life, ai.getLife());
+            }
+        }
+    }
+
+    @Test
+    public void activatesAtFourteen() {
+        // follow-up 35C, unchanged: at 14 the payment keeps 12, canPlaySa approves, and the AI activates it in each window
+        for (Object[] w : windows()) {
+            Player ai = flatMcSetup((PhaseType) w[0], (Boolean) w[1], 14);
+            SpellAbility sa = activation(ai);
+            List<SpellAbility> chosen = ai.getController().chooseSpellAbilityToPlay();
+            AssertJUnit.assertTrue(w[0] + ": the AI did not activate it at 14: " + chosen, chosen != null
+                    && chosen.stream().anyMatch(p -> p.getHostCard() == sa.getHostCard() && p.isActivatedAbility()));
+        }
+    }
+
+    private static boolean isLegalDiscovery(Player ai, SpellAbility sa, AiPlayDecision opinion)
+            throws ReflectiveOperationException {
+        Method m = AiController.class.getDeclaredMethod("isLegalDiscovery", SpellAbility.class, AiPlayDecision.class);
+        m.setAccessible(true);
+        return (Boolean) m.invoke(brains(ai), sa, opinion);
+    }
+
+    // activationSetup with two Swamps and one card in hand, Flat MC on (the full default seat) at `life`; in our own
+    // declare-blockers step our Hill Giant attacks and their Grizzly Bears blocks it
+    private Player flatMcSetup(PhaseType phase, boolean ourTurn, int life) {
+        Player ai = activationSetup(phase, ourTurn, 2, 1);
+        Game game = ai.getGame();
+        game.AI_FLAT_MONTE_CARLO = true;
+        game.AI_TIMEOUT = 10;
+        brains(ai).setFlatMonteCarloOverride(true);
+        brains(ai).setFlatMcSeat(forge.ai.simulation.FlatMcSeat.parse("default"));
+        ai.setLife(life, null);
+        if (phase == PhaseType.COMBAT_DECLARE_BLOCKERS) {
+            Player opponent = game.getPlayers().get(0);
+            Card giant = addCard("Hill Giant", ai);
+            giant.setSickness(false);
+            Card bears = addCard("Grizzly Bears", opponent);
+            forge.game.combat.Combat combat = new forge.game.combat.Combat(ai);
+            combat.addAttacker(giant, opponent);
+            combat.addBlocker(giant, bears);
+            combat.setBlocked(giant, true);
+            game.getPhaseHandler().setCombat(combat);
+        }
+        game.getAction().checkStateEffects(true);
+        return ai;
+    }
+
     // ai: player 1 on the Default profile at life 40, the card on its battlefield with `swamps` untapped Swamps, Grizzly
     // Bears and Serra Angel in its graveyard, `hand` Runeclaw Bears in hand, at `phase` of its own turn when `ourTurn`,
     // else of the opponent's
