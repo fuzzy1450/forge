@@ -3425,25 +3425,6 @@ public class AiController {
             }
         }
         if (flatMc && game.getStack().isEmpty()) {
-            // Call the Coppercoats (dead-card batch 5, row 23): at an opponent's end step before our turn the row's admitted
-            // cast is made here, not offered to the END_STEP rollouts, which never chose it (0 owner casts in 326 holds on
-            // 2.0.15+71ae1d774df). Its mana empties at the end of the step either way. Null (one phase test, then name
-            // compares) for every other priority and card; a board with an opposing enter trigger stays with the rollouts.
-            final SpellAbility coppercoats = SpecialCardAi.CallTheCoppercoats.sureEndStepCast(player, saList);
-            if (coppercoats != null && !castFailedThisPhase(coppercoats.getHostCard()) && !hasFailedToCast(coppercoats)) {
-                coppercoats.setActivatingPlayer(player);
-                coppercoats.setLastStateBattlefield(game.getLastStateBattlefield());
-                coppercoats.setLastStateGraveyard(game.getLastStateGraveyard());
-                final AiPlayDecision opinion;
-                try {
-                    opinion = canPlayAndPayFor(coppercoats);
-                } finally {
-                    coppercoats.clearLastState();
-                }
-                if (opinion == AiPlayDecision.WillPlay) {
-                    return coppercoats;
-                }
-            }
             // Stiflenought: the Dreadnought is cast as soon as its Stifle can be paid for as well, without rollouts
             final SpellAbility blockGrant = FlatMonteCarloPicker.sureBlock(player, saList);
             if (blockGrant != null) {
