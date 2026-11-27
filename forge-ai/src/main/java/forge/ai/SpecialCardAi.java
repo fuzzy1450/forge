@@ -75990,7 +75990,7 @@ public class SpecialCardAi {
                 final GameObject old = singleTarget(part);
                 if (old == null || part.getActivatingPlayer() == null || !harmsItsTarget(part)
                         || !threatened.contains(old) || !isOurs(ai, old)
-                        || !(old.equals(host) || worthSaving(old))) {
+                        || !(old.equals(host) || worthSaving(ai, old))) {
                     continue;
                 }
                 if (hasRedirect(ai, part, old)) {
@@ -76088,7 +76088,7 @@ public class SpecialCardAi {
             return o instanceof Card c && c.isInPlay() && ai.equals(c.getController());
         }
 
-        private static boolean worthSaving(final GameObject o) {
+        private static boolean worthSaving(final Player ai, final GameObject o) {
             if (o instanceof Player) {
                 return true; // predictThreatenedObjects only flags a player for lethal damage or poison
             }
@@ -76099,9 +76099,24 @@ public class SpecialCardAi {
                 return true;
             }
             if (c.isCreature()) {
-                return ComputerUtilCard.evaluateCreature(c) >= DeflectingSwat.MIN_CREATURE_VALUE;
+                return creatureValue(ai, c) >= DeflectingSwat.MIN_CREATURE_VALUE;
             }
             return !c.isLand() && c.getCMC() >= DeflectingSwat.MIN_PERMANENT_CMC;
+        }
+
+        // follow-up 5B (review finding I1): a face-down creature we control and own is worth no less than its real card,
+        // as BaneOfTheLiving.ownValue values it (a fresh card from its paper card, built outside the game); an
+        // opponent's face-down creature keeps its face-down value (hidden information). Reads only, draws nothing
+        private static int creatureValue(final Player ai, final Card c) {
+            final int v = ComputerUtilCard.evaluateCreature(c);
+            if (!c.isFaceDown() || !ai.equals(c.getController()) || !ai.equals(c.getOwner())) {
+                return v;
+            }
+            final CardState orig = c.getState(forge.card.CardStateName.Original);
+            if (orig == null || !orig.getType().isCreature() || c.getPaperCard() == null) {
+                return v;
+            }
+            return Math.max(v, ComputerUtilCard.evaluateCreature(Card.fromPaperCard(c.getPaperCard(), ai)));
         }
 
         private static boolean harmsItsTarget(final SpellAbility part) {

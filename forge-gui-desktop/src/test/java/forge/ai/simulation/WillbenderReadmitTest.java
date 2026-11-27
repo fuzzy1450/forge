@@ -258,6 +258,69 @@ public class WillbenderReadmitTest extends FlatMcTestBase {
         assertEquals(now.getNetToughness(), 2);
     }
 
+    /**
+     * Follow-up 5B (review finding I1): the opponent's Bolt at our face-down Bane of the Living. Face down it is a 2/2
+     * under the 160 floor, but its real card (a 4/3) is worth saving, as BaneOfTheLiving.ownValue values it: the flip
+     * is readmitted and approved. Red before: the face-down view alone, no flip.
+     */
+    @Test(timeOut = 300_000)
+    public void theFlipSavesOurFaceDownBane() {
+        fullSeat();
+        final Card w = faceDown(CARD);
+        put("Island", 2, ai, ZoneType.Battlefield);
+        final Card bane = faceDown("Bane of the Living");
+        put("Hill Giant", opp, ZoneType.Battlefield);
+        cast(opp, "Lightning Bolt", bane);
+        opponentsMainWithPriority();
+        assertTrue(forge.ai.ComputerUtilCard.evaluateCreature(bane) < SpecialCardAi.DeflectingSwat.MIN_CREATURE_VALUE,
+                "the face-down 2/2 alone is under the floor");
+        final SpellAbility flip = flipOf(w);
+        assertTrue(rowReadmits(flip), "the flip saves our face-down Bane");
+        assertEquals(canPlayAndPayFor(flip), AiPlayDecision.WillPlay, "the flip is approved");
+    }
+
+    /**
+     * Follow-up 5B: the same board with our face-down Daru Mender (a 1/1 for {W} that regenerates a creature when turned
+     * face up, its real card under the floor) in the Bane's place: no flip, before the change and after.
+     */
+    @Test(timeOut = 300_000)
+    public void aFaceDownVanillaIsStillNotWorthAFlip() {
+        fullSeat();
+        final Card w = faceDown(CARD);
+        put("Island", 2, ai, ZoneType.Battlefield);
+        final Card mender = faceDown("Daru Mender");
+        put("Hill Giant", opp, ZoneType.Battlefield);
+        cast(opp, "Lightning Bolt", mender);
+        opponentsMainWithPriority();
+        final int real = forge.ai.ComputerUtilCard.evaluateCreature(Card.fromPaperCard(mender.getPaperCard(), ai));
+        assertTrue(real < SpecialCardAi.DeflectingSwat.MIN_CREATURE_VALUE, "Daru Mender's real card is worth " + real);
+        final SpellAbility flip = flipOf(w);
+        assertFalse(rowReadmits(flip), "a flip for a face-down Daru Mender");
+        assertFalse(canPlayAndPayFor(flip) == AiPlayDecision.WillPlay, "the flip for a face-down Daru Mender is approved");
+    }
+
+    /**
+     * Follow-up 5B: worthSaving is reached only for something we control (isOurs), so an opponent's face-down creature
+     * reaches it only once we control it: their face-down Bane of the Living under our control keeps the face-down view
+     * (hidden information) and is not worth a flip.
+     */
+    @Test(timeOut = 300_000)
+    public void anOpponentsFaceDownCreatureIsNotValuedByItsCard() {
+        fullSeat();
+        final Card w = faceDown(CARD);
+        put("Island", 2, ai, ZoneType.Battlefield);
+        final Card bane = put("Bane of the Living", opp, ZoneType.Battlefield);
+        bane.turnFaceDown();
+        bane.setSickness(false);
+        bane.addTempController(ai, game.getNextTimestamp());
+        put("Hill Giant", opp, ZoneType.Battlefield);
+        cast(opp, "Lightning Bolt", bane);
+        opponentsMainWithPriority();
+        assertEquals(bane.getController(), ai, "we control their face-down Bane");
+        assertEquals(bane.getOwner(), opp);
+        assertFalse(rowReadmits(flipOf(w)), "a flip valued their face-down card by its real card");
+    }
+
     /** No flip into an empty stack, nor into our own Bolt; neither refusal draws a random number. */
     @Test(timeOut = 120_000)
     public void noFlipIntoAnEmptyStackOrOurOwnSpell() {
