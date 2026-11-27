@@ -9119,10 +9119,8 @@ public class SpecialCardAi {
         }
 
         // Dead-card batch 5, row 23: the owner's hand cast this row admits in the END window, or null. Under Flat MC the
-        // approved play was never cast (0 owner casts in 326 holds on 2.0.15+71ae1d774df, 6/24 on the heuristic engine of
-        // batch 4): before the guard fix 693f6c764b5 the Flat MC guard dropped the aimed cast as no-valid-targets before
-        // any END_STEP rollout saw it; since the fix the rollouts can weigh it when this sure play declines. One name
-        // compare per ability; draws nothing.
+        // approved play went to chooseReactively's END_STEP rollouts, which never picked it (0 owner casts in 326 holds on
+        // 2.0.15+71ae1d774df, 6/24 on the heuristic engine of batch 4). One name compare per ability; draws nothing.
         public static SpellAbility sureEndStepCast(final Player ai, final List<SpellAbility> saList) {
             if (!inEndWindow(ai) || opposingEnterTrigger(ai)) {
                 return null;
