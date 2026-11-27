@@ -29,7 +29,6 @@ public class UntapStepCastTest extends PriorityTestBase {
         addCard("Nature's Revolt", a);
         addCard("Fervor", a);
         final Card vents = addCard("Steam Vents", caster);
-        lands(caster, 7); // the Wurm's mana: creatures from now on, so they are not summoning sick on turn 3
         if (caster != a) {
             addCard("Mox Sapphire", a);
             addCard("Mox Sapphire", a);
@@ -39,7 +38,8 @@ public class UntapStepCastTest extends PriorityTestBase {
             assertEquals(vents.getController(), a, "a controls b's Steam Vents\n" + log);
         }
 
-        // Phantom Steed exiles Steam Vents, the only other creature a controls (the Forests are a's only if a casts)
+        // Phantom Steed exiles Steam Vents, the only other creature a controls: the Wurm's lands are added after the
+        // Steed has resolved, so the test does not depend on which of several creatures the AI would exile
         addCard("Mox Sapphire", a);
         addCard("Mox Jet", a);
         addCard("Sol Ring", a);
@@ -47,6 +47,7 @@ public class UntapStepCastTest extends PriorityTestBase {
         resolveAll();
         final Card steed = a.getCardsIn(ZoneType.Battlefield).stream().filter(c -> c.getName().equals("Phantom Steed")).findFirst().get();
         assertTrue(vents.isInZone(ZoneType.Exile), "Phantom Steed exiled Steam Vents\n" + log);
+        lands(caster, 7); // the Wurm's mana: creatures from now on, so they are not summoning sick on turn 3
 
         // Cytoshape: the Steed becomes a copy of Undiscovered Paradise and taps for mana
         addCard("Mox Emerald", a);
