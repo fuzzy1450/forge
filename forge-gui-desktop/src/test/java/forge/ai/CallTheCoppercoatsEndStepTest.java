@@ -147,6 +147,46 @@ public class CallTheCoppercoatsEndStepTest extends AITest {
         game.getAction().checkStateEffects(true);
         AssertJUnit.assertNull("Suture Priest's 'a creature an opponent controls enters' is left to the rollouts",
                 sureEndStepCast(handList()));
+        // since the guard fix 693f6c764b5 the END_STEP rollouts really decide here, and the cast would be lethal for us
+        AssertJUnit.assertFalse("three tokens into Suture Priest at 3 life", CARD.equals(nextPlay(PhaseType.END_OF_TURN, opp, null)));
+    }
+
+    @Test(timeOut = LONG)
+    public void theDefendCastIsTheRolloutsCall() {
+        // since the guard fix 693f6c764b5 the stock path's aimed cast is open in the opponent's declare-attackers step:
+        // whatever the rollouts choose, it is a pass or Call the Coppercoats aimed at the one opponent, nothing else
+        setUp();
+        board(3, 3);
+        final Card attacker = Iterables.get(opp.getCardsIn(ZoneType.Battlefield), 0);
+        final Combat combat = new Combat(opp);
+        combat.addAttacker(attacker, ai);
+        final List<SpellAbility> chosen = choose(PhaseType.COMBAT_DECLARE_ATTACKERS, opp, combat);
+        final SpellAbility play = chosen == null || chosen.isEmpty() ? null : chosen.get(0);
+        if (play != null) {
+            AssertJUnit.assertEquals("no other card is played", CARD, play.getHostCard().getName());
+            AssertJUnit.assertEquals("one target, the opponent",
+                    Lists.newArrayList(opp), Lists.newArrayList(play.getTargets().getTargetPlayers()));
+            AssertJUnit.assertEquals(1, play.getTargets().size());
+        }
+    }
+
+    @Test(timeOut = LONG)
+    public void theEndStepRolloutsCanCastWhenTheSurePlayDeclines() throws ReflectiveOperationException {
+        // aLiveReservationWaits' board: the sure play declines for a reservation, no danger; the stock path may still
+        // cast, so the answer is a pass or the card aimed at the one opponent
+        setUp();
+        final List<Card> lands = board(3, 3);
+        game.getPhaseHandler().devModeSet(PhaseType.END_OF_TURN, opp);
+        game.getAction().checkStateEffects(true);
+        AiCardMemory.rememberCard(ai, lands.get(0), AiCardMemory.MemorySet.HELD_MANA_SOURCES_FOR_NEXT_SPELL);
+        AssertJUnit.assertNull("a mana source the AI holds for its next spell", sureEndStepCast(handList()));
+        final List<SpellAbility> chosen = ((PlayerControllerAi) ai.getController()).chooseSpellAbilityToPlay();
+        final SpellAbility play = chosen == null || chosen.isEmpty() ? null : chosen.get(0);
+        if (play != null) {
+            AssertJUnit.assertEquals("no other card is played", CARD, play.getHostCard().getName());
+            AssertJUnit.assertEquals("one target, the opponent",
+                    Lists.newArrayList(opp), Lists.newArrayList(play.getTargets().getTargetPlayers()));
+        }
     }
 
     @Test(timeOut = LONG)

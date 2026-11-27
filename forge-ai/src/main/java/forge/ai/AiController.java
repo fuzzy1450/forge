@@ -3426,9 +3426,12 @@ public class AiController {
         }
         if (flatMc && game.getStack().isEmpty()) {
             // Call the Coppercoats (dead-card batch 5, row 23): at an opponent's end step before our turn the row's admitted
-            // cast is made here, not offered to the END_STEP rollouts, which never chose it (0 owner casts in 326 holds on
-            // 2.0.15+71ae1d774df). Its mana empties at the end of the step either way. Null (one phase test, then name
-            // compares) for every other priority and card; a board with an opposing enter trigger stays with the rollouts.
+            // cast is made here as a sure play (0 owner casts in 326 holds on 2.0.15+71ae1d774df). Before the Flat MC guard
+            // fix 693f6c764b5 the guard (refineWithFlatMonteCarlo's guardProblem) dropped the aimed cast before any rollout
+            // saw it; since the fix the END_STEP decision can weigh it when the sure play declines, and the stock path can
+            // also cast it earlier in the turn (the opponent's declare-attackers step). Its mana empties at the end of the
+            // step either way. Null (one phase test, then name compares) for every other priority and card; a board with
+            // an opposing enter trigger stays with the rollouts.
             final SpellAbility coppercoats = SpecialCardAi.CallTheCoppercoats.sureEndStepCast(player, saList);
             if (coppercoats != null && !castFailedThisPhase(coppercoats.getHostCard()) && !hasFailedToCast(coppercoats)) {
                 coppercoats.setActivatingPlayer(player);
