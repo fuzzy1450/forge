@@ -2743,7 +2743,8 @@ public class SpecialCardAi {
     // at its face-up toughness (the lesser of its net toughness + 1 and its printed toughness with counters, so no
     // static boost of the face-down state, Secret Plans', is counted) less marked damage, at no less than BANE_VALUE.
     // A face-down creature of ours is valued by its Original state (AiBlockController's view). X is the best net, the
-    // smaller X on ties, capped by HonestMana (G2) less the X = 0 price; there is no determineLeftoverMana call.
+    // smaller X on ties, capped by flipMana (G2 plus one generic-cost filter the payment AI pays through, follow-up 28C)
+    // less the X = 0 price; there is no determineLeftoverMana call. The face-down cast's floor reads G2 alone.
     // SetStateAi.checkPhaseRestrictions and checkApiLogic route the flip here (isOwnFlip, considerFlip): considerFlip
     // clears X first and writes the chosen X on the flip, which ComputerUtilMana's test payment and the trigger's
     // Count$xPaid read. Reads only in the readmit (it never writes X; bestX prices the X = 0 base with the ability's X
@@ -2842,9 +2843,10 @@ public class SpecialCardAi {
             } finally {
                 sa.setXManaCostPaid(prev);
             }
-            final HonestMana mana = HonestMana.of(ai, sa, true);
-            final int xCap = mana.total() - base.getConvertedManaCost();
-            if (xCap < 1 || mana.colour(MagicColor.BLACK) < base.getUnpaidShards(forge.card.mana.ManaCostShard.BLACK)) {
+            final int needBlack = base.getUnpaidShards(forge.card.mana.ManaCostShard.BLACK);
+            final int[] mana = flipMana(ai, sa, needBlack);
+            final int xCap = mana[0] - base.getConvertedManaCost();
+            if (xCap < 1 || mana[1] < needBlack) {
                 return 0;
             }
             final CardCollection theirs = ai.getOpponents().getCreaturesInPlay();
@@ -2953,6 +2955,111 @@ public class SpecialCardAi {
                 }
             }
             return bestX;
+        }
+
+        // The flip's mana, {total, black} (follow-up 28C): HonestMana (G2, skipHeld) plus at most ONE filter source the
+        // payment AI pays through. Upstream's 8c4a3ee453d lets ComputerUtilMana.getAIPlayableMana list a "filter" (a
+        // Signet, an Odyssey filter land: a mana cost, a tap or a noncreature self-sacrifice, as much mana out as in),
+        // which G2 skips. A candidate is a source of ours HonestMana counts nothing for (no counted plain ability) and
+        // does not hold back (its own isHeld), with a listed ability that has mana in its cost, canPlay(), metConditions()
+        // and meetsManaRestrictions(sa), and a cost that is generic only (no coloured or hybrid shard, no X): one ability
+        // a source, the most black, then the most mana. Its input is paid from plain mana, never from a filter's output,
+        // taken from mana that cannot be black first. One filter at most: the test payment refuses a filter chosen right
+        // after another ("chaining filters risks misplay") and never takes it again, so two could read payable where
+        // canPayCost fails. Of no filter and each candidate the one kept meets needBlack, then has the most total, then
+        // the most black. Under-counts on purpose: a hybrid-cost filter, a filter on a source with a counted plain
+        // ability, a second filter. Draws nothing; its only write is setActivatingPlayer on our mana abilities, as G2's.
+        private static int[] flipMana(final Player ai, final SpellAbility sa, final int needBlack) {
+            final HonestMana plain = HonestMana.of(ai, sa, true);
+            final int plainTotal = plain.total();
+            final int plainBlack = plain.colour(MagicColor.BLACK);
+            final int nonBlack = Math.max(0, plainTotal - plainBlack);
+            int[] best = {plainTotal, plainBlack};
+            for (final Card src : ai.getCardsIn(ZoneType.Battlefield)) {
+                if (HonestMana.isHeld(ai, src) || countsPlain(ai, sa, src)) {
+                    continue;
+                }
+                int in = 0, out = 0, black = -1;
+                for (final SpellAbility ma : ComputerUtilMana.getAIPlayableMana(src)) {
+                    final forge.game.spellability.AbilityManaPart mp = ma.getManaPart();
+                    if (mp == null || !ma.getPayCosts().hasManaCost()) {
+                        continue;
+                    }
+                    ma.setActivatingPlayer(ai);
+                    if (!ma.canPlay() || !ma.metConditions() || !mp.meetsManaRestrictions(sa)) {
+                        continue;
+                    }
+                    final ManaCost cost = ma.getPayCosts().getCostMana().getMana();
+                    if (cost.getGenericCost() <= 0 || cost.iterator().hasNext()) {
+                        continue; // a coloured, hybrid or X shard: not counted
+                    }
+                    final int amount = AbilityUtils.calculateAmount(src, ma.getParamOrDefault("Amount", "1"), ma);
+                    if (amount <= 0) {
+                        continue;
+                    }
+                    final String produced = mp.getOrigProduced().trim();
+                    final boolean choice = produced.isEmpty() || mp.isComboMana() || mp.isAnyMana()
+                            || produced.contains("Chosen");
+                    final int made = choice ? amount : amount * produced.split(" ").length;
+                    final String letters;
+                    if (mp.isComboMana()) {
+                        letters = mp.getComboColors(ma);
+                    } else if (mp.isAnyMana()) {
+                        letters = "W U B R G";
+                    } else if (produced.contains("Chosen")) {
+                        letters = produced.replace("Chosen", mp.getChosenColor(ma));
+                    } else {
+                        letters = produced;
+                    }
+                    int symbols = 0;
+                    for (final String t : letters.split(" ")) {
+                        if (t.length() == 1 && MagicColor.fromName(t.charAt(0)) == MagicColor.BLACK) {
+                            symbols++;
+                        }
+                    }
+                    final int each = produced.contains("AnyDifferent") ? Math.min(1, amount) : amount;
+                    final int madeBlack = choice ? (symbols > 0 ? each : 0) : symbols * amount;
+                    if (madeBlack > black || (madeBlack == black && made > out)) {
+                        in = cost.getCMC();
+                        out = made;
+                        black = madeBlack;
+                    }
+                }
+                if (black < 0 || in > plainTotal) {
+                    continue; // no such ability, or no plain mana for its input
+                }
+                final int[] with = {plainTotal - in + out, plainBlack - Math.max(0, in - nonBlack) + black};
+                if (betterFlipMana(with, best, needBlack)) {
+                    best = with;
+                }
+            }
+            return best;
+        }
+
+        // a meets needBlack where b does not, else more total, else more black
+        private static boolean betterFlipMana(final int[] a, final int[] b, final int needBlack) {
+            final boolean aMeets = a[1] >= needBlack;
+            if (aMeets != (b[1] >= needBlack)) {
+                return aMeets;
+            }
+            return a[0] != b[0] ? a[0] > b[0] : a[1] > b[1];
+        }
+
+        // HonestMana counts a plain ability of src: no mana in its cost, canPlay(), metConditions(),
+        // meetsManaRestrictions(sa) and an Amount above 0 (its own test of an ability, read the same way)
+        private static boolean countsPlain(final Player ai, final SpellAbility sa, final Card src) {
+            for (final SpellAbility ma : src.getManaAbilities()) {
+                final forge.game.spellability.AbilityManaPart mp = ma.getManaPart();
+                if (mp == null) {
+                    continue;
+                }
+                ma.setActivatingPlayer(ai);
+                if (ma.canPlay() && !ma.getPayCosts().hasManaCost() && ma.metConditions() && mp.meetsManaRestrictions(sa)
+                        && AbilityUtils.calculateAmount(src, ma.getParamOrDefault("Amount", "1"), ma) > 0) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         // Smallest X that kills c. Toughness 0 kills through indestructible, shields and regeneration; marked damage

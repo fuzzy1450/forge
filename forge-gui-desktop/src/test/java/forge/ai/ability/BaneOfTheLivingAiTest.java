@@ -3,6 +3,7 @@ package forge.ai.ability;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import forge.ai.AITest;
 import forge.ai.AiController;
@@ -358,6 +359,135 @@ public class BaneOfTheLivingAiTest extends AITest {
         up.setActivatingPlayer(ai);
         Object stock = Reflect.call(new SetStateAi(), "checkPhaseRestrictions", ai, up, game.getPhaseHandler());
         AssertJUnit.assertEquals("compareCards' answer for the manifested Bears", Boolean.TRUE, stock);
+    }
+
+    // ---------------------------------------------------------- follow-up 28C: the flip priced with filter mana
+
+    @Test
+    public void flipsThroughDarkwaterCatacombsOnTheFirstLogBoard() {
+        // red before 28C: HonestMana skips the Catacombs' {1},{T}: Add {U}{B}, so the cap read X = 0 and the AI passed
+        // (d120372194d5b, turn 21)
+        Game game = setup();
+        Player ai = ai(game);
+        Player opp = opp(game);
+        Card bane = faceDown(ai, CARD);
+        List<Card> ourCreatures = List.of(addCard("Rayami, First of the Fallen", ai),
+                addCard("Kadena, Slinking Sorcerer", ai));
+        List<Card> lands = List.of(addCard("Llanowar Wastes", ai), addCard("Darkwater Catacombs", ai),
+                addCard("Forest", ai));
+        List<Card> theirs = profiteerAndKlingons(opp);
+        ai.setLife(26, null);
+        opp.setLife(5, null);
+        opponentsEndStep(game, ai, opp);
+        flipChosenAtXOneAndCarriedOut(game, ai, bane, theirs, ourCreatures, lands);
+    }
+
+    @Test
+    public void flipsThroughASignet() {
+        // red before 28C: two Swamps are two mana; the Signet makes a third through one of them
+        Game game = setup();
+        Player ai = ai(game);
+        Player opp = opp(game);
+        Card bane = faceDown(ai, CARD);
+        List<Card> sources = new ArrayList<>(swamps(ai, 2));
+        sources.add(addCard("Dimir Signet", ai));
+        List<Card> theirs = profiteerAndKlingons(opp);
+        opponentsEndStep(game, ai, opp);
+        flipChosenAtXOneAndCarriedOut(game, ai, bane, theirs, List.of(), sources);
+    }
+
+    @Test
+    public void noFlipWhenTheFiltersInputIsMissing() {
+        // {U}{B} through the Catacombs with the one Swamp spent on its {1} cannot pay {1}{B}{B}; alone it makes nothing
+        Game game = setup();
+        Player ai = ai(game);
+        Player opp = opp(game);
+        Card bane = faceDown(ai, CARD);
+        addCard("Darkwater Catacombs", ai);
+        Card swamp = addCard("Swamp", ai);
+        profiteerAndKlingons(opp);
+        opponentsEndStep(game, ai, opp);
+        refused(ai, morphUpOf(bane, ai), "the Catacombs and one Swamp");
+
+        ai.getZone(ZoneType.Battlefield).remove(swamp);
+        opponentsEndStep(game, ai, opp);
+        refused(ai, morphUpOf(bane, ai), "the Catacombs alone");
+    }
+
+    @Test
+    public void aFilterWithAHybridCostIsNotCounted() {
+        // Sunken Ruins' {U/B},{T}: Add two is a hybrid-cost filter on a source whose {T}: Add {C} is counted already:
+        // counting the filter on top would read 3 mana with one Swamp; the payment makes 2, so no flip
+        Game game = setup();
+        Player ai = ai(game);
+        Player opp = opp(game);
+        Card bane = faceDown(ai, CARD);
+        addCard("Sunken Ruins", ai);
+        addCard("Swamp", ai);
+        profiteerAndKlingons(opp);
+        opponentsEndStep(game, ai, opp);
+        refused(ai, morphUpOf(bane, ai), "Sunken Ruins and one Swamp");
+    }
+
+    @Test
+    public void theFaceDownCastStillCountsNoFilter() {
+        // faceDownCastRefusedWithTwoSwamps with a Dimir Signet added: the cast's floor reads HonestMana alone, so the
+        // refusal stands and draws nothing
+        Game game = setup();
+        Player ai = ai(game);
+        Card bane = addCardToZone(CARD, ai, ZoneType.Hand);
+        swamps(ai, 2);
+        addCard("Dimir Signet", ai);
+        at(game, PhaseType.MAIN2, ai);
+        SpellAbility down = faceDownCastOf(bane, ai);
+        long draws = Scoped.under(new SimScope(1L), () -> {
+            long before = MyRandom.callCount();
+            AssertJUnit.assertFalse("the face-down cast is readmitted on two Swamps and a Signet",
+                    SpecialCardAi.RemoveDeckFilter.readmit(ai, down));
+            return MyRandom.callCount() - before;
+        });
+        AssertJUnit.assertEquals("the refusal drew", 0L, draws);
+        AssertJUnit.assertTrue("the face-down cast is no Flat MC-only play", brains(ai).isFlatMcOnlyPlay(down));
+    }
+
+    // their Savvy Profiteer 2/1 and two Klingon Warrior tokens 2/1, as on the first log board
+    private List<Card> profiteerAndKlingons(Player opp) {
+        List<Card> theirs = new ArrayList<>();
+        theirs.add(addCard("Savvy Profiteer", opp));
+        theirs.addAll(addTokens("r_2_1_klingon_warrior_haste", 2, opp));
+        for (Card c : theirs) {
+            c.setSickness(false);
+        }
+        return theirs;
+    }
+
+    // the AI's whole choice at this priority is the flip at X = 1; played for real it turns Bane face up, the three
+    // opposing 2/1s leave the battlefield, nothing of ours dies and every mana source given is tapped
+    private void flipChosenAtXOneAndCarriedOut(Game game, Player ai, Card bane, List<Card> theirs, List<Card> ours,
+            List<Card> sources) {
+        MyRandom.setRandom(new Random(0));
+        List<SpellAbility> plays = brains(ai).chooseSpellAbilityToPlay();
+        AssertJUnit.assertNotNull("the AI passes:\n" + gameStateToString(game), plays);
+        AssertJUnit.assertEquals("the AI's choice " + plays, 1, plays.size());
+        SpellAbility flip = plays.get(0);
+        AssertJUnit.assertTrue("the AI's choice is not Bane's morph flip: " + flip,
+                flip.isMorphUp() && bane.equals(flip.getHostCard()));
+        AssertJUnit.assertEquals("X of the chosen flip", Integer.valueOf(1), flip.getXManaCostPaid());
+
+        flipAndResolve(game, ai, flip);
+        Card now = game.getCardState(bane);
+        AssertJUnit.assertTrue("Bane died", now.isInZone(ZoneType.Battlefield));
+        AssertJUnit.assertFalse("Bane is still face down", now.isFaceDown());
+        for (Card c : theirs) {
+            AssertJUnit.assertFalse("an opposing creature lives:\n" + gameStateToString(game),
+                    game.getCardState(c).isInZone(ZoneType.Battlefield));
+        }
+        for (Card c : ours) {
+            AssertJUnit.assertTrue("a creature of ours died: " + c, game.getCardState(c).isInZone(ZoneType.Battlefield));
+        }
+        for (Card s : sources) {
+            AssertJUnit.assertTrue("a mana source is untapped: " + s, game.getCardState(s).isTapped());
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------- helpers
