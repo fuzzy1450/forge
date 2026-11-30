@@ -28,6 +28,7 @@ import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.zone.Zone;
 import forge.game.zone.ZoneType;
 import forge.item.PaperCard;
+import forge.util.ExactShadow;
 import forge.util.Expressions;
 import forge.util.IterableUtil;
 import forge.util.TextUtil;
@@ -37,10 +38,41 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class CardProperty {
 
+    /**
+     * L2 of the exact speed-up round (speedup plan 2026-11-29, Task 2.4): the property strings known to fall through
+     * the whole else-if chain of {@link #propertyChain} to its final branch, the CardState call. Every guard of the
+     * chain but one is a test of the string alone (String.equals / startsWith on {@code property} with a constant),
+     * so a string that once reached the final branch always does, whatever the card, source, controller, game or spell
+     * ability; the one guard that reads more, {@code "CanBeSacrificedBy" && spellAbility instanceof SpellAbility}, is
+     * why that string is never added. A fact about strings alone, so one set serves every game of the JVM: which game
+     * learns a string first changes only the path a later call takes, never its answer. Holds strings only.
+     */
+    private static final Set<String> FALL_THROUGH = ConcurrentHashMap.newKeySet();
+    /** At most this many strings are learned; a string past it takes the whole chain, the old code. */
+    static final int FALL_THROUGH_CAP = 4096;
+    /** The one string a guard of the chain tests together with something other than the string (the spell ability). */
+    private static final String NOT_A_STRING_FACT = "CanBeSacrificedBy";
+
     public static boolean cardHasProperty(Card card, String property, Player sourceController, Card source, CardTraitBase spellAbility) {
+        return cardHasProperty(card, property, sourceController, source, spellAbility, !ExactShadow.off(ExactShadow.L2));
+    }
+
+    /** The old code, the chain walked for every string, learning nothing (tests compare the two paths). */
+    static boolean cardHasPropertyUnmemoized(Card card, String property, Player sourceController, Card source, CardTraitBase spellAbility) {
+        return cardHasProperty(card, property, sourceController, source, spellAbility, false);
+    }
+
+    /** True when {@code property} (after the phasedOut strip) is known to fall through the chain (tests). */
+    static boolean isKnownFallThrough(String property) {
+        return FALL_THROUGH.contains(property);
+    }
+
+    private static boolean cardHasProperty(Card card, String property, Player sourceController, Card source, CardTraitBase spellAbility,
+            boolean memo) {
         final Game game = card.getGame();
         final Combat combat = game.getCombat();
         // lki can't be null but it does return this
@@ -56,6 +88,33 @@ public class CardProperty {
             }
         }
 
+        if (!memo) {
+            return propertyChain(card, property, sourceController, source, spellAbility, game, combat, lki, controller, false, null);
+        }
+        if (FALL_THROUGH.contains(property)) {
+            // every guard of the chain fails for this string: go straight to its final branch, the same call
+            final boolean known = card.getCurrentState().hasProperty(property, sourceController, source, spellAbility);
+            if (ExactShadow.ON) {
+                ExactShadow.hit(ExactShadow.L2);
+                // the chain again, its final call replaced by the memo's value: probe[1] says it got there
+                final boolean[] probe = {known, false};
+                final boolean fresh = propertyChain(card, property, sourceController, source, spellAbility, game, combat, lki,
+                        controller, false, probe);
+                ExactShadow.same(ExactShadow.L2, true, probe[1]);
+                ExactShadow.same(ExactShadow.L2, known, fresh);
+            }
+            return known;
+        }
+        return propertyChain(card, property, sourceController, source, spellAbility, game, combat, lki, controller, true, null);
+    }
+
+    /**
+     * The else-if chain of cardHasProperty, after its head. {@code learn}: a string that reaches the final branch is
+     * added to {@link #FALL_THROUGH}. {@code probe} (the shadow only, else null): the final branch sets {@code probe[1]}
+     * and answers {@code probe[0]} instead of making its call.
+     */
+    private static boolean propertyChain(Card card, String property, Player sourceController, Card source, CardTraitBase spellAbility,
+            final Game game, final Combat combat, final Card lki, final Player controller, final boolean learn, final boolean[] probe) {
         if (property.equals("noName")) {
             if (!card.hasNoName()) {
                 return false;
@@ -2125,8 +2184,18 @@ public class CardProperty {
                 }
             }
             return new CheckCanPayManaCost().check();
-        } else if (!card.getCurrentState().hasProperty(property, sourceController, source, spellAbility)) {
-            return false;
+        } else {
+            // the final branch: every guard above failed for this string
+            if (probe != null) {
+                probe[1] = true;
+                return probe[0];
+            }
+            if (learn && !NOT_A_STRING_FACT.equals(property) && FALL_THROUGH.size() < FALL_THROUGH_CAP) {
+                FALL_THROUGH.add(property);
+            }
+            if (!card.getCurrentState().hasProperty(property, sourceController, source, spellAbility)) {
+                return false;
+            }
         }
         return true;
     }
