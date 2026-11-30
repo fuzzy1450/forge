@@ -9,6 +9,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
@@ -165,7 +166,11 @@ public class OpeningHandMulliganFlowTest extends AITest {
     private static void assertFlow(final Seat seat, final List<Integer> sizes, final List<Integer> counts,
             final List<Boolean> answers) {
         assertEquals("hand sizes at the questions", sizes, seat.sizes);
-        assertEquals("the service's counts, which the fix leaves as they are", counts, seat.counts);
+        // upstream 4d1c49dfb09 (MulliganService.java:84, taken at the merge of 2026-11-29) asks with cardsToBottomIfKept(),
+        // 0 under London, which has already tucked: the count this test pinned as the service's (`counts`, London's tucks
+        // so far) no longer reaches the controller, and the sizes and answers stay the fix's
+        assertEquals("the service's counts: nothing is still to go back under London", Collections.nCopies(counts.size(), 0),
+                seat.counts);
         assertEquals("the answers", answers, seat.answers);
     }
 
