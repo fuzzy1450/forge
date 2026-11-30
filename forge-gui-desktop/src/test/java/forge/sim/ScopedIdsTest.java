@@ -2,7 +2,6 @@ package forge.sim;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.Collection;
 
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
@@ -58,14 +57,18 @@ public class ScopedIdsTest {
     }
 
     /** ChangeZoneAi's Intuition cards are no static any more (upstream #13119 keeps them in each player's AiCardMemory,
-     *  merged 2026-11-29; the fork kept them in the bound scope before): ChangeZoneAi holds no static collection that
-     *  concurrent games could share. That two players' plans never share a set is IntuitionAiTest's. */
+     *  merged 2026-11-29). ChangeZoneAi holds no mutable static that concurrent games could share: every static
+     *  field it declares is a final primitive or String constant, so a static collection, map, array or holder
+     *  fails here. That two players' plans never share a set is IntuitionAiTest's. */
     @Test
-    public void changeZoneAiKeepsNoCardsInAStatic() {
+    public void changeZoneAiKeepsNoStateInAStatic() {
         for (Field f : ChangeZoneAi.class.getDeclaredFields()) {
-            if (Modifier.isStatic(f.getModifiers())) {
-                Assert.assertFalse(Collection.class.isAssignableFrom(f.getType()), "a static collection: " + f);
+            final int mod = f.getModifiers();
+            if (!Modifier.isStatic(mod) || f.isSynthetic()) {
+                continue;
             }
+            Assert.assertTrue(Modifier.isFinal(mod) && (f.getType().isPrimitive() || f.getType() == String.class),
+                    "a static that concurrent games could share: " + f);
         }
     }
 }
