@@ -186,7 +186,9 @@ public class AiController {
      * refuses it again before anything is moved or paid, and PlayerControllerAi.playChosenSpellAbility still answers
      * true, so returning it keeps priority with the AI and the same path picks it again, up to PhaseHandler's 999
      * plays, after which the AI passes. Refused here, the next path is asked instead. hasFailedToCast answers as it
-     * would at the cast, so a pick that has not failed is returned exactly as before.
+     * would at the cast, so a pick that has not failed is returned exactly as before. A refused pick's targets (down
+     * its subability chain) and its announced X are cleared, as DonateCombo's refusal clears them, so that it does not
+     * stay in the list aimed by the path that refused it.
      */
     private boolean refusedSurePick(final SpellAbility sa, final String path) {
         // the cast's own test (ComputerUtil.handlePlayingSpellAbility) is made for a play that is neither a copy nor a trigger
@@ -195,6 +197,12 @@ public class AiController {
         }
         if (forge.ai.simulation.RefusedPlayCensus.ON) {
             forge.ai.simulation.RefusedPlayCensus.site(player, path);
+        }
+        for (SpellAbility ability = sa; ability != null; ability = ability.getSubAbility()) {
+            ability.resetTargets();
+        }
+        if (sa.costHasManaX()) {
+            sa.setXManaCostPaid(null);
         }
         return true;
     }
@@ -1178,6 +1186,12 @@ public class AiController {
                 }
             } finally {
                 sa.clearLastState();
+            }
+            // the fallback skips canPlayAndPayFor's own refusals of a play that failed this turn (canPlaySa's
+            // hasFailedToCast) or whose payment failed twice this phase (castFailedThisPhase): without them, a play
+            // the stack refused was approved again at every priority, up to PhaseHandler's 999 plays
+            if (refusedSurePick(sa, "assembly") || castFailedThisPhase(sa.getHostCard())) {
+                return false;
             }
             return (!sa.usesTargeting() || ComboAssembly.aimedDreamsKill(player, sa)) && sa.canPlay()
                     && ComputerUtilCost.canPayCost(sa, player, false);

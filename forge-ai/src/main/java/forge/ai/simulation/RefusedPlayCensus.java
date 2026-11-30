@@ -30,16 +30,21 @@ import forge.util.SimScope;
  * census reads names and the game's copy flag only: it draws no random number, takes no id and writes no game state.
  * State: one {@link C} per game, in the game's SimScope scratch under this class; a thread with no scope (the GUI's)
  * counts nothing. A RuntimeException of the census is caught and counted, never reaching the engine.
+ *
+ * <p>A line is written for every game GameRunner starts, the ones that do not end in a decision too: a stop at the
+ * first turn, a cancel or a timeout write {@code "finished":false}, an Error game {@code "error":true}. A consumer that
+ * wants decided games filters on {@code finished}. {@code orphans_jvm} is the serve JVM's running total of census
+ * failures and scopeless counts since it started, over every game and slot, not the game's own count.
  */
 public final class RefusedPlayCensus {
     public static final String PROPERTY = "forge.d1.census.out";
     /** The one test every site makes. */
     public static final boolean ON = System.getProperty(PROPERTY) != null;
     private static final String OUT = System.getProperty(PROPERTY);
-    public static final int SCHEMA = 1;
+    public static final int SCHEMA = 2; // 2: orphans renamed orphans_jvm
     /** At most this many refused card names a game; the rest are counted in names_dropped. */
     static final int MAX_NAMES = 20;
-    /** Census failures, and counts made on a thread with no scope. */
+    /** Census failures, and counts made on a thread with no scope: one total for the JVM, not per game. */
     private static final AtomicLong ORPHANS = new AtomicLong();
 
     /** ParadoxOutcome.sureCast's outcomes for a castable candidate. */
@@ -153,7 +158,7 @@ public final class RefusedPlayCensus {
                     sb.append('}');
                 }
             }
-            sb.append(",\"orphans\":").append(ORPHANS.get()).append("}\n");
+            sb.append(",\"orphans_jvm\":").append(ORPHANS.get()).append("}\n");
             synchronized (RefusedPlayCensus.class) {
                 try {
                     Files.writeString(Path.of(path), sb.toString(), StandardCharsets.UTF_8, StandardOpenOption.CREATE,

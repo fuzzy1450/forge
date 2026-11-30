@@ -8,8 +8,10 @@ import org.testng.annotations.Test;
 
 import forge.ai.AITest;
 import forge.ai.AiController;
+import forge.ai.ComputerUtilCost;
 import forge.ai.PlayerControllerAi;
 import forge.game.Game;
+import forge.game.ability.ApiType;
 import forge.game.card.Card;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
@@ -57,10 +59,41 @@ public class ParadoxOutcomeGateTest extends AITest {
         return addCardToZone(name, ai, ZoneType.Hand);
     }
 
+    /**
+     * What sureCast before the gate (fork commit af7df3488ea) tested of a candidate, on this board: the spell's shape,
+     * then canPlay and canPayCost with every returnable permanent as its target. True means the unfixed code returned
+     * it, so a null from the fixed code is the gate's doing and not the board's. The targets are cleared again.
+     */
+    private boolean oldCodeReturned(final Card host) {
+        final SpellAbility sa = host.getFirstSpellAbility();
+        if (!sa.isSpell() || !host.isInZone(ZoneType.Hand) || sa.getApi() != ApiType.ChangeZone
+                || !"Hand".equals(sa.getParamOrDefault("Destination", "")) || !sa.usesTargeting()
+                || !sa.getParamOrDefault("ValidTgts", "").contains("YouCtrl")) {
+            return false;
+        }
+        final List<Card> returned = ParadoxOutcome.targets(ai);
+        if (returned.size() < ParadoxOutcome.MIN_TARGETS
+                || ai.getCardsIn(ZoneType.Library).size() < returned.size() + ParadoxOutcome.LIBRARY_MARGIN) {
+            return false;
+        }
+        sa.setActivatingPlayer(ai);
+        sa.resetTargets();
+        for (final Card c : returned) {
+            sa.getTargets().add(c);
+        }
+        try {
+            return sa.canPlay() && ComputerUtilCost.canPayCost(sa, ai, false);
+        } finally {
+            sa.resetTargets();
+        }
+    }
+
     @Test
     public void aGraveyardReturnSpellGetsNoSureCast() {
         setUp();
         final Card recycling = inHand("Peerless Recycling");
+        AssertJUnit.assertTrue("precondition: the unfixed sureCast returned Peerless Recycling on this board: "
+                + gameStateToString(game), oldCodeReturned(recycling));
         AssertJUnit.assertNull("Peerless Recycling is not Paradoxical Outcome\n" + gameStateToString(game),
                 ParadoxOutcome.sureCast(ai, abilitiesOf(recycling)));
         AssertJUnit.assertTrue("no target is left on the spell it passed over",
@@ -71,6 +104,8 @@ public class ParadoxOutcomeGateTest extends AITest {
     public void aBattlefieldReturnSpellOfAnotherNameGetsNoSureCast() {
         setUp();
         final Card rescue = inHand("Rescue");
+        AssertJUnit.assertTrue("precondition: the unfixed sureCast returned Rescue on this board: "
+                + gameStateToString(game), oldCodeReturned(rescue));
         AssertJUnit.assertNull("Rescue returns one permanent: it is not the sure cast",
                 ParadoxOutcome.sureCast(ai, abilitiesOf(rescue)));
     }
