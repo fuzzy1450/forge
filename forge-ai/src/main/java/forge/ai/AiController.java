@@ -181,6 +181,24 @@ public class AiController {
         failedCasts.put(key, game.getPhaseHandler().getTurn());
     }
 
+    /**
+     * A sure path's pick that could not be put on the stack earlier this turn: ComputerUtil.handlePlayingSpellAbility
+     * refuses it again before anything is moved or paid, and PlayerControllerAi.playChosenSpellAbility still answers
+     * true, so returning it keeps priority with the AI and the same path picks it again, up to PhaseHandler's 999
+     * plays, after which the AI passes. Refused here, the next path is asked instead. hasFailedToCast answers as it
+     * would at the cast, so a pick that has not failed is returned exactly as before.
+     */
+    private boolean refusedSurePick(final SpellAbility sa, final String path) {
+        // the cast's own test (ComputerUtil.handlePlayingSpellAbility) is made for a play that is neither a copy nor a trigger
+        if (sa.isCopied() || sa.isTrigger() || !hasFailedToCast(sa)) {
+            return false;
+        }
+        if (forge.ai.simulation.RefusedPlayCensus.ON) {
+            forge.ai.simulation.RefusedPlayCensus.site(player, path);
+        }
+        return true;
+    }
+
     public boolean hasFailedToCast(final SpellAbility sa) {
         if (failedCasts.isEmpty()) {
             return false;
@@ -3408,11 +3426,11 @@ public class AiController {
 
         if (flatMc) {
             final SpellAbility vault = VaultLoop.sureCast(player, saList);
-            if (vault != null) {
+            if (vault != null && !refusedSurePick(vault, "vault")) {
                 return vault; // Time Vault and what untaps it: an extra turn every turn, no rollouts needed
             }
             final SpellAbility oracle = ConsultationWin.sureCast(player, saList);
-            if (oracle != null) {
+            if (oracle != null && !refusedSurePick(oracle, "consultation")) {
                 return oracle; // Thassa's Oracle with Demonic Consultation in hand: cast it, the Consultation answers its trigger
             }
             final SpellAbility pileDraw = DoomsdayPile.sureDraw(player, saList);
@@ -3420,15 +3438,15 @@ public class AiController {
                 return pileDraw; // Doomsday has cut the library: draw through the pile to the Oracle
             }
             final SpellAbility will = WillReplay.sureCast(player, saList);
-            if (will != null) {
+            if (will != null && !refusedSurePick(will, "will")) {
                 return will; // Yawgmoth's Will with Time Walk, a Mox or Black Lotus in the graveyard
             }
             final SpellAbility orchard = OathTiming.sureCast(player);
-            if (orchard != null) {
+            if (orchard != null && !refusedSurePick(orchard, "oath")) {
                 return orchard; // Oath of Druids: the opponent is given a creature at its end step so that the upkeep trigger works
             }
             final SpellAbility dreadReturn = DreadReturnWin.sureCast(player, saList);
-            if (dreadReturn != null) {
+            if (dreadReturn != null && !refusedSurePick(dreadReturn, "dread-return")) {
                 return dreadReturn; // Oops! All Spells: the flashback of Dread Return brings the Oracle back to an empty library
             }
             final SpellAbility donateFinish = DonateCombo.sureFinish(player, saList);
@@ -3463,11 +3481,11 @@ public class AiController {
         if (flatMc && game.getStack().isEmpty()) {
             // Stiflenought: the Dreadnought is cast as soon as its Stifle can be paid for as well, without rollouts
             final SpellAbility blockGrant = FlatMonteCarloPicker.sureBlock(player, saList);
-            if (blockGrant != null) {
+            if (blockGrant != null && !refusedSurePick(blockGrant, "block")) {
                 return blockGrant; // flying, reach... for the creature that blocks the attacker well: now or never
             }
             final SpellAbility evasion = FlatMonteCarloPicker.sureEvasion(player, saList);
-            if (evasion != null) {
+            if (evasion != null && !refusedSurePick(evasion, "evasion")) {
                 return evasion; // menace, fear... for an attacker that the blockers would stop: the last moment before they are declared
             }
             final SpellAbility sureStifle = StifleCombo.sureCast(player, saList);
@@ -3475,11 +3493,11 @@ public class AiController {
                 return sureStifle;
             }
             final SpellAbility sure = deckPlan(player).combos.sureMadnessPlay(player, saList);
-            if (sure != null) {
+            if (sure != null && !refusedSurePick(sure, "madness")) {
                 return sure; // safe and sure: no rollouts needed
             }
             final SpellAbility cut = deckPlan(player).combos.sureCutPlay(player, saList);
-            if (cut != null) {
+            if (cut != null && !refusedSurePick(cut, "cut")) {
                 return cut; // the library cut with a finisher in place: no rollouts needed
             }
             if (deckPlan(player).combos.has(ComboPlan.Kind.TUTOR_STORM)) {

@@ -29,6 +29,7 @@ import forge.ai.PlayerControllerAi;
 import forge.ai.combo.ComboTable;
 import forge.ai.simulation.FlatMcGame;
 import forge.ai.simulation.FlatMcSeat;
+import forge.ai.simulation.RefusedPlayCensus;
 import forge.card.CardEdition;
 import forge.deck.Deck;
 import forge.deck.io.DeckSerializer;
@@ -631,6 +632,12 @@ public class GameRunner {
                     String wall = flatMcWallLine(spec, FlatMcGame.peek(scope));
                     if (wall != null) {
                         System.err.println(wall);
+                    }
+                    if (RefusedPlayCensus.ON) {
+                        // the refused-play census's line (-Dforge.d1.census.out); it catches its own failures
+                        RefusedPlayCensus.finish(scope, spec.seed(), spec.seats().size(),
+                                spec.seats().isEmpty() ? "" : String.valueOf(spec.seats().get(0).deckFile()), finished,
+                                error != null);
                     }
                 } finally {
                     SimScope.exit();

@@ -1,0 +1,127 @@
+package forge.ai.simulation;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.testng.AssertJUnit;
+import org.testng.annotations.Test;
+
+import forge.ai.AITest;
+import forge.ai.AiController;
+import forge.ai.PlayerControllerAi;
+import forge.game.Game;
+import forge.game.card.Card;
+import forge.game.phase.PhaseType;
+import forge.game.player.Player;
+import forge.game.spellability.SpellAbility;
+import forge.game.zone.ZoneType;
+
+/**
+ * The refused-play loop fix (MTG_DeckMaker's speedup round of 2026-11-29, D1): ParadoxOutcome.sureCast is Paradoxical
+ * Outcome's sure cast and no other card's. Before it, any hand spell returning a permanent "you control" to the hand
+ * matched (Peerless Recycling, whose targets are in the graveyard, Rescue, whose one target is on the battlefield),
+ * was cast with every returnable permanent as its target, was refused on the way to the stack, and was offered again
+ * at every priority until PhaseHandler's 999 plays ran out and the AI passed its main phase. The board is
+ * FlatMonteCarloVintageScenarioTest's Paradoxical Outcome board: five cheap artifacts, a library of 20.
+ */
+public class ParadoxOutcomeGateTest extends AITest {
+
+    private Game game;
+    private Player ai;
+
+    private void setUp() {
+        game = initAndCreateGame();
+        ai = game.getPlayers().get(1);
+        for (int i = 0; i < 20; i++) {
+            addCardToZone("Island", ai, ZoneType.Library);
+        }
+        addCards("Mountain", 3, ai);
+        addCards("Island", 2, ai);
+        addCards("Forest", 2, ai);
+        for (final String name : new String[] { "Sol Ring", "Mox Pearl", "Mox Jet", "Mox Ruby", "Mox Emerald" }) {
+            addCard(name, ai);
+        }
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai);
+        game.getAction().checkStateEffects(true);
+    }
+
+    private static List<SpellAbility> abilitiesOf(final Card... cards) {
+        final List<SpellAbility> list = new ArrayList<>();
+        for (final Card c : cards) {
+            list.addAll(c.getSpellAbilities());
+        }
+        return list;
+    }
+
+    private Card inHand(final String name) {
+        return addCardToZone(name, ai, ZoneType.Hand);
+    }
+
+    @Test
+    public void aGraveyardReturnSpellGetsNoSureCast() {
+        setUp();
+        final Card recycling = inHand("Peerless Recycling");
+        AssertJUnit.assertNull("Peerless Recycling is not Paradoxical Outcome\n" + gameStateToString(game),
+                ParadoxOutcome.sureCast(ai, abilitiesOf(recycling)));
+        AssertJUnit.assertTrue("no target is left on the spell it passed over",
+                recycling.getFirstSpellAbility().getTargets().isEmpty());
+    }
+
+    @Test
+    public void aBattlefieldReturnSpellOfAnotherNameGetsNoSureCast() {
+        setUp();
+        final Card rescue = inHand("Rescue");
+        AssertJUnit.assertNull("Rescue returns one permanent: it is not the sure cast",
+                ParadoxOutcome.sureCast(ai, abilitiesOf(rescue)));
+    }
+
+    @Test
+    public void theGateNamesTheCardItRefuses() {
+        setUp();
+        final Card recycling = inHand("Peerless Recycling");
+        final SpellAbility sa = recycling.getFirstSpellAbility();
+        sa.setActivatingPlayer(ai);
+        AssertJUnit.assertEquals(RefusedPlayCensus.Sure.NAME, ParadoxOutcome.refusal(ai, recycling, sa));
+        AssertJUnit.assertEquals("Paradoxical Outcome", ParadoxOutcome.CARD);
+    }
+
+    @Test
+    public void theCardItselfStillGetsItsSureCast() {
+        setUp();
+        final Card outcome = inHand(ParadoxOutcome.CARD);
+        final SpellAbility sa = ParadoxOutcome.sureCast(ai, abilitiesOf(outcome));
+        AssertJUnit.assertNotNull("five artifacts are five cards for one spell\n" + gameStateToString(game), sa);
+        AssertJUnit.assertSame(outcome, sa.getHostCard());
+        AssertJUnit.assertEquals("every artifact is a target", 5, sa.getTargets().getTargetCards().size());
+    }
+
+    @Test
+    public void anotherReturnSpellBeforeTheCardDoesNotHideIt() {
+        setUp();
+        final Card rescue = inHand("Rescue");
+        final Card outcome = inHand(ParadoxOutcome.CARD);
+        final SpellAbility sa = ParadoxOutcome.sureCast(ai, abilitiesOf(rescue, outcome));
+        AssertJUnit.assertNotNull(gameStateToString(game), sa);
+        AssertJUnit.assertSame("the scan goes on past the refused spell", outcome, sa.getHostCard());
+        AssertJUnit.assertTrue(rescue.getFirstSpellAbility().getTargets().isEmpty());
+    }
+
+    @Test
+    public void aCastThatFailedThisTurnIsNotOfferedAgain() {
+        setUp();
+        final Card outcome = inHand(ParadoxOutcome.CARD);
+        final SpellAbility first = ParadoxOutcome.sureCast(ai, abilitiesOf(outcome));
+        AssertJUnit.assertNotNull(gameStateToString(game), first);
+        final AiController brains = ((PlayerControllerAi) ai.getController()).getAi();
+        brains.noteFailedCast(AiController.castKey(first)); // what PlayerControllerAi.playWithRollback notes
+        AssertJUnit.assertTrue(brains.hasFailedToCast(first));
+        AssertJUnit.assertNull("a cast the stack refused this turn is not the sure cast again",
+                ParadoxOutcome.sureCast(ai, abilitiesOf(outcome)));
+        AssertJUnit.assertTrue("no target is left on the refused cast", first.getTargets().isEmpty());
+    }
+
+    @Test
+    public void theCensusIsOffInTests() {
+        AssertJUnit.assertFalse("-D" + RefusedPlayCensus.PROPERTY + " is not set under Maven", RefusedPlayCensus.ON);
+    }
+}
