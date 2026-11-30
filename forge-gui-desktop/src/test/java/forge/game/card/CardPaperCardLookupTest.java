@@ -297,6 +297,11 @@ public class CardPaperCardLookupTest extends AITest {
         count = assertCounted(count, "a print exclusion taken away");
         db.setPrintExclusion(null);
         Assert.assertEquals(CardDb.getChangeCount(), count, "no exclusion over none changes nothing");
+        // upstream's hidden cards (c8384ef1220) change what the pools and the faces answer; merge 2026-11-29
+        db.setHiddenCards(Set.of("Sol Ring"));
+        count = assertCounted(count, "hidden cards");
+        db.setHiddenCards(new HashSet<>());
+        count = assertCounted(count, "hidden cards taken away");
         db.initialize(false, false, false);
         count = assertCounted(count, "initialize");
         Assert.assertNotNull(db.getCard("Sol Ring"));

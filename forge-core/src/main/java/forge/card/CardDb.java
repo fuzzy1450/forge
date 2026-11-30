@@ -1368,6 +1368,7 @@ public final class CardDb implements ICardDatabase, IDeckGenPool {
     /** Leaves the named cards out of the card pools and face lists. Basic lands are never hidden. */
     public void setHiddenCards(Set<String> cardNames) {
         hiddenCards = cardNames;
+        noteChange(); // what the pools and the faces answer changes, so the kept lookups go (merge 2026-11-29)
     }
 
     private static volatile boolean exclusionsSuspended;
