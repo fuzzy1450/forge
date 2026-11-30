@@ -199,7 +199,20 @@ public enum AiProps {
     /** Winning samples a line needs before a win ends the search (1 is the floor: a value below 1 reads as 1). */
     FLAT_MC_WIN_CONFIRM_SAMPLES("3"),
     /** Whether a win in any round ends the search, not only a win in the first round (round 0). */
-    FLAT_MC_WIN_STOP_ANY_ROUND("false");
+    FLAT_MC_WIN_STOP_ANY_ROUND("false"),
+    // Search-budget rules (MTG_DeckMaker speedup round 2026-11-29, option D, re-fitted to upstream's search loop on
+    // 2026-11-30), all off by default: a profile without these keys searches as before. Each is read once per decision
+    // from the deciding seat's profile (FlatMonteCarloPicker.Config.fromProfile).
+    /** After the first round, a line whose first sample equals an earlier line's runs no more rollouts. */
+    FLAT_MC_MERGE_EQUAL_LINES("false"),
+    /** After the first round, stop when every first sample is at the value clamp with one sign. */
+    FLAT_MC_CLAMP_STOP("false"),
+    /** After the first round, stop when the leader leads every other racing line by more than this (0 = off); never
+     *  when the leader's first-round win failed its confirmation. Set it at least FLAT_MC_HEURISTIC_BONUS, or a stop
+     *  after one sample can keep the heuristic play over the leader. */
+    FLAT_MC_EARLY_STOP_LEAD("0"),
+    /** The game turn from which FLAT_MC_EARLY_STOP_LEAD applies (0 = from the start). */
+    FLAT_MC_EARLY_STOP_FROM_TURN("0");
     // Experimental features, must be promoted or removed after extensive testing and, ideally, defaulting
     // <-- There are no experimental options here -->
 

@@ -65,6 +65,12 @@ public final class FlatMonteCarloPicker {
     /** Terminal values, sized well above any ordinary {@link GameStateEvaluator} score (which is in the low thousands). */
     static final long WIN_VALUE = 20000;
     static final long LOSS_VALUE = -20000;
+    /**
+     * The clamp stop's threshold ({@link Config#clampStop}): a first sample at or beyond this, in absolute value, counts
+     * as at the value clamp (the values are clamped strictly inside {@link #WIN_VALUE}). The number the speedup round's
+     * replay used (MTG_DeckMaker probe lane price_special.py and probe-m price_old_options.py, NEAR).
+     */
+    static final long CLAMP_STOP_NEAR = 19800;
 
     /** Tests only: a line's sample in one round, in place of its rollout. */
     interface SampleSource {
@@ -340,6 +346,28 @@ public final class FlatMonteCarloPicker {
          * win in the first round (round 0) end it.
          */
         public boolean winStopAnyRound = false;
+        /**
+         * Search-budget rule (off by default): after the first round (round 0), a line whose first sample equals an
+         * earlier valued line's is merged into it. It runs no more rollouts and drops out of the race (it is pruned), so
+         * the shared sample count, the prune and the best-mean pick pass it over; the earlier line stands for both. The
+         * loyalty pick still reads it, as the full search would.
+         */
+        public boolean mergeEqualLines = false;
+        /**
+         * Search-budget rule (off by default): after the first round, the decision stops when every first sample is at
+         * the value clamp ({@link #CLAMP_STOP_NEAR}) with one sign: the game is decided whichever line is played.
+         */
+        public boolean clampStop = false;
+        /**
+         * Search-budget rule (0 = off): after the first round, the decision stops when the leader's mean (line 0 with
+         * its bonus, as the final pick counts it) is more than this above every other racing line's, unless the leader
+         * is a line whose first-round win failed its confirmation (a lucky win). Set it at least
+         * {@link #heuristicBonus}: below it, a stop after one sample can still keep line 0 over the leader, because the
+         * one-sample rule needs a gap of twice the bonus.
+         */
+        public int earlyStopLead = 0;
+        /** The game turn from which {@link #earlyStopLead} applies; before it the rule does nothing. */
+        public int earlyStopFromTurn = 0;
 
         public static Config fromProfile(final AiController ai, final Player player) {
             final Config cfg = new Config();
@@ -373,6 +401,10 @@ public final class FlatMonteCarloPicker {
             cfg.pruneMinSamples = intProp(ai, AiProps.FLAT_MC_PRUNE_MIN_SAMPLES, 2, MAX_SEARCH_RULE_SAMPLES);
             cfg.winConfirmSamples = intProp(ai, AiProps.FLAT_MC_WIN_CONFIRM_SAMPLES, 1, MAX_SEARCH_RULE_SAMPLES);
             cfg.winStopAnyRound = ai.getBoolProperty(AiProps.FLAT_MC_WIN_STOP_ANY_ROUND);
+            cfg.mergeEqualLines = ai.getBoolProperty(AiProps.FLAT_MC_MERGE_EQUAL_LINES);
+            cfg.clampStop = ai.getBoolProperty(AiProps.FLAT_MC_CLAMP_STOP);
+            cfg.earlyStopLead = intProp(ai, AiProps.FLAT_MC_EARLY_STOP_LEAD, 0, 1000000);
+            cfg.earlyStopFromTurn = intProp(ai, AiProps.FLAT_MC_EARLY_STOP_FROM_TURN, 0, 1000000);
             return cfg;
         }
 
@@ -692,12 +724,21 @@ public final class FlatMonteCarloPicker {
         // Lines a prune dropped on fewer than three paired samples, for the seat's tally; null at upstream's floor or
         // above, where none can be.
         final int[] prunesAtTwo = pruneFloor < PRUNE_MIN_SAMPLES ? new int[1] : null;
+        // The deciding seat's search-budget rules (option D) for this decision, read from its own profile like the
+        // settings above: all off unless the profile sets them. They act after round 0 only (the block after the
+        // prune).
+        final boolean mergeEqual = cfg.mergeEqualLines;
+        final boolean clampStop = cfg.clampStop;
+        final int earlyStopLead = Math.max(0, cfg.earlyStopLead);
+        final int earlyStopFromTurn = cfg.earlyStopFromTurn;
         final long[] sum = new long[n];
         final int[] count = new int[n];
         final boolean[] invalid = new boolean[n];
         final boolean[] pruned = new boolean[n];
         final boolean[] luckyWin = new boolean[n]; // won a sample, then failed to win with other hidden cards
         final long[][] vals = new long[n][maxRounds];
+        // Lines merged into an earlier line by the merge rule: null when the rule is off.
+        final boolean[] merged = mergeEqual ? new boolean[n] : null;
         int limitN = n; // how many lines this device can afford to compare, found out by timing the first rollout
         int evaluated = 0;
         int rollouts = 0;
@@ -820,6 +861,28 @@ public final class FlatMonteCarloPicker {
                     prunesAtTwo[0] = 0;
                 }
             }
+            if (r == 0 && (merged != null || clampStop || earlyStopLead > 0)) {
+                // The search-budget rules, once round 0 is complete (a round-0 win that confirms has returned already,
+                // and a round cut short by the clock or memory has left the loop), in the order of the speedup round's
+                // replay (probe-m price_old_options.py): merge, then the clamp stop, then the early stop. A stop leaves
+                // the loop, and the final pick, the override test, the loyalty pick and the veto run on the samples
+                // taken, as after a full search. None of them runs when its setting is off.
+                if (merged != null) {
+                    final int m = mergeEqualLines(vals, count, invalid, pruned, merged, evaluated);
+                    if (m > 0) {
+                        noteBudgetRule(player, m, false, false); // counted apart from the pruned lines
+                    }
+                }
+                if (clampStop && allAtClamp(vals, count, invalid, evaluated)) {
+                    noteBudgetRule(player, 0, true, false);
+                    break; // the game is decided whichever line is played
+                }
+                if (earlyStopLead > 0 && player.getGame().getPhaseHandler().getTurn() >= earlyStopFromTurn
+                        && leadsBy(sum, count, invalid, pruned, luckyWin, evaluated, bonus0, earlyStopLead)) {
+                    noteBudgetRule(player, 0, false, true);
+                    break; // one line is clearly ahead, and its lead is not a lucky win's
+                }
+            }
         }
 
         final long elapsed = FlatMcGame.nanoTime() - start;
@@ -840,7 +903,7 @@ public final class FlatMonteCarloPicker {
             for (int c = 0; c < evaluated; c++) {
                 System.err.println("\t[flatmc " + mode + "] " + cands.get(c) + ": n=" + count[c] + " mean="
                         + (count[c] == 0 ? "-" : String.valueOf(sum[c] / count[c])) + (invalid[c] ? " INVALID" : "")
-                        + (pruned[c] ? " pruned" : "") + " values=" + Arrays.toString(Arrays.copyOf(vals[c], count[c])));
+                        + (merged != null && merged[c] ? " merged" : pruned[c] ? " pruned" : "") + " values=" + Arrays.toString(Arrays.copyOf(vals[c], count[c])));
             }
         }
         // Only lines still in the race can win: a pruned line was behind when it stopped, and its few samples must not
@@ -943,6 +1006,18 @@ public final class FlatMonteCarloPicker {
         }
     }
 
+    /**
+     * A search-budget rule of {@code player}'s decision fired: {@code merges} lines merged, the clamp stop or the early
+     * stop, counted in the seat's tally under a bound scope. Never called while the rules are off.
+     */
+    private static void noteBudgetRule(final Player player, final int merges, final boolean clampStop,
+                                       final boolean leadStop) {
+        final FlatMcGame st = FlatMcGame.current();
+        if (st != null) {
+            st.noteBudgetRule(player.getId(), merges, clampStop, leadStop);
+        }
+    }
+
     /** {@code player}'s decision stopped at its budget: counted in the seat's tally under a bound scope. */
     private static void noteBudgetStop(final Player player) {
         final FlatMcGame st = FlatMcGame.current();
@@ -981,6 +1056,82 @@ public final class FlatMonteCarloPicker {
             total += values[i];
         }
         return n == 0 ? 0 : (double) total / n;
+    }
+
+    /**
+     * The merge rule, after the first round: every line whose first sample equals the first sample of an earlier
+     * valued line is marked merged and dropped from the race (pruned), so it runs no more rollouts and the best-mean
+     * pick passes it over.
+     *
+     * @return how many lines were merged
+     */
+    static int mergeEqualLines(final long[][] vals, final int[] count, final boolean[] invalid, final boolean[] pruned,
+                               final boolean[] merged, final int candidates) {
+        int done = 0;
+        for (int c = 1; c < candidates; c++) {
+            if (invalid[c] || pruned[c] || count[c] == 0) {
+                continue;
+            }
+            for (int e = 0; e < c; e++) {
+                if (!invalid[e] && count[e] > 0 && vals[e][0] == vals[c][0]) {
+                    merged[c] = true;
+                    pruned[c] = true;
+                    done++;
+                    break;
+                }
+            }
+        }
+        return done;
+    }
+
+    /**
+     * The clamp stop's test, after the first round, on the first samples only (a win's confirm samples are not samples
+     * of the line): there is at least one, and every one is at or above {@link #CLAMP_STOP_NEAR}, or every one is at or
+     * below its negative.
+     */
+    static boolean allAtClamp(final long[][] vals, final int[] count, final boolean[] invalid, final int candidates) {
+        boolean any = false;
+        long min = Long.MAX_VALUE;
+        long max = Long.MIN_VALUE;
+        for (int c = 0; c < candidates; c++) {
+            if (invalid[c] || count[c] == 0) {
+                continue;
+            }
+            any = true;
+            min = Math.min(min, vals[c][0]);
+            max = Math.max(max, vals[c][0]);
+        }
+        return any && (min >= CLAMP_STOP_NEAR || max <= -CLAMP_STOP_NEAR);
+    }
+
+    /**
+     * The early stop's test: among the lines still racing (valued, not invalid, not pruned or merged), with line 0's
+     * bonus added as the final pick adds it, there are two or more, the highest mean is more than {@code margin} above
+     * the second highest, and the line with the highest mean is not a lucky win ({@code lucky}, null for none: a line
+     * whose first-round win failed its confirmation). On equal highest means the earlier line is the leader, and the
+     * gap is 0, so nothing stops.
+     */
+    static boolean leadsBy(final long[] sum, final int[] count, final boolean[] invalid, final boolean[] pruned,
+                           final boolean[] lucky, final int candidates, final int heuristicBonus, final int margin) {
+        int racing = 0;
+        int leader = -1;
+        double first = Double.NEGATIVE_INFINITY;
+        double second = Double.NEGATIVE_INFINITY;
+        for (int c = 0; c < candidates; c++) {
+            if (invalid[c] || pruned[c] || count[c] == 0) {
+                continue;
+            }
+            racing++;
+            final double mean = (double) sum[c] / count[c] + (c == 0 ? heuristicBonus : 0);
+            if (mean > first) {
+                second = first;
+                first = mean;
+                leader = c;
+            } else if (mean > second) {
+                second = mean;
+            }
+        }
+        return racing >= 2 && first - second > margin && (lucky == null || !lucky[leader]);
     }
 
     /** Samples, each with other hidden cards, that a line has to win before it ends the search at once. */

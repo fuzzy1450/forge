@@ -116,6 +116,13 @@ public final class FlatMcGame {
         /** Searches a win ended that was first seen in a round after the first (a profile's win stop in any round);
          *  written only when non-zero. */
         public long lateWinStops;
+        /** Lines the merge rule (a search-budget rule, off by default) dropped; written only when non-zero. */
+        public long mergedLines;
+        /** Decisions the clamp stop (a search-budget rule, off by default) ended; written only when non-zero. */
+        public long clampStops;
+        /** Decisions the early stop on a lead (a search-budget rule, off by default) ended; written only when
+         *  non-zero. */
+        public long leadStops;
 
         /** {@link #rollouts} when the seat's previous decision was noted. */
         private long rolloutsAtLastDecision;
@@ -129,7 +136,8 @@ public final class FlatMcGame {
          * The seat's record: {@link #TALLY_KEYS} in order, every value a count, a boolean, a map of counts or the
          * 64-hex SHA-256 of the seat's folds; {@code game_cap_turn} is null until the cap first refuses. After them,
          * and only when non-zero, the search rules' counts: {@code prunes_at_two}, {@code quick_win_stops} and
-         * {@code late_win_stops}, none of which a seat on the default rules can have, so such a seat writes exactly
+         * {@code late_win_stops}, then the search-budget rules' counts: {@code merged_lines}, {@code clamp_stops} and
+         * {@code lead_stops}, none of which a seat on the default rules can have, so such a seat writes exactly
          * {@link #TALLY_KEYS}.
          */
         public Map<String, Object> toRecord() {
@@ -162,6 +170,15 @@ public final class FlatMcGame {
             }
             if (lateWinStops != 0) {
                 rec.put("late_win_stops", lateWinStops);
+            }
+            if (mergedLines != 0) {
+                rec.put("merged_lines", mergedLines);
+            }
+            if (clampStops != 0) {
+                rec.put("clamp_stops", clampStops);
+            }
+            if (leadStops != 0) {
+                rec.put("lead_stops", leadStops);
             }
             return rec;
         }
@@ -309,6 +326,19 @@ public final class FlatMcGame {
         }
         if (lateWin) {
             t.lateWinStops++;
+        }
+    }
+
+    /** One of player {@code playerId}'s decisions had {@code merges} lines merged, or was ended by the clamp stop or
+     *  the early stop (the search-budget rules). The picker calls it only when one of them is set. */
+    void noteBudgetRule(final int playerId, final int merges, final boolean clampStop, final boolean leadStop) {
+        final Tally t = tally(playerId);
+        t.mergedLines += merges;
+        if (clampStop) {
+            t.clampStops++;
+        }
+        if (leadStop) {
+            t.leadStops++;
         }
     }
 
