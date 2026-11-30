@@ -43,6 +43,7 @@ import forge.game.replacement.ReplacementResult;
 import forge.game.replacement.ReplacementType;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellPermanent;
+import forge.game.staticability.AffectedSetMemo;
 import forge.game.staticability.StaticAbility;
 import forge.game.staticability.StaticAbilityCountersRemain;
 import forge.game.staticability.StaticAbilityContinuous;
@@ -1152,6 +1153,9 @@ public class GameAction {
 
         final Map<StaticAbility, CardCollectionView> affectedPerAbility = Maps.newHashMap();
         for (final StaticAbilityLayer layer : StaticAbilityLayer.CONTINUOUS_LAYERS) {
+            // exact round item L1: this layer pass's memo of affected cards (ABILITIES, CHARACTERISTIC, SETPT),
+            // null for the old code (-Dforge.exact.off=L1, or another layer); dropped with the pass
+            final AffectedSetMemo l1 = ExactShadow.off(ExactShadow.L1) || !AffectedSetMemo.serves(layer) ? null : new AffectedSetMemo();
             List<StaticAbility> toAdd = Lists.newArrayList();
             List<StaticAbility> staticsForLayer = Lists.newArrayList();
             for (StaticAbility stAb : staticAbilities) {
@@ -1164,13 +1168,17 @@ public class GameAction {
                 StaticAbility stAb = staticsForLayer.get(0);
                 // dependency with CDA seems unlikely
                 if (!stAb.isCharacteristicDefining()) {
-                    stAb = findStaticAbilityToApply(layer, staticsForLayer, preList, affectedPerAbility, dependencies);
+                    stAb = findStaticAbilityToApply(layer, staticsForLayer, preList, affectedPerAbility, dependencies, l1);
                 }
                 staticsForLayer.remove(stAb);
                 final CardCollectionView previouslyAffected = affectedPerAbility.get(stAb);
                 final CardCollectionView affectedHere;
                 if (previouslyAffected == null) {
-                    affectedHere = stAb.applyContinuousAbilityBefore(layer, enteringWith != null && enteringWith.contains(stAb.getHostCard()) ? CardCollection.EMPTY : preList);
+                    if (l1 == null) {
+                        affectedHere = stAb.applyContinuousAbilityBefore(layer, enteringWith != null && enteringWith.contains(stAb.getHostCard()) ? CardCollection.EMPTY : preList);
+                    } else {
+                        affectedHere = l1.applyBefore(stAb, layer, enteringWith != null && enteringWith.contains(stAb.getHostCard()) ? CardCollection.EMPTY : preList);
+                    }
                     if (affectedHere != null) {
                         affectedPerAbility.put(stAb, affectedHere);
                     }
@@ -1305,7 +1313,8 @@ public class GameAction {
     }
 
     private StaticAbility findStaticAbilityToApply(StaticAbilityLayer layer, List<StaticAbility> staticsForLayer, CardCollectionView preList, Map<StaticAbility, CardCollectionView> affectedPerAbility,
-                                                   Table<StaticAbility, StaticAbility, Set<StaticAbilityLayer>> dependencies) {
+                                                   Table<StaticAbility, StaticAbility, Set<StaticAbilityLayer>> dependencies,
+                                                   AffectedSetMemo l1) {
         StaticAbility first = staticsForLayer.get(0);
         if (staticsForLayer.size() == 1) {
             return first;
@@ -1332,7 +1341,11 @@ public class GameAction {
             boolean compareAffected = false;
             CardCollectionView affectedHere = affectedPerAbility.get(stAb);
             if (affectedHere == null) {
-                affectedHere = StaticAbilityContinuous.getAffectedCards(stAb, preList);
+                if (l1 == null) {
+                    affectedHere = StaticAbilityContinuous.getAffectedCards(stAb, preList);
+                } else {
+                    affectedHere = l1.affected(stAb, preList);
+                }
                 compareAffected = true;
             }
             Iterable<Object> effectResults = generateContinuousEffectChanges(layer, stAb);
@@ -1345,7 +1358,11 @@ public class GameAction {
                 boolean removeFull = true;
                 CardCollectionView affectedOther = affectedPerAbility.get(otherStAb);
                 if (affectedOther == null) {
-                    affectedOther = otherStAb.applyContinuousAbilityBefore(layer, preList);
+                    if (l1 == null) {
+                        affectedOther = otherStAb.applyContinuousAbilityBefore(layer, preList);
+                    } else {
+                        affectedOther = l1.applyBefore(otherStAb, layer, preList);
+                    }
                     if (affectedOther == null) {
                         // ability was removed
                         continue;
@@ -1361,7 +1378,12 @@ public class GameAction {
                 boolean dependency = exists != stAb.getHostCard().getStaticAbilities().contains(stAb);
                 // ...what it applies to...
                 if (!dependency && compareAffected) {
-                    CardCollectionView affectedAfterOther = StaticAbilityContinuous.getAffectedCards(stAb, preList);
+                    CardCollectionView affectedAfterOther;
+                    if (l1 == null) {
+                        affectedAfterOther = StaticAbilityContinuous.getAffectedCards(stAb, preList);
+                    } else {
+                        affectedAfterOther = l1.affected(stAb, preList);
+                    }
                     dependency = !Iterators.elementsEqual(affectedHere.iterator(), affectedAfterOther.iterator());
                 }
                 // ...or what it does to any of the things it applies to
