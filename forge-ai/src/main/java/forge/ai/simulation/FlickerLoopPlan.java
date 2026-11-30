@@ -232,7 +232,11 @@ public final class FlickerLoopPlan {
         for (final Card c : ai.getLandsInPlay()) {
             sources += c.getManaAbilities().isEmpty() ? 0 : 1;
         }
-        if (Math.min(lands, sources) <= cost) {
+        // a big mana source's untapper (a Deceiver Exarch next to a Gilded Lotus, upstream 3d575a6745b) brings back the
+        // source's mana, not lands, so the land count caps a land untapper alone (merge 2026-11-29: with two Islands the
+        // cap stopped the Lotus loop that pays for a Fireball's {R})
+        final int back = untapsMana(untapper) > 0 ? lands : Math.min(lands, sources);
+        if (back <= cost) {
             return null; // the lands that come back do not pay for the flicker
         }
         if (flickerSpell && ai.getSpellsCastThisTurn() >= LIMIT) {
