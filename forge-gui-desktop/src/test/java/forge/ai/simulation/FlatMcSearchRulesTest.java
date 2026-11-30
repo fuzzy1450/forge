@@ -59,6 +59,12 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
     /** Line 1 wins from round 1 on (its confirm samples too), not in round 0. */
     private static final FlatMonteCarloPicker.SampleSource WINS_FROM_ROUND_1 = (line, round) ->
             line == 1 && round >= 1 ? W : 1000L + 10 * line;
+    /** Line 0 is 100 behind line 1 in every round; line 2 is level with line 1 in round 0 and 200 behind it after. */
+    private static final FlatMonteCarloPicker.SampleSource ONE_NOW_ONE_LATER = (line, round) ->
+            line == 1 ? 1100L : line == 0 ? 1000L : round == 0 ? 1100L : 900L;
+    /** Line 1 wins in each of the six rounds (0 to 5) and in none of its confirm samples (rounds 7 and 8). */
+    private static final FlatMonteCarloPicker.SampleSource WINS_EVERY_ROUND_NEVER_CONFIRMED = (line, round) ->
+            line == 1 && round <= 5 ? W : 1000L + 10 * line;
 
     private static final String PRUNE2 = "MsTestPrune2";
     private static final String LIVE = "MsTestLiveSearch";
@@ -260,6 +266,23 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
         assertEquals(new ArrayList<>(three.keySet()), FlatMcGame.TALLY_KEYS);
     }
 
+    /**
+     * The prunes_at_two count takes only the lines dropped on fewer than three paired samples, and starts again at
+     * every prune. At floor 2, line 0 (100 behind in every round) is dropped after round 1 on two pairs, and line 2
+     * (level in round 0, 200 behind after it) only after round 2, on three: 3 + 3 + 2 rollouts, one prune at two,
+     * though the decision drops lines in two rounds. Floor 3 drops both after round 2 (9 rollouts) and counts none.
+     */
+    @Test
+    public void floorTwoCountsOnlyTheLinesDroppedOnTwoPairs() {
+        assertEquals(decideBy(floor(2), ONE_NOW_ONE_LATER).rollouts, 8);
+        assertEquals(decideBy(floor(3), ONE_NOW_ONE_LATER).rollouts, 9);
+        final Map<String, Object> two = recordAfter(37L, () -> decideBy(floor(2), ONE_NOW_ONE_LATER));
+        assertEquals(new ArrayList<>(two.keySet()), keysPlus("prunes_at_two"));
+        assertEquals(two.get("prunes_at_two"), 1L, "line 2 was dropped on three pairs: not a prune at two");
+        final Map<String, Object> three = recordAfter(38L, () -> decideBy(floor(3), ONE_NOW_ONE_LATER));
+        assertEquals(new ArrayList<>(three.keySet()), FlatMcGame.TALLY_KEYS);
+    }
+
     /** The floor alone: the win rules stay upstream's. */
     @Test
     public void floorTwoAloneKeepsUpstreamsWinRules() {
@@ -321,6 +344,41 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
         assertEquals(decide(anyRound(), BEHIND).rollouts, 9);
         assertEquals(decideBy(anyRound(), WINS_FROM_ROUND_0).rollouts, 4, "a round-0 win still needs three samples");
         assertEquals(decideBy(anyRound(), LUCKY_IN_ROUND_0).rollouts, 18 + 1);
+    }
+
+    /** A round-0 win under the stop in any round ends the search as upstream's does: no late win stop, no new key. */
+    @Test
+    public void anyRoundWritesNoLateStopForARoundZeroWin() {
+        final Map<String, Object> rec = recordAfter(39L, () -> decideBy(anyRound(), WINS_FROM_ROUND_0));
+        assertEquals(new ArrayList<>(rec.keySet()), FlatMcGame.TALLY_KEYS);
+    }
+
+    /**
+     * A mix no planned profile sets, documented as unsupported (MS1 review, finding MS-3): the stop in any round with
+     * a confirm count above 1. A line whose round-0 win failed its confirm sample, and which wins again in a later
+     * round, runs its confirm again, on the same confirm seed (round 7 here), so the second run can only fail the same
+     * way: one more rollout at every such win, here rounds 1 and 2, 10 + 2 = 12. With the defaults the confirm runs
+     * once (10 rollouts). The pin is deliberate: a change that skips the repeat (the confirm of a line already seen to
+     * be lucky) must change this test too. The prune floor (Prune2) and the live engine's search (LiveSearch, confirm
+     * 1: no confirm sample at all) never meet the repeat.
+     */
+    @Test
+    public void anyRoundWithAConfirmCountRepeatsAFailedConfirm() {
+        final List<String> asked = new ArrayList<>();
+        final Result any = decideBy(anyRound(), (line, round) -> {
+            asked.add(line + "@" + round);
+            return WINS_EVERY_ROUND_NEVER_CONFIRMED.sample(line, round);
+        });
+        assertEquals(any.rollouts, 12, String.valueOf(any));
+        assertEquals(asked.stream().filter("1@7"::equals).count(), 3L, String.valueOf(asked));
+        assertFalse(asked.contains("1@8"), String.valueOf(asked));
+        final List<String> upstream = new ArrayList<>();
+        final Result once = decideBy(cfg(), (line, round) -> {
+            upstream.add(line + "@" + round);
+            return WINS_EVERY_ROUND_NEVER_CONFIRMED.sample(line, round);
+        });
+        assertEquals(once.rollouts, 10, String.valueOf(once));
+        assertEquals(upstream.stream().filter("1@7"::equals).count(), 1L, String.valueOf(upstream));
     }
 
     // ------------------------------------------------------------------------------------------- all three
