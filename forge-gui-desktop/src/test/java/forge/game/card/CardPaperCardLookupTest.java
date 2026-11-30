@@ -281,7 +281,7 @@ public class CardPaperCardLookupTest extends AITest {
         rules.put(solRing.getName(), solRing);
 
         long count = CardDb.getChangeCount();
-        final CardDb db = new CardDb(rules, data.getEditions(), new HashSet<>());
+        final CardDb db = new CardDb(rules, data.getEditions());
         count = assertCounted(count, "the constructor");
         db.setCardArtPreference(true, false, false);
         count = assertCounted(count, "a new art preference");
