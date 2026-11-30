@@ -39,6 +39,7 @@ import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.staticability.StaticAbilityAssignCombatDamageAsUnblocked;
 import forge.game.trigger.TriggerType;
 import forge.game.zone.ZoneType;
+import forge.util.ExactShadow;
 import forge.util.IterableUtil;
 import forge.util.Localizer;
 import forge.util.collect.FCollection;
@@ -1033,6 +1034,76 @@ public class Combat {
     }
 
     public CombatLki saveLKI(Card lki) {
+        if (ExactShadow.off(ExactShadow.T2A)) {
+            return saveLKIScanned(lki);
+        }
+        // T2A (exact round, speedup plan 2026-11-29): the old code below scans the live map twice for an attacker,
+        // once in getBandOfAttacker and once more to learn whether that band came from the live map. The first scan
+        // already knows: it is the same scan of the same unchanged map, so the second finds a band exactly when the
+        // first did. Only that case is skipped; a band read from lkiCache still runs the second scan as before.
+        if (!lki.isLKI()) {
+            lki = CardCopyService.getLKICopy(lki);
+        }
+        FCollectionView<AttackingBand> attackersBlocked = null;
+        AttackingBand attackingBand = bandInLiveMap(lki); // getBandOfAttacker's first part, verbatim
+        final boolean inLiveMap = attackingBand != null;
+        if (!inLiveMap) {
+            CombatLki cached = lkiCache.get().get(lki).getCombatLKI(); // getBandOfAttacker's fallback, verbatim
+            attackingBand = cached == null || !cached.isAttacker ? null : cached.getFirstBand();
+        }
+        if (ExactShadow.ON) {
+            ExactShadow.sameIdentity(ExactShadow.T2A, attackingBand, getBandOfAttacker(lki));
+        }
+        final boolean isAttacker = attackingBand != null;
+        if (isAttacker) {
+            final boolean found;
+            if (inLiveMap) {
+                found = true;
+                if (ExactShadow.ON) {
+                    ExactShadow.hit(ExactShadow.T2A);
+                    ExactShadow.same(ExactShadow.T2A, found, liveMapHas(lki));
+                }
+            } else {
+                found = liveMapHas(lki);
+            }
+            if (!found) {
+                return null;
+            }
+        } else {
+            attackersBlocked = getAttackingBandsBlockedBy(lki);
+            if (attackersBlocked.isEmpty()) {
+                return null; // card was not even in combat
+            }
+        }
+        lkiCache.get().add(lki);
+        final FCollectionView<AttackingBand> relatedBands = isAttacker ? new FCollection<>(attackingBand) : attackersBlocked;
+        return new CombatLki(isAttacker, relatedBands);
+    }
+
+    /** getBandOfAttacker's scan of the live map, verbatim: the first band holding {@code c}, else null. */
+    private AttackingBand bandInLiveMap(final Card c) {
+        for (AttackingBand ab : attackedByBands.get().values()) {
+            if (ab.contains(c)) {
+                return ab;
+            }
+        }
+        return null;
+    }
+
+    /** saveLKI's second scan of the live map, verbatim: whether any band holds {@code c}. */
+    private boolean liveMapHas(final Card c) {
+        boolean found = false;
+        for (AttackingBand ab : attackedByBands.get().values()) {
+            if (ab.contains(c)) {
+                found = true;
+                break;
+            }
+        }
+        return found;
+    }
+
+    /** saveLKI as it was before T2A, untouched: run under -Dforge.exact.off=T2A, and by the item's test. */
+    CombatLki saveLKIScanned(Card lki) {
         if (!lki.isLKI()) {
             lki = CardCopyService.getLKICopy(lki);
         }

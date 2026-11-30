@@ -35,6 +35,7 @@ import forge.game.card.CardLists;
 import forge.game.card.CardPredicates;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
+import forge.util.ExactShadow;
 import forge.util.Expressions;
 import forge.util.Localizer;
 
@@ -129,8 +130,17 @@ public class TriggerChangesZone extends Trigger {
                 moved = (Card) runParams.get(AbilityKey.CardLKI);
             } else if ("Battlefield".equals(runParams.get(AbilityKey.Destination))) {
                 List<Card> etbLKI = moved.getController().getZone(ZoneType.Battlefield).getCardsAddedThisTurn(null);
-                etbLKI.sort(CardPredicates.compareByGameTimestamp());
-                moved = etbLKI.get(etbLKI.lastIndexOf(moved));
+                if (ExactShadow.off(ExactShadow.T1)) {
+                    etbLKI.sort(CardPredicates.compareByGameTimestamp());
+                    moved = etbLKI.get(etbLKI.lastIndexOf(moved));
+                } else {
+                    final Card found = latestEnteredOnePass(etbLKI, moved);
+                    if (ExactShadow.ON) {
+                        ExactShadow.hit(ExactShadow.T1);
+                        ExactShadow.sameIdentity(ExactShadow.T1, found, latestEnteredSorted(etbLKI, moved));
+                    }
+                    moved = found;
+                }
             }
 
             if (!matchesValidParam("ValidCard", moved)) {
@@ -188,6 +198,42 @@ public class TriggerChangesZone extends Trigger {
         }
 
         return true;
+    }
+
+    /**
+     * The entering card's state as performTest looked it up before the exact round (speedup plan 2026-11-29, T1):
+     * the list sorted by game timestamp (a stable sort), then the element at the last index equal to {@code moved}.
+     * Sorts {@code etbLKI} in place. Throws as that code throws: UnsupportedOperationException for an immutable empty
+     * list (List.of()), IndexOutOfBoundsException when no element equals {@code moved}.
+     */
+    public static Card latestEnteredSorted(final List<Card> etbLKI, final Card moved) {
+        etbLKI.sort(CardPredicates.compareByGameTimestamp());
+        return etbLKI.get(etbLKI.lastIndexOf(moved));
+    }
+
+    /**
+     * The same element as {@link #latestEnteredSorted} in one pass, without sorting: of the elements {@code e} with
+     * {@code moved.equals(e)}, the one with the largest game timestamp, ties to the later position in the list (what
+     * the last index after a stable ascending sort is). When none is equal it returns
+     * {@code latestEnteredSorted(etbLKI, moved)}, which throws exactly as the sorting code does on that list. Reads
+     * only the list's elements, their ids and timestamps; takes no id, draws nothing, keeps nothing.
+     */
+    public static Card latestEnteredOnePass(final List<Card> etbLKI, final Card moved) {
+        Card best = null;
+        long bestTimestamp = 0L;
+        for (final Card e : etbLKI) {
+            if (moved.equals(e)) {
+                final long t = e.getGameTimestamp();
+                if (best == null || t >= bestTimestamp) {
+                    best = e;
+                    bestTimestamp = t;
+                }
+            }
+        }
+        if (best == null) {
+            return latestEnteredSorted(etbLKI, moved);
+        }
+        return best;
     }
 
     /** {@inheritDoc} */

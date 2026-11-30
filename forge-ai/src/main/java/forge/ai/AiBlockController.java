@@ -45,6 +45,7 @@ import forge.game.trigger.Trigger;
 import forge.game.trigger.TriggerType;
 import forge.game.zone.ZoneType;
 import forge.util.AITimeoutTracker;
+import forge.util.ExactShadow;
 import forge.util.MyRandom;
 import forge.util.collect.FCollectionView;
 
@@ -517,11 +518,33 @@ public class AiBlockController {
                 List<Card> usableBlockersAsThird = new ArrayList<>(usableBlockers);
                 usableBlockersAsThird.remove(secondBlocker);
 
+                // exact round B1 (speedup 2026-11-29): the line below asks evaluateCreature(secondBlocker) once per
+                // third blocker, of the same card in the same state. The memo keeps the first answer, made where the
+                // old code makes its first call, for the rest of this second blocker. evaluateCreature draws no random
+                // number, takes no id and builds nothing on a repeat, and nothing between two uses writes what it reads
+                // (MTG_DeckMaker exact/b1/NOTES.md). The other two helpers stay as they were: they can draw.
+                int secondValueMemo = 0;
+                boolean secondValueKnown = false;
+
                 // loop over the remaining blockers in search of a good third blocker candidate
                 for (Card thirdBlocker : usableBlockersAsThird) {
                     final int additionalDamage3 = ComputerUtilCombat.dealsDamageAsBlocker(attacker, thirdBlocker);
                     final int absorbedDamage3 = ComputerUtilCombat.getEnoughDamageToKill(thirdBlocker, attacker.getNetCombatDamage(), attacker, true);
-                    final int addedValue3 = ComputerUtilCard.evaluateCreature(secondBlocker);
+                    final int addedValue3;
+                    if (ExactShadow.off(ExactShadow.B1)) {
+                        addedValue3 = ComputerUtilCard.evaluateCreature(secondBlocker);
+                    } else {
+                        if (!secondValueKnown) {
+                            secondValueMemo = ComputerUtilCard.evaluateCreature(secondBlocker);
+                            secondValueKnown = true;
+                        }
+                        addedValue3 = secondValueMemo;
+                        if (ExactShadow.ON) {
+                            ExactShadow.hit(ExactShadow.B1);
+                            ExactShadow.same(ExactShadow.B1, (long) addedValue3,
+                                    (long) ComputerUtilCard.evaluateCreature(secondBlocker));
+                        }
+                    }
                     final int netCombatDamage = attacker.getNetCombatDamage();
 
                     if ((damageNeeded > currentDamage || CombatUtil.getMinNumBlockersForAttacker(attacker, ai) > blockGang.size())
