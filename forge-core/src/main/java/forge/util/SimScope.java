@@ -37,6 +37,9 @@ public final class SimScope {
     private volatile boolean cancelled = false;
     /** The threads running a task adopted from this scope right now (see {@link #adopting}). */
     private final Set<Thread> adopted = ConcurrentHashMap.newKeySet();
+    /** The exact round's shadow tally for this game: null unless {@code -Dforge.exact.shadow=true}, when the runner
+     *  makes it at scope entry ({@link ExactShadow#attach}). Read and written by {@link ExactShadow} alone. */
+    ExactShadow.Tally exactShadow;
 
     /** Counters start where a fresh JVM's statics start: 0 for the pre-incremented {@code maxId}
      *  counters, -2 for {@code CombatView.nextId}. */
