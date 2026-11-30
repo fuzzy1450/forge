@@ -8,6 +8,7 @@ import org.testng.annotations.Test;
 import forge.game.Game;
 import forge.game.ability.ApiType;
 import forge.game.card.Card;
+import forge.game.card.CounterEnumType;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -45,6 +46,7 @@ public class DiscoveryFailedCastTest extends AITest {
             }
         }
         final Card jace = addCard("Jace Beleren", ai);
+        jace.setCounters(CounterEnumType.LOYALTY, 3); // on the battlefield with loyalty, as a cast planeswalker is
         game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai);
         game.getAction().checkStateEffects(true);
         SpellAbility plus = null;
