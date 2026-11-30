@@ -3272,6 +3272,9 @@ public final class FlatMonteCarloPicker {
     /** The loop behind both: {@code simAi} gets priority first; {@code passed}, if not null, has already passed. */
     private static void resolveInPriorityOrder(final Game simGame, final Player simAi, Player passed, final Config cfg,
                                                final int floor) {
+        // the entry counts toward the rollout's resolution cap, as resolveStack's and resolveOwnTop's do, and each
+        // resolution counts in TopResolver.resolveTop: a stack that loops ends in ResolutionCapReached at the cap
+        FlatMcGame.countResolution();
         int responses = 0;
         int manaActivations = 0;
         GameSimulator.TopResolver resolver = null;

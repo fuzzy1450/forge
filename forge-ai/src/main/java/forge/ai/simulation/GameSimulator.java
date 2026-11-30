@@ -463,6 +463,7 @@ public class GameSimulator {
         /** Resolves only the top object, then checks state based effects and adds what triggered. */
         public void resolveTop() {
             AITimeoutTracker.check();
+            FlatMcGame.countResolution(); // inside a Flat MC rollout under a scope, it counts toward the rollout's cap
             opponent.runWithController(() -> {
                 game.getStack().resolveStack();
                 game.getAction().checkStateEffects(false, allAffectedCards);

@@ -6,6 +6,7 @@ import static org.testng.Assert.assertNotEquals;
 import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.expectThrows;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -107,6 +108,38 @@ public class FlatMcCapsTest extends FlatMcTestBase {
         });
         assertEquals(seen[0], 3L, "resolveOwnTop: its entry and two passes");
         assertEquals(seen[1], 5L, "resolveStack: its entry and one pass more");
+    }
+
+    /**
+     * Since upstream #13087 (merged 2026-11-29) every rollout resolves its plays through
+     * FlatMonteCarloPicker.resolveWithResponses, whose loop (resolveInPriorityOrder) resolves one object at a time with
+     * GameSimulator.TopResolver. Both count toward the rollout's cap as resolveStack does, the loop's entry once and each
+     * resolution once: a stack that keeps resolving inside a rollout, here forty loots far past a cap of five, ends in
+     * ResolutionCapReached at the cap (the entry and four loots), instead of resolving on to the decision's deadline.
+     * Responses are off, as the shipped profiles pin them.
+     */
+    @Test
+    public void theResolutionCapStopsAStackResolvedWithResponses() {
+        fillLibrary(ai, 45);
+        final int aiAt = game.getPlayers().indexOf(ai);
+        cfg.opponentResponses = false;
+        final long[] seen = Scoped.under(new SimScope(15L), () -> {
+            final long[] counts = new long[2];
+            FlatMcGame.bracket(ai, 5, () -> {
+                final Tally t = FlatMcGame.current().tally(ai.getId());
+                final Game copy = new GameCopier(game).makeCopy();
+                final Player copyAi = copy.getPlayers().get(aiAt);
+                pushAbilities(copy, copyAi, 40);
+                expectThrows(FlatMcGame.ResolutionCapReached.class,
+                        () -> FlatMonteCarloPicker.resolveWithResponses(copy, copyAi, cfg, 0));
+                counts[0] = t.resolutions;
+                counts[1] = copy.getStack().size();
+                return 0L;
+            });
+            return counts;
+        });
+        assertEquals(seen[0], 5L, "the loop's entry and four resolutions reach the cap of five");
+        assertEquals(seen[1], 36L, "and the fifth loot is refused: thirty-six stay on the stack");
     }
 
     /**
