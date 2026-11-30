@@ -63,6 +63,8 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
     private static final String SPEED_C = "MsdTestSpeedC";
     private static final String OFF = "MsdTestAllOff";
     private static final String BAD = "MsdTestUnreadable";
+    private static final String PRUNE_ZD = "MsdTestPruneZD";
+    private static final String PRUNE_2D = "MsdTestPrune2D";
 
     private List<SpellAbility> plays;
 
@@ -85,7 +87,7 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
     public void noSamplesNoTestProfiles() throws Exception {
         FlatMonteCarloPicker.samplesForTest = null;
         final Map<String, Map<AiProps, String>> loaded = loadedProfiles();
-        for (final String name : List.of(SPEED_D, SPEED_C, OFF, BAD)) {
+        for (final String name : List.of(SPEED_D, SPEED_C, OFF, BAD, PRUNE_ZD, PRUNE_2D)) {
             loaded.remove(name);
         }
     }
@@ -620,5 +622,149 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
                 "no sample at all: no stop");
         assertTrue(FlatMonteCarloPicker.allAtClamp(new long[][] { { 19800, 0 } }, new int[] { 2 }, new boolean[1], 1),
                 "the first sample alone is read");
+    }
+
+    // ------------------------------------------------------------------------------------------- the fix round
+
+    /** Lines within 50 of each other in round 0, and 330 apart from round 1 on (line 1 at 1350, line 2 at 1020). */
+    private static final FlatMonteCarloPicker.SampleSource APART_FROM_ROUND_1 = (line, round) ->
+            line == 0 ? 1000L : line == 2 ? 1020L : round == 0 ? 1050L : 1350L;
+
+    /**
+     * The rules act after round 0 only (review finding DR-1). With the lead rule at 100 from the start, round 0 leaves
+     * no lead (1050 against 1020: 30), and the search asks exactly the samples the full search asks, every rule on or
+     * the lead alone, with no rule counted. Rules run after every round would stop it after round 1, at 6 rollouts:
+     * line 1's mean 1200 then leads line 2's 1020 by 180.
+     */
+    @Test
+    public void theRulesActAfterRoundZeroOnly() {
+        final List<String> full = asked(cfg(), APART_FROM_ROUND_1);
+        assertTrue(full.size() >= 9, String.valueOf(full));
+        assertEquals(asked(lead(100, 0), APART_FROM_ROUND_1), full);
+        assertEquals(asked(allOn(), APART_FROM_ROUND_1), full);
+        final Map<String, Object> rec = recordAfter(47L, () -> {
+            decideBy(lead(100, 0), APART_FROM_ROUND_1);
+            decideBy(allOn(), APART_FROM_ROUND_1);
+        });
+        assertEquals(new ArrayList<>(rec.keySet()), FlatMcGame.TALLY_KEYS, "no rule fired");
+    }
+
+    /**
+     * A stop's pick goes through the override test, as a full search's does (review finding DR-2). Bonus 80, line 0 the
+     * approved play, so its whole bonus. Every line at the clamp: 19800, 19900, 19850 stops after round 0, 3 rollouts;
+     * line 1 has the best mean (19900 against 19880 with the bonus), but on one sample a line must lead line 0 by twice
+     * the bonus (19960), so line 0 is kept. At 19800, 19999, 19850 (the review's values) line 1 clears that by 39 and
+     * is chosen: those values alone could not tell the rule from its absence.
+     */
+    @Test
+    public void aStopsPickGoesThroughTheOneSampleRule() {
+        final SpellAbility line0 = decide(cfg(), 2000, 1000, 1000).choice;
+        final SpellAbility line1 = decide(cfg(), 1000, 2000, 1000).choice;
+        assertNotSame(line0, line1);
+        final Config bonusClamp = clamp();
+        bonusClamp.heuristicBonus = 80;
+        final Result kept = decide(bonusClamp, 19800, 19900, 19850);
+        assertEquals(kept.rollouts, 3, String.valueOf(kept));
+        assertSame(kept.choice, line0, String.valueOf(kept));
+        assertEquals(kept.reason, "kept-heuristic");
+        final Result over = decide(bonusClamp, 19800, 19999, 19850);
+        assertEquals(over.rollouts, 3, String.valueOf(over));
+        assertSame(over.choice, line1, String.valueOf(over));
+        assertEquals(over.reason, "override");
+        final Map<String, Object> rec = recordAfter(48L, () -> decide(bonusClamp, 19800, 19900, 19850));
+        assertEquals(new ArrayList<>(rec.keySet()), keysPlus("clamp_stops"));
+    }
+
+    /** Line 1 wins in round 0 and its confirm sample (round 7) is 1000; lines 0 and 2 sit at 19900 and 19850. */
+    private static final FlatMonteCarloPicker.SampleSource LUCKY_AT_THE_CLAMP = (line, round) ->
+            line == 0 ? 19900L : line == 2 ? 19850L : round == 0 ? W : 1000L;
+
+    /**
+     * The clamp reads each line's round-0 sample only, never a confirm sample (review finding DR-3, the ruled "r0"
+     * reading): line 1's round-0 win is at the clamp and its failed confirm (1000) is not read, so the decision stops
+     * after round 0 with 4 rollouts (three lines and one confirm), one clamp stop counted. The lucky line is not chosen
+     * on its one sample: line 0 is kept. Without the clamp the search goes on.
+     */
+    @Test
+    public void theClampReadsRoundZeroNotTheConfirm() {
+        final SpellAbility line0 = decide(cfg(), 2000, 1000, 1000).choice;
+        final SpellAbility line1 = decide(cfg(), 1000, 2000, 1000).choice;
+        assertEquals(asked(clamp(), LUCKY_AT_THE_CLAMP), List.of("0@0", "1@0", "1@7", "2@0"));
+        final Result r = decideBy(clamp(), LUCKY_AT_THE_CLAMP);
+        assertEquals(r.rollouts, 4, String.valueOf(r));
+        assertNotSame(r.choice, line1, String.valueOf(r));
+        assertSame(r.choice, line0, String.valueOf(r));
+        assertEquals(r.reason, "kept-heuristic");
+        assertTrue(decideBy(cfg(), LUCKY_AT_THE_CLAMP).rollouts > 4, "off, the search goes on");
+        final Map<String, Object> rec = recordAfter(49L, () -> decideBy(clamp(), LUCKY_AT_THE_CLAMP));
+        assertEquals(new ArrayList<>(rec.keySet()), keysPlus("clamp_stops"));
+        assertEquals(rec.get("clamp_stops"), 1L);
+    }
+
+    private static String[] plus(final String first, final String... rest) {
+        final List<String> all = new ArrayList<>();
+        all.add(first);
+        all.addAll(List.of(rest));
+        return all.toArray(new String[0]);
+    }
+
+    /**
+     * D and Z on one seat (review finding DR-4), read from a profile of the tree profile PruneZD's lines: Z plus
+     * SpeedD's four, at turn 16. Lines 1 and 2 at 1100, line 0 at 1000: line 2 is merged after round 0, line 1 leads
+     * line 0 by exactly 100 (no lead stop), and Z drops line 0 after round 1 on its two equal differences: 3 + 2 = 5
+     * rollouts, one merge and one prune at two counted. D alone makes 7 (line 0 waits for the floor of 3), Z alone 14
+     * (lines 1 and 2 race on). At 1000, 1300, 1300 the lead stops the decision after round 0, before Z can act: 3.
+     */
+    @Test
+    public void dAndZOnOneSeat() throws Exception {
+        addProfile(PRUNE_ZD, plus("FLAT_MC_PRUNE_EQUAL_AT_TWO=true", SPEED_D_LINES));
+        setTurn(16);
+        profile(PRUNE_ZD);
+        final Config zd = cfg();
+        assertTrue(zd.pruneEqualAtTwo);
+        assertTrue(zd.mergeEqualLines);
+        assertTrue(zd.clampStop);
+        assertEquals(zd.earlyStopLead, 100);
+        assertEquals(zd.earlyStopFromTurn, 16);
+        assertEquals(zd.pruneMinSamples, 3);
+        final long[] twoEqual = { 1000, 1100, 1100 };
+        final Result both = decide(zd, twoEqual);
+        assertEquals(both.rollouts, 5, String.valueOf(both));
+        final Config dAlone = cfg();
+        dAlone.pruneEqualAtTwo = false;
+        assertEquals(decide(dAlone, twoEqual).rollouts, 7);
+        final Config zAlone = cfg();
+        zAlone.mergeEqualLines = false;
+        zAlone.clampStop = false;
+        zAlone.earlyStopLead = 0;
+        assertEquals(decide(zAlone, twoEqual).rollouts, 14);
+        assertSame(both.choice, decide(dAlone, twoEqual).choice);
+        final Map<String, Object> rec = recordAfter(56L, () -> decide(cfg(), twoEqual));
+        assertEquals(new ArrayList<>(rec.keySet()), keysPlus("prunes_at_two", "merged_lines"));
+        assertEquals(rec.get("prunes_at_two"), 1L);
+        assertEquals(rec.get("merged_lines"), 1L);
+        assertEquals(decide(cfg(), 1000, 1300, 1300).rollouts, 3);
+        final Map<String, Object> lead = recordAfter(57L, () -> decide(cfg(), 1000, 1300, 1300));
+        assertEquals(new ArrayList<>(lead.keySet()), keysPlus("merged_lines", "lead_stops"));
+    }
+
+    /**
+     * D at the prune floor of 2, read from a profile of the tree profile Prune2D's lines (review finding DR-4): at turn
+     * 16 the merge (5), the clamp stop (3) and the lead stop (3) act as at floor 3, and lines never 25 apart race all
+     * six rounds (18).
+     */
+    @Test
+    public void dAtFloorTwo() throws Exception {
+        addProfile(PRUNE_2D, plus("FLAT_MC_PRUNE_MIN_SAMPLES=2", SPEED_D_LINES));
+        setTurn(16);
+        profile(PRUNE_2D);
+        final Config d2 = cfg();
+        assertEquals(d2.pruneMinSamples, 2);
+        assertTrue(d2.mergeEqualLines);
+        assertFalse(d2.pruneEqualAtTwo);
+        assertEquals(decide(d2, 1000, 1100, 1100).rollouts, 5);
+        assertEquals(decide(d2, 19900, 19850, 19800).rollouts, 3);
+        assertEquals(decide(d2, 1000, 1300, 1150).rollouts, 3);
+        assertEquals(decide(d2, CLOSE).rollouts, 18);
     }
 }
