@@ -4493,11 +4493,24 @@ public class AiController {
                 || HandAbilities.isDiscoverable(player, sa)))) {
             return false; // a tutor with something to find is a play for the rollouts to weigh, in every mode
         }
+        final boolean legal;
         try {
-            return sa.canPlay() && ComputerUtilCost.canPayCost(sa, player, false);
+            legal = sa.canPlay() && ComputerUtilCost.canPayCost(sa, player, false);
         } catch (final RuntimeException e) {
             return false;
         }
+        // D1, H10: a play that could not be put on the stack earlier this turn is refused again at the cast
+        // (ComputerUtil.handlePlayingSpellAbility), but its opinion here is CantPlayAi, which the refusal switch above
+        // lets through: discovered, the rollouts credited it and the search chose it again, 494 times in one turn for a
+        // planeswalker's ability. Asked last, after the same calls as before, so a play that has not failed is judged
+        // exactly as it was; the cast's own condition (not a copy, not a trigger).
+        if (legal && !sa.isCopied() && !sa.isTrigger() && hasFailedToCast(sa)) {
+            if (forge.ai.simulation.RefusedPlayCensus.ON) {
+                forge.ai.simulation.RefusedPlayCensus.site(player, "discovery");
+            }
+            return false;
+        }
+        return legal;
     }
 
     // the life the ability's own cost pays (its PayLife parts), as ComputerUtilCost.checkLifeCost reads it

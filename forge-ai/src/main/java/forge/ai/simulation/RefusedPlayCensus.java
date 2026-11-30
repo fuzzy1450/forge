@@ -22,7 +22,8 @@ import forge.util.SimScope;
  * <p>Counted: the casts {@link ParadoxOutcome#sureCast} found castable ({@code offered}: what it returned before the
  * fix), how many it returns now, how many the name gate refused (with the refused cards' names, at most
  * {@link #MAX_NAMES}), how many the failed-cast test refused and how many the target-count test refused; and per sure
- * path of AiController.getSpellAbilityToPlay, how many picks its failed-cast test refused. Each count is split in two:
+ * path of AiController.getSpellAbilityToPlay, how many picks its failed-cast test refused, and under "discovery" the
+ * plays AiController.isLegalDiscovery refused for the same reason. Each count is split in two:
  * the real game's and the rollouts' copies' ({@link forge.game.Game#isSimulationCopy}).
  *
  * <p>Off (the property unset), every site tests {@link #ON} and nothing else runs: no state, no allocation. On, the
