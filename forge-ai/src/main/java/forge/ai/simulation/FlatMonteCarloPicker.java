@@ -128,6 +128,16 @@ public final class FlatMonteCarloPicker {
         }
     }
 
+    /**
+     * Whether {@code e} is one of a rollout's own stops, which a catch of RuntimeException outside the picker must let
+     * through: a playout past its decision's limit ({@link RolloutTooSlow}) or past its resolution cap
+     * ({@link FlatMcGame.ResolutionCapReached}). The decision's deadline, AITimeoutTracker.Expired, is the third such
+     * exception; it is public, so a catch names it itself.
+     */
+    public static boolean isRolloutStop(final RuntimeException e) {
+        return e instanceof RolloutTooSlow || e instanceof FlatMcGame.ResolutionCapReached;
+    }
+
     private static void checkRolloutDeadline() {
         if (SimScope.current() != null) {
             return; // the deadline is one static every game in the JVM shares; a playout is bounded by its play count
