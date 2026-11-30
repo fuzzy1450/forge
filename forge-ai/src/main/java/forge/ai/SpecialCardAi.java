@@ -34629,9 +34629,10 @@ public class SpecialCardAi {
     // choosePreferredDefenderPlayer. The resolution needs nothing: the root has no AILogic, so the
     // caster's four picks are the stock tutor pick (no shared scratch read), and the targeted opponent's
     // two are the stock Graveyard-destination pick, its getBestAI: the adversarial one.
-    // This floor (32B1) is asked from ChangeZoneAi.checkApiLogic, after the per-game cardsToChoose()
-    // clear A reached at every consult (the scratch an Intuition resolution reads; both carriers run
-    // Intuition) and only after the stock hiddenOriginCanPlayAI, called first and unchanged, approved.
+    // This floor (32B1) is asked from ChangeZoneAi.checkApiLogic, after the PLANNED_FETCHES clear A
+    // reached at every consult (the player's plan an Intuition resolution reads, a per-game scratch before
+    // upstream #13119 was merged on 2026-11-29; both carriers run Intuition) and only after the stock
+    // hiddenOriginCanPlayAI, called first and unchanged, approved.
     // worthSearching declines, cheapest check first:
     // - F1: a library under SEARCHED + LIBRARY_KEEP: four cards leave it and at least four must stay
     //   (DrawAi's own self-draw refusal, numCards >= library - 3);
