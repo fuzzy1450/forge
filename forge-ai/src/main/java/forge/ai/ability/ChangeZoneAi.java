@@ -4,6 +4,7 @@ import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Multiset;
+import com.google.common.collect.Sets;
 
 import forge.ai.*;
 import forge.ai.combo.ComboExecute;
@@ -13,6 +14,7 @@ import forge.card.CardType;
 import forge.card.MagicColor;
 import forge.card.mana.ManaCostShard;
 import forge.game.Game;
+import forge.game.GameActionUtil;
 import forge.game.GameEntity;
 import forge.game.GameObject;
 import forge.game.ability.AbilityKey;
@@ -20,8 +22,10 @@ import forge.game.ability.AbilityUtils;
 import forge.game.ability.ApiType;
 import forge.game.card.*;
 import forge.game.combat.Combat;
+import forge.game.combat.CombatUtil;
 import forge.game.cost.*;
 import forge.game.keyword.Keyword;
+import forge.game.keyword.KeywordInterface;
 import forge.game.mana.ManaCostBeingPaid;
 import forge.game.phase.PhaseHandler;
 import forge.game.phase.PhaseType;
@@ -31,14 +35,16 @@ import forge.game.player.PlayerPredicates;
 import forge.game.spellability.AbilitySub;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.TargetRestrictions;
+import forge.game.staticability.StaticAbility;
+import forge.game.staticability.StaticAbilityCantBeCast;
 import forge.game.staticability.StaticAbilityDisableTriggers;
+import forge.game.staticability.StaticAbilityMode;
 import forge.game.staticability.StaticAbilityMustTarget;
 import forge.game.trigger.Trigger;
 import forge.game.trigger.TriggerType;
 import forge.game.zone.ZoneType;
 import forge.util.Aggregates;
 import forge.util.MyRandom;
-import forge.util.SimScope;
 import forge.util.collect.FCollectionView;
 
 import org.apache.commons.lang3.StringUtils;
@@ -54,21 +60,6 @@ public class ChangeZoneAi extends SpellAbilityAi {
      * idea to re-factor ChangeZoneAi into more specific effects since it is really doing
      * too much: blink/bounce/exile/tutor/Raise Dead/Surgical Extraction/......
      */
-
-    // multipleCardsToChoose is used by Intuition and can be adapted to be used by other
-    // cards where multiple cards are chosen at the same time. The static is the GUI's; a
-    // simulated game keeps its own in its SimScope, so concurrent games never share one.
-    private static CardCollection multipleCardsToChoose = new CardCollection();
-
-    private static CardCollection cardsToChoose() {
-        SimScope s = SimScope.current();
-        if (s != null) {
-            return s.scratch(ChangeZoneAi.class, CardCollection::new);
-        }
-        // unbound under strict mode is a thread no game adopted: refused, never quietly the GUI's static
-        SimScope.requireUnboundAllowed("ChangeZoneAi.multipleCardsToChoose");
-        return multipleCardsToChoose;
-    }
 
     protected boolean willPayCosts(Player payer, SpellAbility sa, Cost cost, Card source) {
         if (SpecialCardAi.ChampionOfStraySouls.isOwnReanimate(payer, sa)) {
@@ -190,7 +181,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
             // below approves it from Main 2 on with no floor (our own Main 2 included, tapping the
             // mana kept up for counterspells). AI:RemoveDeck:All stripped the card before any
             // handler ran, so the stock path drew no random numbers for it; the evaluator is
-            // RNG-free. First, ahead of multipleCardsToChoose.clear(): in A the card never reached
+            // RNG-free. First, ahead of the PLANNED_FETCHES clear: in A the card never reached
             // that clear either. Play-effect casts (doTriggerNoCost -> hiddenTriggerAI) never come
             // here. Every other ChangeZone card takes exactly the path it took before this branch.
             return SpecialCardAi.LongTermPlans.consider(aiPlayer, sa);
@@ -203,7 +194,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
             // on turn 1, never checked for a cast from hand, and on any life total, because
             // LifeLoseAi.chkDrawback reads X before the cost's counter, so the first activation is
             // never life-checked. AI:RemoveDeck:All stripped the card before any handler ran, so
-            // the stock path drew no random numbers for it. Ahead of multipleCardsToChoose.clear(),
+            // the stock path drew no random numbers for it. Ahead of the PLANNED_FETCHES clear,
             // as Long-Term Plans: in A the card never reached that clear either, so a decline here
             // leaves no state. Every other ChangeZone card takes exactly the path it took before
             // this branch.
@@ -218,7 +209,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
             // stock path drew no random numbers for it; the evaluator is RNG-free. A non-owner (a
             // static "you may cast it" theft: Gonti, Thief of Sanity) declines here, RNG-free, as A's
             // filter refused it; Play-effect casts (Etali's attack trigger) and copies go through
-            // doTriggerNoCost and never reach checkApiLogic. Ahead of multipleCardsToChoose.clear(),
+            // doTriggerNoCost and never reach checkApiLogic. Ahead of the PLANNED_FETCHES clear,
             // as Long-Term Plans: in A the card never reached that clear either, so a decline leaves
             // no state. Every other ChangeZone card takes exactly the path it took before this branch.
             final Card host = sa.getHostCard();
@@ -241,7 +232,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
             // which is RNG-free. Everyone else's look at the card (an opponent's ReplaySpell probe of
             // our graveyard, a copy on the stack) and every Play-effect cast (doTriggerNoCost ->
             // hiddenTriggerAI, which never comes here) keeps the stock path. Ahead of
-            // multipleCardsToChoose.clear(), as Long-Term Plans: in A the card never reached that
+            // the PLANNED_FETCHES clear, as Long-Term Plans: in A the card never reached that
             // clear either, so a decline leaves no state. Every other ChangeZone card takes exactly
             // the path it took before this branch.
             return SpecialCardAi.VampiricTutor.consider(aiPlayer, sa);
@@ -258,7 +249,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
             // the root spell, by source, host or card-state name (Titan's Presence's idiom, so a
             // face-down exiled cast is judged here too, from its caster's own mana). Play-effect
             // casts and copies go through doTriggerNoCost and never reach checkApiLogic. Ahead of
-            // multipleCardsToChoose.clear(), as Long-Term Plans: in A the card never reached that
+            // the PLANNED_FETCHES clear, as Long-Term Plans: in A the card never reached that
             // clear either, so a decline leaves no state. Every other ChangeZone card takes exactly
             // the path it took before this branch.
             return SpecialCardAi.PrismaticEnding.consider(aiPlayer, sa);
@@ -275,13 +266,13 @@ public class ChangeZoneAi extends SpellAbilityAi {
             // doExileSpellLogic's top-only damage, destroy or sacrifice rule and the generic branch's
             // floorless exile for that cast only; Play-effect casts (doTriggerNoCost ->
             // knownOriginTriggerAI), copies and thefts keep the stock path below. Ahead of
-            // cardsToChoose().clear(), as Long-Term Plans: in A the card never reached that clear either,
+            // the PLANNED_FETCHES clear, as Long-Term Plans: in A the card never reached that clear either,
             // so a decline leaves no state. Every other ChangeZone card takes exactly the path it took
             // before this branch.
             return SpecialCardAi.MindbreakTrap.consider(aiPlayer, sa);
         }
 
-        cardsToChoose().clear();
+        AiCardMemory.clearMemorySet(aiPlayer, AiCardMemory.MemorySet.PLANNED_FETCHES);
 
         if ("Spelltwine".equals(ComputerUtilAbility.getAbilitySourceName(sa)) && !(sa instanceof AbilitySub)) {
             // Picks and targets both graveyard cards itself (the copies are
@@ -575,9 +566,9 @@ public class ChangeZoneAi extends SpellAbilityAi {
         }
 
         if (SpecialCardAi.GiftsUngiven.handles(sa)) {
-            // Dead-card batch 4, row 32: Gifts Ungiven. After cardsToChoose().clear() above, which A
-            // reached at every consult (the per-game scratch an Intuition resolution reads, and both
-            // carriers run Intuition), so a decline here leaves that scratch exactly as A left it. The
+            // Dead-card batch 4, row 32: Gifts Ungiven. After the PLANNED_FETCHES clear above, which A
+            // reached at every consult (the player's planned fetches an Intuition resolution reads, and both
+            // carriers run Intuition), so a decline here leaves that plan exactly as A left it. The
             // card has no AILogic, so the stock hidden-origin judgement below was its whole path: run it
             // first, unchanged, so a decline makes A's draws (none with one opponent;
             // choosePreferredDefenderPlayer's Aggregates.random in a pod), then the RNG-free floor
@@ -608,14 +599,14 @@ public class ChangeZoneAi extends SpellAbilityAi {
             } else if (aiLogic.equals("SorinVengefulBloodlord")) {
                 return SpecialCardAi.SorinVengefulBloodlord.consider(aiPlayer, sa);
             } else if (aiLogic.equals("Intuition")) {
-                // This logic only fills the multiple cards array, the decision to play is made
+                // This logic only plans the cards to fetch, the decision to play is made
                 // separately in hiddenOriginCanPlayAI later.
-                CardCollection chosen = cardsToChoose();
-                chosen.clear();
-                chosen.addAll(SpecialCardAi.Intuition.considerMultiple(aiPlayer, sa));
+                for (final Card c : SpecialCardAi.Intuition.considerMultiple(aiPlayer, sa)) {
+                    AiCardMemory.rememberCard(aiPlayer, c, AiCardMemory.MemorySet.PLANNED_FETCHES);
+                }
                 // Dead-card batch 4, row 9, part 9B1: Intuition. After the stock fill above, which A made at every
                 // consult (its test payments draw MyRandom), so a decline here has made exactly A's draws and leaves
-                // A's scratch. A declined every consult anyway, before Main 2 at hiddenOriginCanPlayAI's timing gate
+                // A's plan. A declined every consult anyway, before Main 2 at hiddenOriginCanPlayAI's timing gate
                 // and from Main 2 on at the sub's TargetingFailed, which 9A lifted. The floor
                 // (SpecialCardAi.IntuitionPile.worthSearching) is RNG-free: a library of seven or more, a search
                 // nobody else controls, limits or profits from. It sits inside canPlaySa, so its direct callers see
@@ -1183,6 +1174,8 @@ public class ChangeZoneAi extends SpellAbilityAi {
      * @return a {@link forge.game.card.Card} object.
      */
     private static Card basicManaFixing(final Player ai, List<Card> list) { // Search for a Basic Land
+        // with a Domain card around, the lands that add basic land types and make the colours the hand needs come first (#13125)
+        list = DomainLands.bestFetch(ai, list);
         final CardCollectionView combined = CardCollection.combine(ai.getCardsIn(ZoneType.Battlefield), ai.getCardsIn(ZoneType.Hand));
         final List<String> basics = new ArrayList<>();
 
@@ -1354,6 +1347,184 @@ public class ChangeZoneAi extends SpellAbilityAi {
         return any;
     }
 
+    /** A creature that could block one of the attackers being declared at its defender, exiled until the end step. */
+    private static boolean takesABlockerOutOfTheWay(final Player ai, final Card c, final PredictedAttack prediction) {
+        if (prediction != null) {
+            // as below, only the creatures of the player that is attacked block (and a teammate under shared team turns)
+            return c.isCreature() && c.getController().sharesTeamWith(prediction.defendingPlayer())
+                    && prediction.attackers().stream().anyMatch(attacker -> CombatUtil.canBlock(attacker, c));
+        }
+        final PhaseHandler ph = ai.getGame().getPhaseHandler();
+        final Combat combat = ph.getCombat();
+        if (!c.isCreature() || combat == null || !ph.is(PhaseType.COMBAT_DECLARE_ATTACKERS, ai)) {
+            return false;
+        }
+        for (final Card attacker : combat.getAttackers()) {
+            // in multiplayer only the creatures of the player that is attacked block (planeswalker and battle defenders
+            // are found through their controller), and under shared team turns (Two-Headed Giant, CR 805.10d) the teammates
+            final GameEntity defender = combat.getDefenderByAttacker(attacker);
+            final Player defendingPlayer = combat.getDefenderPlayerByAttacker(attacker);
+            if (defender != null && c.getController().sharesTeamWith(defendingPlayer) && CombatUtil.canBlock(attacker, c)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether every spell this returns to hand is the card of an opponent who can cast it again right away: the card goes back
+     * to its owner's hand, whoever cast it, and from there is paid with the mana (colors and cost changes included) that is
+     * still untapped now. Reprieve on a Noble Hierarch with plenty of Forests open only costs the player a little mana; against
+     * Counterspell with two Forests it counters.
+     */
+    private static boolean targetsSpellItsOwnerCanRecast(final SpellAbility sa) {
+        final Player ai = sa.getActivatingPlayer();
+        final List<SpellAbility> spells = new ArrayList<>();
+        for (final SpellAbility spell : sa.getTargets().getTargetSpells()) {
+            spells.add(spell);
+        }
+        for (final Card card : sa.getTargets().getTargetCards()) {
+            final SpellAbility spell = ai.getGame().getStack().getSpellMatchingHost(card);
+            if (spell != null) {
+                spells.add(spell);
+            }
+        }
+        if (spells.isEmpty()) {
+            return false;
+        }
+        for (final SpellAbility spell : spells) {
+            final Card card = spell.getHostCard();
+            if (card == null || spell.isCopied()) {
+                return false; // a copy is gone for good when it is returned
+            }
+            final Player owner = card.getOwner(); // not necessarily the one who cast it (cast from exile with Gonti)
+            if (!owner.isOpponentOf(ai) || !canCastAgain(card, owner)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether the owner could cast the card once it is back in hand. Judged on a copy placed there, as GameActionUtil does for
+     * an alternate host: the owner controls it, and what applies to cards in that hand applies to it (Omniscience). The spell on
+     * the stack is left as it is.
+     */
+    private static boolean canCastAgain(final Card card, final Player owner) {
+        final Game game = owner.getGame();
+        game.getTracker().freeze(); // this check should not update the view
+        try {
+            final Card returned = CardCopyService.getLKICopy(card);
+            returned.setController(owner, 0);
+            returned.setLastKnownZone(owner.getZone(ZoneType.Hand));
+            // "can't cast spells from anywhere other than their hands" must not see where it was cast from this time
+            returned.setCastFrom(owner.getZone(ZoneType.Hand));
+            returned.setCastSA(null);
+            returned.clearStaticChangedCardKeywords(false);
+            game.getAction().checkStaticAbilities(false, Sets.newHashSet(returned), new CardCollection(returned));
+            return hasCastableSpell(returned, owner);
+        } finally {
+            game.getAction().checkStaticAbilities(false);
+            game.getTracker().clearDelayed();
+            game.getTracker().unfreeze();
+        }
+    }
+
+    /**
+     * Whether any way of casting the card in hand is available: its spells, their alternative costs (Force of Will by exiling a
+     * blue card) and permissions to cast them. Card#getAllPossibleAbilities does not fit here, as the timing to check is the one
+     * after the card has come back.
+     */
+    private static boolean hasCastableSpell(final Card card, final Player caster) {
+        for (final SpellAbility spell : card.getSpellAbilities()) {
+            final ZoneType zone = spell.getRestrictions().getZone();
+            if (!spell.isSpell() || (zone != null && zone != ZoneType.Hand)) {
+                continue;
+            }
+            spell.setActivatingPlayer(caster);
+            spell.resetTargets(); // those of the spell on the stack say nothing about what casting it again costs
+            final List<SpellAbility> options = Lists.newArrayList(spell);
+            // this also checks the conditions of the alternative cost (the Swamp of Snuff Out)
+            options.addAll(GameActionUtil.getAlternativeCosts(spell, caster, false));
+            for (final SpellAbility option : options) {
+                for (final SpellAbility recast : withAdditionalCostChoices(option)) {
+                    recast.setActivatingPlayer(caster);
+                    if (recast.isSpell() && canCastWith(recast, card, caster)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * One ability per choice of an "as an additional cost, X or Y" spell, otherwise the ability itself.
+     * GameActionUtil#getAdditionalCostSpell drops every choice here, because the card is not in a zone it can be cast from.
+     */
+    private static List<SpellAbility> withAdditionalCostChoices(final SpellAbility sa) {
+        final List<SpellAbility> choices = new ArrayList<>();
+        for (final KeywordInterface inst : sa.getHostCard().getKeywords()) {
+            final String keyword = inst.getOriginal();
+            if (keyword.startsWith("AlternateAdditionalCost")) {
+                for (final String cost : keyword.split(":", 2)[1].split(":")) {
+                    final SpellAbility copy = sa.copy();
+                    copy.getPayCosts().add(new Cost(cost, false));
+                    choices.add(copy);
+                }
+            }
+        }
+        return choices.isEmpty() ? List.of(sa) : choices;
+    }
+
+    /**
+     * The whole of casting the returned card with this ability: its timing (once the stack is empty again, which is when it
+     * comes back), who may activate it, its own restrictions, effects that prohibit casting it (Abeyance, Rule of Law), and the
+     * full cost (the sacrifice of Culling the Weak, not just its mana).
+     */
+    private static boolean canCastWith(final SpellAbility recast, final Card card, final Player caster) {
+        final PhaseHandler ph = caster.getGame().getPhaseHandler();
+        final boolean sorceryTiming = ph.isPlayerTurn(caster) && ph.getPhase().isMain();
+        if (!sorceryTiming && !recast.withFlash(card, caster)) {
+            return false;
+        }
+        // a spell without a mana cost cannot be cast for it (Ancestral Vision)
+        final Cost cost = recast.getPayCosts();
+        if (cost.hasManaCost() && cost.getCostMana().getMana().isNoCost()) {
+            return false;
+        }
+        return recast.getRestrictions().checkActivatorRestrictions(card, recast)
+                && recast.getRestrictions().checkTimingRestrictions(card, recast)
+                && recast.getRestrictions().checkOtherRestrictions(card, recast, caster)
+                && isAllowedOnceReturned(recast, card, caster, sorceryTiming)
+                && ComputerUtilCost.canPayCost(recast, caster, false);
+    }
+
+    /**
+     * SpellAbility#checkRestrictions, except for "only any time they could cast a sorcery" (Teferi): that is judged with the
+     * stack as it is now, never empty here, so at sorcery timing it does not stand in the way of casting the card again.
+     */
+    private static boolean isAllowedOnceReturned(final SpellAbility recast, final Card card, final Player caster,
+            final boolean sorceryTiming) {
+        if (recast.checkRestrictions(card, caster)) {
+            return true;
+        }
+        if (!sorceryTiming) {
+            return false;
+        }
+        final CardCollection sources = new CardCollection(caster.getGame().getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES));
+        sources.add(card);
+        for (final Card source : sources) {
+            for (final StaticAbility st : source.getStaticAbilities()) {
+                if (!st.hasParam("OnlySorcerySpeed") && st.checkConditions(StaticAbilityMode.CantBeCast)
+                        && StaticAbilityCantBeCast.applyCantBeCastAbility(st, recast, card, caster)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private static AiAbilityDecision knownOriginCanPlayAI(final Player ai, final SpellAbility sa) {
         // Retrieve either this card, or target Cards in Graveyard
 
@@ -1369,6 +1540,11 @@ public class ChangeZoneAi extends SpellAbilityAi {
         if (sa.usesTargeting()) {
             if (!isPreferredTarget(ai, sa, false, false)) {
                 return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            if (origin.contains(ZoneType.Stack) && destination == ZoneType.Hand && targetsSpellItsOwnerCanRecast(sa)) {
+                // Reprieve on a Noble Hierarch with plenty of lands open only costs the player a little mana (#13103)
+                sa.resetTargets();
+                return new AiAbilityDecision(0, AiPlayDecision.WouldBeRecast);
             }
             if (ComputerUtilAbility.hasUnpromisedGiftReturn(sa)) {
                 for (final Card target : sa.getTargets().getTargetCards()) {
@@ -1594,6 +1770,36 @@ public class ChangeZoneAi extends SpellAbilityAi {
      * @return a boolean.
      */
     private static boolean isPreferredTarget(final Player ai, final SpellAbility sa, final boolean mandatory, boolean immediately) {
+        return isPreferredTarget(ai, sa, mandatory, immediately, null);
+    }
+
+    /** An attack that is only being considered: these creatures attacking this player, or its planeswalkers and battles. */
+    private record PredictedAttack(CardCollectionView attackers, Player defendingPlayer) {
+    }
+
+    /**
+     * What the AI would target with an attack trigger if these creatures attacked, chosen by the same code that chooses when the
+     * trigger is put on the stack, including its preference for its own permanents or a non-creature. Works on a copy of the
+     * ability. Empty when the choice cannot be known beforehand.
+     */
+    public static CardCollection predictAttackTriggerTargets(final Player ai, final SpellAbility sa,
+            final CardCollectionView attackers, final Player defendingPlayer) {
+        // these are targeted by other code, or by someone else
+        if (sa.isHidden() || sa.hasParam("AILogic") || sa.hasParam("TargetingPlayer") || sa.hasParam("TargetsAtRandom")
+                || "X".equals(sa.getTargetRestrictions().getMinTargets())) {
+            return new CardCollection();
+        }
+        final SpellAbility copy = sa.copy(ai);
+        copy.setTrigger(sa.getRootAbility().getTrigger());
+        if (!isPreferredTarget(ai, copy, false, true, new PredictedAttack(attackers, defendingPlayer))) {
+            return new CardCollection();
+        }
+        return new CardCollection(copy.getTargets().getTargetCards());
+    }
+
+    /** @param prediction null for a real choice; otherwise only a prediction, which must leave no trace in the AI's memory */
+    private static boolean isPreferredTarget(final Player ai, final SpellAbility sa, final boolean mandatory, boolean immediately,
+            final PredictedAttack prediction) {
         final Card source = sa.getHostCard();
         final List<ZoneType> origin = Lists.newArrayList();
         if (sa.hasParam("Origin")) {
@@ -1744,7 +1950,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
                             CardLists.filter(ai.getOpponents().getCardsIn(ZoneType.Battlefield), CardPredicates.CREATURES).size() + ai.getOpponentsGreatestLifeTotal() + 10;
 
                     // remember that the card was bounced already unless it's a special combo case
-                    if (!saheeliFelidarCombo) {
+                    if (!saheeliFelidarCombo && prediction == null) {
                         rememberBouncedThisTurn(ai, tobounce);
                     }
 
@@ -1792,7 +1998,9 @@ public class ChangeZoneAi extends SpellAbilityAi {
                             return aura.getController().isOpponentOf(ai);
                         }
                         if (blink) {
-                            return c.isToken();
+                            // a token never comes back; any other creature that could block comes back at the end step, which is
+                            // all of the attack it has to be out of the way for (Phelia, #13090)
+                            return c.isToken() || takesABlockerOutOfTheWay(ai, c, prediction);
                         }
                         return c.isToken() || c.getCMC() > 0;
                     });
@@ -2464,11 +2672,12 @@ public class ChangeZoneAi extends SpellAbilityAi {
                 if (SpecialCardAi.IntuitionPile.handles(sa) && !(sa instanceof AbilitySub)) {
                     // Dead-card batch 4, row 9, part 9C: Intuition's own three picks, by the searching player (the
                     // targeted opponent's pick is DBChangeZone1, an AbilitySub with no AILogic, which never comes
-                    // here). The stock branch below returned the per-game scratch's first card with no check that it
-                    // is in fetchList, and ChangeZoneEffect moves it unchecked: a scratch that any ChangeZone consult
-                    // between the cast and its resolution cleared (a fetch land, a tutor in hand) lost the pick, and
-                    // one an opposing Intuition's consult refilled (the carriers' mirror) named a card of the other
-                    // player's library, binned to its owner's graveyard. Read afresh instead
+                    // here). The stock branch below returns the plan's first card with no check that it is in
+                    // fetchList, and ChangeZoneEffect moves it unchecked: a plan that any ChangeZone consult between
+                    // the cast and its resolution cleared (a fetch land, a tutor in hand) lost the pick, and before
+                    // the plan was kept per player (upstream #13119, merged 2026-11-29) one an opposing Intuition's
+                    // consult refilled (the carriers' mirror) named a card of the other player's library, binned to
+                    // its owner's graveyard. Read afresh instead
                     // (SpecialCardAi.IntuitionPile.choosePick: the stock evaluator's first card still in fetchList),
                     // else the stock pick below. It draws only at a resolution A never reached. A face-down cast is
                     // named by its card state (handles); a copy's host is named Intuition and picks from the
@@ -2479,10 +2688,10 @@ public class ChangeZoneAi extends SpellAbilityAi {
                     }
                     // nothing the evaluator wants is still searchable: the stock pick below
                 } else {
-                    CardCollection chosen = cardsToChoose();
-                    if (!chosen.isEmpty()) {
-                        Card choice = chosen.get(0);
-                        chosen.remove(0);
+                    final Set<Card> planned = AiCardMemory.getMemorySet(decider, AiCardMemory.MemorySet.PLANNED_FETCHES);
+                    if (planned != null && !planned.isEmpty()) {
+                        final Card choice = planned.iterator().next();
+                        AiCardMemory.forgetCard(decider, choice, AiCardMemory.MemorySet.PLANNED_FETCHES);
                         return choice;
                     }
                 }
@@ -2630,8 +2839,8 @@ public class ChangeZoneAi extends SpellAbilityAi {
             }
             if (c == null) {
                 if (fetchList.allMatch(CardPredicates.LANDS)) {
-                    // we're only choosing from lands, so get the best land
-                    c = ComputerUtilCard.getBestLandAI(fetchList);
+                    // we're only choosing from lands, so get the best land (of those that add basic land types, for Domain)
+                    c = ComputerUtilCard.getBestLandAI(DomainLands.bestFetch(decider, fetchList));
                 } else {
                     fetchList = CardLists.getNotType(fetchList, "Land");
                     // Prefer to pull a creature, generally more useful for AI.
