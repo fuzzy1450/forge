@@ -212,7 +212,11 @@ public enum AiProps {
      *  after one sample can keep the heuristic play over the leader. */
     FLAT_MC_EARLY_STOP_LEAD("0"),
     /** The game turn from which FLAT_MC_EARLY_STOP_LEAD applies (0 = from the start). */
-    FLAT_MC_EARLY_STOP_FROM_TURN("0");
+    FLAT_MC_EARLY_STOP_FROM_TURN("0"),
+    /** Whether a line whose two paired differences with the leader are equal (a standard error of exactly zero) may be
+     *  dropped for good at two paired samples, below FLAT_MC_PRUNE_MIN_SAMPLES, when the pruning test passes. Changes
+     *  nothing at a floor of 2. (MTG_DeckMaker speedup round 2026-11-30, the floor pricing's Z rule.) */
+    FLAT_MC_PRUNE_EQUAL_AT_TWO("false");
     // Experimental features, must be promoted or removed after extensive testing and, ideally, defaulting
     // <-- There are no experimental options here -->
 

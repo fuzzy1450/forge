@@ -368,6 +368,12 @@ public final class FlatMonteCarloPicker {
         public int earlyStopLead = 0;
         /** The game turn from which {@link #earlyStopLead} applies; before it the rule does nothing. */
         public int earlyStopFromTurn = 0;
+        /**
+         * Whether a line may be dropped for good at two paired samples, below {@link #pruneMinSamples}, when its two
+         * paired differences with the leader are equal (a standard error of exactly zero: the values are integers) and
+         * the pruning test passes; every other line waits for the floor. Off by default; nothing at a floor of 2.
+         */
+        public boolean pruneEqualAtTwo = false;
 
         public static Config fromProfile(final AiController ai, final Player player) {
             final Config cfg = new Config();
@@ -405,6 +411,7 @@ public final class FlatMonteCarloPicker {
             cfg.clampStop = ai.getBoolProperty(AiProps.FLAT_MC_CLAMP_STOP);
             cfg.earlyStopLead = intProp(ai, AiProps.FLAT_MC_EARLY_STOP_LEAD, 0, 1000000);
             cfg.earlyStopFromTurn = intProp(ai, AiProps.FLAT_MC_EARLY_STOP_FROM_TURN, 0, 1000000);
+            cfg.pruneEqualAtTwo = ai.getBoolProperty(AiProps.FLAT_MC_PRUNE_EQUAL_AT_TWO);
             return cfg;
         }
 
@@ -721,9 +728,13 @@ public final class FlatMonteCarloPicker {
         final int pruneFloor = Math.max(2, cfg.pruneMinSamples);
         final int winConfirm = Math.max(1, cfg.winConfirmSamples);
         final boolean winStopAnyRound = cfg.winStopAnyRound;
+        // Whether two equal paired differences may drop a line at two samples, below the floor (the Z setting,
+        // FLAT_MC_PRUNE_EQUAL_AT_TWO, read from the seat's profile like the three above). At a floor of 2 it changes
+        // nothing, so it is read as off there and the prune is the floor's alone.
+        final boolean pruneEqualAtTwo = cfg.pruneEqualAtTwo && pruneFloor > 2;
         // Lines a prune dropped on fewer than three paired samples, for the seat's tally; null at upstream's floor or
-        // above, where none can be.
-        final int[] prunesAtTwo = pruneFloor < PRUNE_MIN_SAMPLES ? new int[1] : null;
+        // above without the Z setting, where none can be.
+        final int[] prunesAtTwo = pruneFloor < PRUNE_MIN_SAMPLES || pruneEqualAtTwo ? new int[1] : null;
         // The deciding seat's search-budget rules (option D) for this decision, read from its own profile like the
         // settings above: all off unless the profile sets them. They act after round 0 only (the block after the
         // prune).
@@ -855,7 +866,8 @@ public final class FlatMonteCarloPicker {
                 }
             }
             if (cfg.pruning && r >= 1) {
-                prunedCount += pruneBehind(vals, count, invalid, pruned, evaluated, bonus0, pruneFloor, prunesAtTwo);
+                prunedCount += pruneBehind(vals, count, invalid, pruned, evaluated, bonus0, pruneFloor, prunesAtTwo,
+                        pruneEqualAtTwo);
                 if (prunesAtTwo != null && prunesAtTwo[0] > 0) {
                     noteSearchRule(player, prunesAtTwo[0], false, false);
                     prunesAtTwo[0] = 0;
@@ -1173,11 +1185,27 @@ public final class FlatMonteCarloPicker {
     static int pruneBehind(final long[][] vals, final int[] count, final boolean[] invalid, final boolean[] pruned,
                            final int candidates, final int heuristicBonus, final int minSamples,
                            final int[] prunesAtTwo) {
+        return pruneBehind(vals, count, invalid, pruned, candidates, heuristicBonus, minSamples, prunesAtTwo, false);
+    }
+
+    /**
+     * As {@link #pruneBehind(long[][], int[], boolean[], boolean[], int, int, int, int[])}; with {@code equalAtTwo}
+     * (the deciding seat's {@link Config#pruneEqualAtTwo}) and {@code minSamples} above 2, lines with two paired
+     * samples take part too (the leader may be one), and such a line is dropped, by the same test as at the floor, only
+     * when its two paired differences with the leader are equal: the standard error is then exactly zero, so it is
+     * dropped when its one difference is more than {@link #PRUNE_MIN_GAP}. Any other line below the floor waits for
+     * it. Without {@code equalAtTwo}, or at a floor of 2, this is the 8-argument prune.
+     */
+    static int pruneBehind(final long[][] vals, final int[] count, final boolean[] invalid, final boolean[] pruned,
+                           final int candidates, final int heuristicBonus, final int minSamples,
+                           final int[] prunesAtTwo, final boolean equalAtTwo) {
+        // the fewest samples a line needs to take part: the floor, or 2 for the equal differences of the Z setting
+        final int low = equalAtTwo && minSamples > 2 ? 2 : minSamples;
         int leader = -1;
         double leaderMean = Double.NEGATIVE_INFINITY;
         int live = 0;
         for (int c = 0; c < candidates; c++) {
-            if (invalid[c] || pruned[c] || count[c] < minSamples) {
+            if (invalid[c] || pruned[c] || count[c] < low) {
                 continue;
             }
             live++;
@@ -1196,7 +1224,7 @@ public final class FlatMonteCarloPicker {
         }
         int dropped = 0;
         for (int c = 0; c < candidates; c++) {
-            if (c == leader || invalid[c] || pruned[c] || count[c] < minSamples) {
+            if (c == leader || invalid[c] || pruned[c] || count[c] < low) {
                 continue;
             }
             final int pairs = Math.min(count[c], count[leader]);
@@ -1212,6 +1240,10 @@ public final class FlatMonteCarloPicker {
             final double variance = Math.max(0.0, (diffSquares - pairs * mean * mean) / (pairs - 1));
             final double stdErr = Math.sqrt(variance / pairs);
             if (mean - PRUNE_Z * stdErr > PRUNE_MIN_GAP) {
+                if (pairs < minSamples && !(pairs == 2 && pairedDiff(vals, leader, c, 0, heuristicBonus)
+                        == pairedDiff(vals, leader, c, 1, heuristicBonus))) {
+                    continue; // below the floor only two equal differences may drop a line (the Z setting)
+                }
                 pruned[c] = true;
                 dropped++;
                 if (prunesAtTwo != null && pairs < PRUNE_MIN_SAMPLES) {
@@ -1220,6 +1252,12 @@ public final class FlatMonteCarloPicker {
             }
         }
         return dropped;
+    }
+
+    /** The paired difference of sample {@code i} between the leader and line {@code c}, each with line 0's bonus. */
+    private static long pairedDiff(final long[][] vals, final int leader, final int c, final int i,
+                                   final int heuristicBonus) {
+        return (vals[leader][i] + (leader == 0 ? heuristicBonus : 0)) - (vals[c][i] + (c == 0 ? heuristicBonus : 0));
     }
 
     /**

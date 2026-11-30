@@ -70,6 +70,7 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
     private static final String LIVE = "MsTestLiveSearch";
     private static final String BAD = "MsTestUnreadable";
     private static final String LOW = "MsTestBelowFloor";
+    private static final String PRUNE_Z = "MsdTestPruneZ";
 
     private List<SpellAbility> plays;
 
@@ -92,7 +93,7 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
     public void noSamplesNoTestProfiles() throws Exception {
         FlatMonteCarloPicker.samplesForTest = null;
         final Map<String, Map<AiProps, String>> loaded = loadedProfiles();
-        for (final String name : List.of(PRUNE2, LIVE, BAD, LOW)) {
+        for (final String name : List.of(PRUNE2, LIVE, BAD, LOW, PRUNE_Z)) {
             loaded.remove(name);
         }
     }
@@ -465,5 +466,136 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
         assertEquals(decide(floor(0), BEHIND).rollouts, 6);
         assertEquals(decideBy(confirm(0), WINS_FROM_ROUND_0).rollouts, 2);
         assertEquals(decideBy(confirm(-5), WINS_FROM_ROUND_0).rollouts, 2);
+    }
+
+    // ------------------------------------------------------------------------------------------- equal at two (Z)
+
+    /** Line 0 is 100 behind line 1 in every round (two equal differences); line 2 is 90 then 120 behind (unequal). */
+    private static final FlatMonteCarloPicker.SampleSource ONE_EQUAL_ONE_NOT = (line, round) ->
+            line == 1 ? 1100L : line == 0 ? 1000L : round == 0 ? 1010L : 980L;
+
+    /** The floor given, with FLAT_MC_PRUNE_EQUAL_AT_TWO on. */
+    private Config equalAtTwo(final int floor) {
+        final Config cfg = floor(floor);
+        cfg.pruneEqualAtTwo = true;
+        return cfg;
+    }
+
+    /** The samples one decision asks for, in order, as "line@round". */
+    private List<String> asked(final Config cfg, final FlatMonteCarloPicker.SampleSource source) {
+        final List<String> asked = new ArrayList<>();
+        decideBy(cfg, (line, round) -> {
+            asked.add(line + "@" + round);
+            return source.sample(line, round);
+        });
+        return asked;
+    }
+
+    /** The Z setting is off by default, in the shipped Default.ai and in a fresh Config. */
+    @Test
+    public void equalAtTwoIsOffByDefault() {
+        assertEquals(AiProps.FLAT_MC_PRUNE_EQUAL_AT_TWO.getDefault(), "false");
+        assertFalse(Config.fromProfile(brain(), ai).pruneEqualAtTwo);
+        assertFalse(new Config().pruneEqualAtTwo);
+    }
+
+    /**
+     * With the setting on and the floor at 3, lines whose two paired differences are equal (100 and 90 behind in every
+     * round) are dropped after round 1, on two pairs: 6 rollouts where the floor alone makes 9, each counted in
+     * prunes_at_two; the leader is chosen, as without the setting.
+     */
+    @Test
+    public void equalDifferencesAreDroppedAtTwo() {
+        final Result z = decide(equalAtTwo(3), BEHIND);
+        assertEquals(z.rollouts, 6, String.valueOf(z));
+        final Result three = decide(floor(3), BEHIND);
+        assertEquals(three.rollouts, 9);
+        assertEquals(z.choice, three.choice);
+        assertEquals(decide(equalAtTwo(3), CLOSE).rollouts, 18, "nothing 25 behind: nothing dropped");
+        final Map<String, Object> rec = recordAfter(51L, () -> decide(equalAtTwo(3), BEHIND));
+        assertEquals(new ArrayList<>(rec.keySet()), keysPlus("prunes_at_two"));
+        assertEquals(rec.get("prunes_at_two"), 2L);
+    }
+
+    /**
+     * Unequal differences wait for the floor: line 0 (100 and 100) is dropped after round 1, line 2 (90 and 120) only
+     * after round 2, on three pairs: 3 + 3 + 2 = 8 rollouts and one prune at two; the floor alone drops both after round
+     * 2 (9) and counts none. The same for MS1's ONE_NOW_ONE_LATER (0 then 200 behind): 8, one prune at two.
+     */
+    @Test
+    public void unequalDifferencesWaitForTheFloor() {
+        assertEquals(asked(equalAtTwo(3), ONE_EQUAL_ONE_NOT),
+                List.of("0@0", "1@0", "2@0", "0@1", "1@1", "2@1", "1@2", "2@2"));
+        assertEquals(decideBy(floor(3), ONE_EQUAL_ONE_NOT).rollouts, 9);
+        final Map<String, Object> rec = recordAfter(52L, () -> decideBy(equalAtTwo(3), ONE_EQUAL_ONE_NOT));
+        assertEquals(rec.get("prunes_at_two"), 1L, "line 2 was dropped on three pairs");
+        assertEquals(decideBy(equalAtTwo(3), ONE_NOW_ONE_LATER).rollouts, 8);
+        final Map<String, Object> later = recordAfter(53L, () -> decideBy(equalAtTwo(3), ONE_NOW_ONE_LATER));
+        assertEquals(later.get("prunes_at_two"), 1L);
+    }
+
+    /**
+     * The leader is never dropped, and a line whose equal differences are not more than the minimum lead (25) stays:
+     * on arrays with two samples a line, line 1 leads; line 0 (100 behind twice) is dropped, line 2 (20 behind twice)
+     * stays. With line 0's bonus of 150 it leads instead and is kept; lines 1 (50) and 2 (70) are dropped. Without the
+     * setting nothing is dropped below the floor.
+     */
+    @Test
+    public void theLeaderIsNeverDroppedByIt() {
+        final long[][] vals = { { 1000, 1000 }, { 1100, 1100 }, { 1080, 1080 } };
+        final int[] count = { 2, 2, 2 };
+        boolean[] pruned = new boolean[3];
+        final int[] atTwo = new int[1];
+        assertEquals(FlatMonteCarloPicker.pruneBehind(vals, count, new boolean[3], pruned, 3, 0, 3, atTwo, true), 1);
+        assertEquals(pruned, new boolean[] { true, false, false });
+        assertEquals(atTwo[0], 1);
+        pruned = new boolean[3];
+        assertEquals(FlatMonteCarloPicker.pruneBehind(vals, count, new boolean[3], pruned, 3, 150, 3, null, true), 2);
+        assertEquals(pruned, new boolean[] { false, true, true });
+        pruned = new boolean[3];
+        assertEquals(FlatMonteCarloPicker.pruneBehind(vals, count, new boolean[3], pruned, 3, 0, 3, null, false), 0);
+        assertEquals(pruned, new boolean[3]);
+        // a line ahead of the leader in one sample and far behind in the other: unequal, it waits
+        final long[][] mixed = { { 1000, 1000 }, { 1100, 1100 }, { 1150, 800 } };
+        pruned = new boolean[3];
+        assertEquals(FlatMonteCarloPicker.pruneBehind(mixed, count, new boolean[3], pruned, 3, 0, 3, null, true), 1);
+        assertEquals(pruned, new boolean[] { true, false, false });
+    }
+
+    /** At a floor of 2 the setting changes nothing: the same samples asked, the same counts, the same prunes at two. */
+    @Test
+    public void atFloorTwoItIsTheFloorAlone() {
+        for (final FlatMonteCarloPicker.SampleSource s : List.of(ONE_EQUAL_ONE_NOT, ONE_NOW_ONE_LATER,
+                WINS_FROM_ROUND_1, LUCKY_IN_ROUND_0, (FlatMonteCarloPicker.SampleSource) (line, round) -> BEHIND[line])) {
+            assertEquals(asked(equalAtTwo(2), s), asked(floor(2), s));
+        }
+        final Map<String, Object> z = recordAfter(54L, () -> decide(equalAtTwo(2), BEHIND));
+        final Map<String, Object> two = recordAfter(55L, () -> decide(floor(2), BEHIND));
+        assertEquals(new ArrayList<>(z.keySet()), new ArrayList<>(two.keySet()));
+        assertEquals(z.get("prunes_at_two"), two.get("prunes_at_two"));
+        assertEquals(z.get("rollouts"), two.get("rollouts"));
+    }
+
+    /** The setting on one seat's profile does not reach the other seat, either way round. */
+    @Test
+    public void equalAtTwoOnOneSeatOnly() throws Exception {
+        addProfile(PRUNE_Z, "FLAT_MC_PRUNE_EQUAL_AT_TWO=true");
+        seatProfile(ai, PRUNE_Z);
+        seatProfile(opp, "Default");
+        Config mine = Config.fromProfile(brainOf(ai), ai);
+        Config theirs = Config.fromProfile(brainOf(opp), opp);
+        assertTrue(mine.pruneEqualAtTwo);
+        assertEquals(mine.pruneMinSamples, 3);
+        assertFalse(theirs.pruneEqualAtTwo);
+        assertEquals(decide(trimmed(mine), BEHIND).rollouts, 6);
+        assertEquals(decide(trimmed(theirs), BEHIND).rollouts, 9);
+        seatProfile(ai, "Default");
+        seatProfile(opp, PRUNE_Z);
+        mine = Config.fromProfile(brainOf(ai), ai);
+        theirs = Config.fromProfile(brainOf(opp), opp);
+        assertFalse(mine.pruneEqualAtTwo, "read again at the next decision: nothing kept");
+        assertTrue(theirs.pruneEqualAtTwo);
+        assertEquals(decide(trimmed(mine), BEHIND).rollouts, 9);
+        assertEquals(decide(trimmed(theirs), BEHIND).rollouts, 6);
     }
 }
