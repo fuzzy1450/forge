@@ -1,16 +1,15 @@
 package forge.ai.ability;
 
-import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
 
 import forge.ai.AITest;
+import forge.ai.AiCardMemory;
 import forge.ai.AiPlayDecision;
 import forge.ai.PlayerControllerAi;
 import forge.ai.SpecialCardAi;
 import forge.game.Game;
 import forge.game.card.Card;
-import forge.game.card.CardCollection;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -27,7 +26,8 @@ import org.testng.annotations.Test;
  * floors that approval: a library that keeps four cards, four different names, a search nobody else
  * controls, sees only the top of or profits from, and room in hand for the two cards. Every decline
  * draws nothing from MyRandom (with one opponent the stock path before it draws nothing either) and
- * leaves ChangeZoneAi's per-game choice scratch as the stock path left it.
+ * leaves the AI's PLANNED_FETCHES plan (upstream #13119; ChangeZoneAi's per-game choice scratch before the merge of
+ * 2026-11-29) as the stock path left it.
  */
 public class GiftsUngivenAiTest extends AITest {
 
@@ -127,17 +127,15 @@ public class GiftsUngivenAiTest extends AITest {
     }
 
     @Test
-    public void aDeclineLeavesTheChoiceScratchAsTheStockPathDid() throws ReflectiveOperationException {
-        // the floor sits after ChangeZoneAi.checkApiLogic's clear of the per-game scratch an Intuition
-        // resolution reads, so a decline clears it exactly as the stock path did at every consult
+    public void aDeclineLeavesTheChoiceScratchAsTheStockPathDid() {
+        // the floor sits after ChangeZoneAi.checkApiLogic's clear of the player's PLANNED_FETCHES, the plan an
+        // Intuition resolution reads, so a decline clears it exactly as the stock path did at every consult
         Player ai = setup(7, 0, true);
-        Field f = ChangeZoneAi.class.getDeclaredField("multipleCardsToChoose");
-        f.setAccessible(true);
-        CardCollection scratch = (CardCollection) f.get(null);
-        scratch.clear();
-        scratch.add(ai.getCardsIn(ZoneType.Library).getFirst());
+        AiCardMemory.clearMemorySet(ai, AiCardMemory.MemorySet.PLANNED_FETCHES);
+        AiCardMemory.rememberCard(ai, ai.getCardsIn(ZoneType.Library).getFirst(), AiCardMemory.MemorySet.PLANNED_FETCHES);
+        AssertJUnit.assertFalse(AiCardMemory.isMemorySetEmpty(ai, AiCardMemory.MemorySet.PLANNED_FETCHES));
         AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, declinesDrawingNothing(ai));
-        AssertJUnit.assertTrue(scratch.isEmpty());
+        AssertJUnit.assertTrue(AiCardMemory.isMemorySetEmpty(ai, AiCardMemory.MemorySet.PLANNED_FETCHES));
     }
 
     @Test

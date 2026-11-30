@@ -1,18 +1,18 @@
 package forge.ai.ability;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 
 import forge.ai.AITest;
+import forge.ai.AiCardMemory;
 import forge.ai.AiPlayDecision;
 import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
 import forge.ai.SpecialCardAi;
 import forge.game.Game;
 import forge.game.card.Card;
-import forge.game.card.CardCollection;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -112,21 +112,41 @@ public class IntuitionAiTest extends AITest {
     }
 
     @Test
-    public void aDeclineLeavesTheStockFillInTheScratch() throws ReflectiveOperationException {
-        // the floor sits after ChangeZoneAi.checkApiLogic's clear and fill of the per-game scratch, so a decline
-        // leaves exactly the cards the stock path left there at every consult (a foreign card seeded first must go)
+    public void aDeclineLeavesTheStockFillInTheScratch() {
+        // the floor sits after ChangeZoneAi.checkApiLogic's clear and fill of the player's PLANNED_FETCHES (the
+        // per-game scratch before upstream #13119), so a decline leaves exactly the cards the stock path left there at
+        // every consult (a foreign card seeded first must go). The plan is upstream's set, so it is compared as one.
         Player ai = setup(6, true);
         Player opponent = ai.getGame().getPlayers().get(0);
         Card foreign = addCardToZone("Hill Giant", opponent, ZoneType.Library);
         List<Card> expected = new ArrayList<>(SpecialCardAi.Intuition.considerMultiple(ai, intuition(ai)));
         AssertJUnit.assertFalse(expected.isEmpty());
-        Field f = ChangeZoneAi.class.getDeclaredField("multipleCardsToChoose");
-        f.setAccessible(true);
-        CardCollection scratch = (CardCollection) f.get(null);
-        scratch.clear();
-        scratch.add(foreign);
+        AiCardMemory.clearMemorySet(ai, AiCardMemory.MemorySet.PLANNED_FETCHES);
+        AiCardMemory.rememberCard(ai, foreign, AiCardMemory.MemorySet.PLANNED_FETCHES);
         AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, decide(ai));
-        AssertJUnit.assertEquals(expected, new ArrayList<>(scratch));
+        AssertJUnit.assertEquals(new HashSet<>(expected),
+                new HashSet<>(AiCardMemory.getMemorySet(ai, AiCardMemory.MemorySet.PLANNED_FETCHES)));
+    }
+
+    @Test
+    public void twoPlayersPlansNeverShareASet() {
+        // upstream #13119 keeps the plan per player: an opposing consult that fills or clears its own plan leaves
+        // ours alone, which the fork's per-game scratch (ScopedIdsTest's old scope case) could not
+        Player ai = setup(6, true);
+        Player opponent = ai.getGame().getPlayers().get(0);
+        Card ours = ai.getCardsIn(ZoneType.Library).getFirst();
+        Card theirs = addCardToZone("Hill Giant", opponent, ZoneType.Library);
+        AiCardMemory.clearMemorySet(ai, AiCardMemory.MemorySet.PLANNED_FETCHES);
+        AiCardMemory.rememberCard(ai, ours, AiCardMemory.MemorySet.PLANNED_FETCHES);
+        AiCardMemory.clearMemorySet(opponent, AiCardMemory.MemorySet.PLANNED_FETCHES);
+        AiCardMemory.rememberCard(opponent, theirs, AiCardMemory.MemorySet.PLANNED_FETCHES);
+        AssertJUnit.assertNotSame(AiCardMemory.getMemorySet(ai, AiCardMemory.MemorySet.PLANNED_FETCHES),
+                AiCardMemory.getMemorySet(opponent, AiCardMemory.MemorySet.PLANNED_FETCHES));
+        AssertJUnit.assertEquals(new HashSet<>(List.of(ours)),
+                new HashSet<>(AiCardMemory.getMemorySet(ai, AiCardMemory.MemorySet.PLANNED_FETCHES)));
+        AiCardMemory.clearMemorySet(opponent, AiCardMemory.MemorySet.PLANNED_FETCHES);
+        AssertJUnit.assertEquals(new HashSet<>(List.of(ours)),
+                new HashSet<>(AiCardMemory.getMemorySet(ai, AiCardMemory.MemorySet.PLANNED_FETCHES)));
     }
 
     @Test

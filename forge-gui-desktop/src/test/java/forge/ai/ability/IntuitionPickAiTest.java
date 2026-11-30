@@ -1,11 +1,12 @@
 package forge.ai.ability;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 import forge.ai.AITest;
+import forge.ai.AiCardMemory;
 import forge.ai.LobbyPlayerAi;
 import forge.ai.SpecialCardAi;
 import forge.game.Game;
@@ -25,7 +26,8 @@ import org.testng.annotations.Test;
  * probes). Now the searching player's picks are read afresh from the stock evaluator
  * (SpecialCardAi.IntuitionPile.choosePick -> SpecialCardAi.Intuition.considerMultiple): the first of its cards
  * still in fetchList, else the stock pick; Burning-Rune Demon, the other AILogic$ Intuition card, keeps the
- * scratch branch. The seat plays the Default profile (INTUITION_ALTERNATIVE_LOGIC on), as the stored games do.
+ * scratch branch (since upstream #13119, merged 2026-11-29, the scratch is the searching player's PLANNED_FETCHES
+ * plan, which these tests seed as they seeded the scratch). The seat plays the Default profile (INTUITION_ALTERNATIVE_LOGIC on), as the stored games do.
  */
 public class IntuitionPickAiTest extends AITest {
 
@@ -33,7 +35,7 @@ public class IntuitionPickAiTest extends AITest {
             "Essence Scatter", "Mulldrifter", "Air Elemental", "Serra Angel", "Grizzly Bears", "Hill Giant");
 
     @Test
-    public void picksItsOwnLibraryWhenTheScratchHoldsTheOpponentsCards() throws ReflectiveOperationException {
+    public void picksItsOwnLibraryWhenTheScratchHoldsTheOpponentsCards() {
         // the mirror: an opposing Intuition's consult refilled the scratch with the other library's cards
         Player ai = setup(true);
         Player opponent = ai.getGame().getPlayers().get(0);
@@ -43,8 +45,8 @@ public class IntuitionPickAiTest extends AITest {
         }
         SpellAbility sa = intuition(ai);
         List<Card> expected = expected(ai, sa);
-        scratch().clear();
-        scratch().addAll(foreign);
+        scratch(ai).clear();
+        scratch(ai).addAll(foreign);
         CardCollection fetchList = new CardCollection(ai.getCardsIn(ZoneType.Library));
         Card pick = pick(ai, sa, fetchList);
         AssertJUnit.assertTrue("picked a card outside the search", fetchList.contains(pick));
@@ -53,24 +55,24 @@ public class IntuitionPickAiTest extends AITest {
     }
 
     @Test
-    public void picksAfreshWhenTheScratchIsEmpty() throws ReflectiveOperationException {
+    public void picksAfreshWhenTheScratchIsEmpty() {
         // a consult between the cast and the resolution cleared the scratch (a fetch land, a tutor in hand)
         Player ai = setup(true);
         SpellAbility sa = intuition(ai);
         List<Card> expected = expected(ai, sa);
-        scratch().clear();
+        scratch(ai).clear();
         CardCollection fetchList = new CardCollection(ai.getCardsIn(ZoneType.Library));
         AssertJUnit.assertEquals(expected.get(0), pick(ai, sa, fetchList));
     }
 
     @Test
-    public void threePicksComeOutInTheEvaluatorsOrder() throws ReflectiveOperationException {
+    public void threePicksComeOutInTheEvaluatorsOrder() {
         // ChangeZoneEffect asks three times, removing each pick from fetchList while the library keeps it
         Player ai = setup(true);
         SpellAbility sa = intuition(ai);
         List<Card> expected = expected(ai, sa);
         AssertJUnit.assertEquals(3, expected.size());
-        scratch().clear();
+        scratch(ai).clear();
         CardCollection fetchList = new CardCollection(ai.getCardsIn(ZoneType.Library));
         List<Card> picks = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
@@ -82,12 +84,12 @@ public class IntuitionPickAiTest extends AITest {
     }
 
     @Test
-    public void fallsBackToTheStockPickWhenTheEvaluatorWantsNothing() throws ReflectiveOperationException {
+    public void fallsBackToTheStockPickWhenTheEvaluatorWantsNothing() {
         // an all-land library: the evaluator returns nothing, so the stock pick below takes a searchable card
         Player ai = setup(false);
         SpellAbility sa = intuition(ai);
         AssertJUnit.assertTrue(SpecialCardAi.Intuition.considerMultiple(ai, sa).isEmpty());
-        scratch().clear();
+        scratch(ai).clear();
         CardCollection fetchList = new CardCollection(ai.getCardsIn(ZoneType.Library));
         Card pick = pick(ai, sa, fetchList);
         AssertJUnit.assertNotNull(pick);
@@ -95,7 +97,7 @@ public class IntuitionPickAiTest extends AITest {
     }
 
     @Test
-    public void aFaceDownHostPicksItsOwnLibrary() throws ReflectiveOperationException {
+    public void aFaceDownHostPicksItsOwnLibrary() {
         // a Gonti-class thief's face-down cast: named by its card state, not getAbilitySourceName
         Player ai = setup(true);
         Player opponent = ai.getGame().getPlayers().get(0);
@@ -105,14 +107,14 @@ public class IntuitionPickAiTest extends AITest {
         host.turnFaceDown(true);
         AssertJUnit.assertFalse(SpecialCardAi.IntuitionPile.NAME.equals(host.getName()));
         List<Card> expected = expected(ai, sa);
-        scratch().clear();
-        scratch().add(addCardToZone("Hill Giant", opponent, ZoneType.Library));
+        scratch(ai).clear();
+        scratch(ai).add(addCardToZone("Hill Giant", opponent, ZoneType.Library));
         CardCollection fetchList = new CardCollection(ai.getCardsIn(ZoneType.Library));
         AssertJUnit.assertEquals(expected.get(0), pick(ai, sa, fetchList));
     }
 
     @Test
-    public void burningRuneDemonKeepsTheScratchPick() throws ReflectiveOperationException {
+    public void burningRuneDemonKeepsTheScratchPick() {
         // the other AILogic$ Intuition card is untouched: its pick is still the scratch's first card
         Player ai = setup(true);
         Card demon = addCard("Burning-Rune Demon", ai);
@@ -121,10 +123,10 @@ public class IntuitionPickAiTest extends AITest {
         AssertJUnit.assertEquals("Intuition", trig.getParam("AILogic"));
         CardCollection fetchList = new CardCollection(ai.getCardsIn(ZoneType.Library));
         Card marked = fetchList.getLast();
-        scratch().clear();
-        scratch().add(marked);
+        scratch(ai).clear();
+        scratch(ai).add(marked);
         AssertJUnit.assertEquals(marked, pick(ai, trig, fetchList));
-        AssertJUnit.assertTrue(scratch().isEmpty());
+        AssertJUnit.assertTrue(scratch(ai).isEmpty());
     }
 
     // ai: player 1 on the Default profile, a ten-name spell library (or ten Islands), three Islands, Intuition in
@@ -172,9 +174,8 @@ public class IntuitionPickAiTest extends AITest {
                 fetchList, ai, ai);
     }
 
-    private static CardCollection scratch() throws ReflectiveOperationException {
-        Field f = ChangeZoneAi.class.getDeclaredField("multipleCardsToChoose");
-        f.setAccessible(true);
-        return (CardCollection) f.get(null);
+    // the searching player's live plan, which the Intuition branch's stock pick reads (upstream #13119)
+    private static Set<Card> scratch(Player ai) {
+        return AiCardMemory.getMemorySet(ai, AiCardMemory.MemorySet.PLANNED_FETCHES);
     }
 }

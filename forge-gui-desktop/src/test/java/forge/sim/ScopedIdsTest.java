@@ -1,7 +1,8 @@
 package forge.sim;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Collection;
 
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
@@ -13,7 +14,6 @@ import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.trigger.Trigger;
 import forge.trackable.Tracker;
 import forge.util.SimScope;
-import forge.util.UnscopedAccessError;
 
 public class ScopedIdsTest {
 
@@ -57,20 +57,15 @@ public class ScopedIdsTest {
                 "Match.prepareAllZones' reset lands on the scope");
     }
 
-    /** ChangeZoneAi's Intuition cards, like AiCache: bound, the scope's own; unbound under strict mode, refused (and
-     *  counted) rather than quietly the GUI's static. */
+    /** ChangeZoneAi's Intuition cards are no static any more (upstream #13119 keeps them in each player's AiCardMemory,
+     *  merged 2026-11-29; the fork kept them in the bound scope before): ChangeZoneAi holds no static collection that
+     *  concurrent games could share. That two players' plans never share a set is IntuitionAiTest's. */
     @Test
-    public void changeZoneAiRefusesTheGuisCardsUnboundUnderStrictMode() throws Exception {
-        Method cardsToChoose = ChangeZoneAi.class.getDeclaredMethod("cardsToChoose");
-        cardsToChoose.setAccessible(true);
-        long before = SimScope.VIOLATIONS.get();
-        SimScope.setStrict(true);
-        try {
-            InvocationTargetException thrown = Assert.expectThrows(InvocationTargetException.class, () -> cardsToChoose.invoke(null));
-            Assert.assertTrue(thrown.getCause() instanceof UnscopedAccessError, "unbound under strict mode: " + thrown.getCause());
-            Assert.assertEquals(SimScope.VIOLATIONS.get() - before, 1L, "the refusal is counted");
-        } finally {
-            SimScope.setStrict(false);
+    public void changeZoneAiKeepsNoCardsInAStatic() {
+        for (Field f : ChangeZoneAi.class.getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers())) {
+                Assert.assertFalse(Collection.class.isAssignableFrom(f.getType()), "a static collection: " + f);
+            }
         }
     }
 }
