@@ -12,6 +12,8 @@ import org.testng.annotations.Test;
 import forge.ai.simulation.FlatMcTestBase;
 import forge.game.card.Card;
 import forge.game.card.CardCopyService;
+import forge.game.combat.Combat;
+import forge.game.phase.PhaseType;
 import forge.game.trigger.Trigger;
 import forge.game.zone.ZoneType;
 import forge.util.collect.FCollection;
@@ -113,6 +115,14 @@ public class BattlefieldTriggersTest extends FlatMcTestBase {
     public void boardChangesBetweenTwoCalls() {
         final Card mothrider = put("Araba Mothrider", ai, ZoneType.Battlefield);
         final Card bears = put("Grizzly Bears", opp, ZoneType.Battlefield);
+        // the bears attack the AI and the Mothrider blocks them, as CountersPutAiTest sets a combat up: every trigger
+        // of the helper is asked through combatTriggerWillTrigger, which answers false while the game has no combat
+        game.getPhaseHandler().devModeSet(PhaseType.COMBAT_DECLARE_BLOCKERS, opp);
+        final Combat combat = new Combat(opp);
+        combat.addAttacker(bears, ai);
+        combat.addBlocker(bears, mothrider);
+        game.getPhaseHandler().setCombat(combat);
+        AssertJUnit.assertSame("the game's combat", combat, game.getCombat());
         assertAllModesAgree(helperLists(bears));
         final int before = ComputerUtilCombat.predictPowerBonusOfBlocker(bears, mothrider, true);
         AssertJUnit.assertEquals("Bushido 1 on the blocker", 1, before);

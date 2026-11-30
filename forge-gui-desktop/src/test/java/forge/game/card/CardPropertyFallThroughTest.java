@@ -6,6 +6,7 @@ import static org.testng.AssertJUnit.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 import org.testng.annotations.Test;
@@ -13,6 +14,7 @@ import org.testng.annotations.Test;
 import forge.ai.AITest;
 import forge.game.CardTraitBase;
 import forge.game.Game;
+import forge.game.ability.AbilityKey;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
 
@@ -415,7 +417,11 @@ public class CardPropertyFallThroughTest extends AITest {
         final Card ring = cards.get(2);
         final String tappedBefore = outcome(bears, "Creature", p, source, null, true);
         bears.tap(true, null, null);
-        bears.addCounterInternal(CounterEnumType.P1P1, 1, p, true, null, null);
+        // as the engine adds a counter in a game (GameEntityCounterTable.replaceCounterEffect): events fired, with a
+        // params map, which addCounterInternal reads when it fires them (here with no cause)
+        final Map<AbilityKey, Object> params = AbilityKey.newMap();
+        bears.addCounterInternal(CounterEnumType.P1P1, 1, p, true, null, params);
+        assertEquals("the bears have a +1/+1 counter", 1, bears.getCounters(CounterEnumType.P1P1));
         ring.phase(false);
         assertTrue("the Sol Ring is phased out", ring.isPhasedOut());
         cards.add(addCard("Runeclaw Bear", opp));
