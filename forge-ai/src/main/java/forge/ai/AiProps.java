@@ -190,7 +190,16 @@ public enum AiProps {
     FLAT_MC_LAND_CHOICE("true"),
     /** Plan the next land drops against the colours and costs of the hand and the commander (see LandPlanner). */
     LAND_PLANNER("true"),
-    FLAT_MC_REACTIVE("true");
+    FLAT_MC_REACTIVE("true"),
+    // Search rules of FlatMonteCarloPicker (MTG_DeckMaker speedup round 2026-11-30, MS1). The defaults are upstream's
+    // (#13087), so a profile without these keys searches as before; each is read once per decision
+    // (FlatMonteCarloPicker.Config.fromProfile).
+    /** Fewest paired samples before a line may be dropped for good (2 is the floor: a value below 2 reads as 2). */
+    FLAT_MC_PRUNE_MIN_SAMPLES("3"),
+    /** Winning samples a line needs before a win ends the search (1 is the floor: a value below 1 reads as 1). */
+    FLAT_MC_WIN_CONFIRM_SAMPLES("3"),
+    /** Whether a win in any round ends the search, not only a win in the first round (round 0). */
+    FLAT_MC_WIN_STOP_ANY_ROUND("false");
     // Experimental features, must be promoted or removed after extensive testing and, ideally, defaulting
     // <-- There are no experimental options here -->
 

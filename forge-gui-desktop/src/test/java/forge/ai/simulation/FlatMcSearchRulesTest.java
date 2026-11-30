@@ -1,0 +1,411 @@
+package forge.ai.simulation;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNotSame;
+import static org.testng.Assert.assertTrue;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+
+import forge.ai.AiController;
+import forge.ai.AiProfileUtil;
+import forge.ai.AiProps;
+import forge.ai.LobbyPlayerAi;
+import forge.ai.PlayerControllerAi;
+import forge.ai.simulation.FlatMonteCarloPicker.Config;
+import forge.ai.simulation.FlatMonteCarloPicker.Mode;
+import forge.ai.simulation.FlatMonteCarloPicker.Result;
+import forge.game.phase.PhaseType;
+import forge.game.player.Player;
+import forge.game.spellability.SpellAbility;
+import forge.game.zone.ZoneType;
+import forge.util.SimScope;
+
+/**
+ * The three search rules a profile sets per seat (MTG_DeckMaker speedup round 2026-11-30, MS1): the prune floor
+ * (FLAT_MC_PRUNE_MIN_SAMPLES, upstream's 3, the live engine's 2), the win confirm count (FLAT_MC_WIN_CONFIRM_SAMPLES,
+ * upstream's 3, the live engine's 1) and the win stop in any round (FLAT_MC_WIN_STOP_ANY_ROUND, upstream's false, the
+ * live engine's true). Every decision compares three lines, three bears at the second main phase, and reads each line's
+ * samples, the confirm samples of a win included, from {@link FlatMonteCarloPicker#samplesForTest}: a sample is a
+ * function of the line and the round (a confirm sample's round is the rounds' count plus its number, 7 and 8 here), so
+ * how many rollouts a decision makes is known exactly. No bonus, six rounds at most (four plus two extra), pruning on.
+ *
+ * <p>The counts with the defaults are those of the search as upstream wrote it (ME's FlatMonteCarloPicker, read line by
+ * line): lines that never fall 25 behind race all six rounds, 18 rollouts; lines 100 and 90 behind the leader are
+ * dropped after round 2, when they first have three paired samples, 9 rollouts; a round-0 win confirmed twice ends the
+ * search after 2 + 2 rollouts; a win first seen in round 1 ends nothing.
+ */
+public class FlatMcSearchRulesTest extends FlatMcTestBase {
+    private static final long W = FlatMonteCarloPicker.WIN_VALUE;
+    /** Lines 100 and 90 behind line 1 in every round: dropped as soon as the floor allows. */
+    private static final long[] BEHIND = { 1000, 1100, 1010 };
+    /** Lines never 25 apart: never dropped. */
+    private static final long[] CLOSE = { 1000, 1010, 1020 };
+    /** Line 1 wins in every round, its confirm samples included. */
+    private static final FlatMonteCarloPicker.SampleSource WINS_FROM_ROUND_0 = (line, round) ->
+            line == 1 ? W : 1000L + 10 * line;
+    /** Line 1 wins in round 0 only; its confirm samples and later rounds do not. */
+    private static final FlatMonteCarloPicker.SampleSource LUCKY_IN_ROUND_0 = (line, round) ->
+            line == 1 && round == 0 ? W : 1000L + 10 * line;
+    /** Line 1 wins from round 1 on (its confirm samples too), not in round 0. */
+    private static final FlatMonteCarloPicker.SampleSource WINS_FROM_ROUND_1 = (line, round) ->
+            line == 1 && round >= 1 ? W : 1000L + 10 * line;
+
+    private static final String PRUNE2 = "MsTestPrune2";
+    private static final String LIVE = "MsTestLiveSearch";
+    private static final String BAD = "MsTestUnreadable";
+    private static final String LOW = "MsTestBelowFloor";
+
+    private List<SpellAbility> plays;
+
+    @BeforeMethod
+    public void threeBears() {
+        setUpGame();
+        put("Grizzly Bears", ai, ZoneType.Hand);
+        put("Runeclaw Bear", ai, ZoneType.Hand);
+        put("Balduvian Bears", ai, ZoneType.Hand);
+        put("Forest", 4, ai, ZoneType.Battlefield);
+        noDeadline();
+        at(PhaseType.MAIN2, ai);
+        setTurn(5); // devModeSet set the turn counter to 1
+        game.getAction().checkStateEffects(true);
+        plays = playsToCompare(ai);
+        assertEquals(plays.size(), 3, "three plays to compare: " + plays);
+    }
+
+    @AfterMethod(alwaysRun = true)
+    public void noSamplesNoTestProfiles() throws Exception {
+        FlatMonteCarloPicker.samplesForTest = null;
+        final Map<String, Map<AiProps, String>> loaded = loadedProfiles();
+        for (final String name : List.of(PRUNE2, LIVE, BAD, LOW)) {
+            loaded.remove(name);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- helpers
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Map<AiProps, String>> loadedProfiles() throws ReflectiveOperationException {
+        final Field f = AiProfileUtil.class.getDeclaredField("loadedProfiles");
+        f.setAccessible(true);
+        return (Map<String, Map<AiProps, String>>) f.get(null);
+    }
+
+    /** A profile named {@code name}: the loaded Default profile plus {@code lines} ("KEY=value"), as a file of
+     *  Default.ai's text with the lines appended reads (the last value of a key wins). */
+    private static void addProfile(final String name, final String... lines) throws ReflectiveOperationException {
+        final Map<String, Map<AiProps, String>> loaded = loadedProfiles();
+        final Map<AiProps, String> props = new EnumMap<>(AiProps.class);
+        props.putAll(loaded.get("Default"));
+        for (final String line : lines) {
+            final String[] kv = line.split("=");
+            props.put(AiProps.valueOf(kv[0]), kv[1]);
+        }
+        loaded.put(name, props);
+    }
+
+    private static AiController brainOf(final Player p) {
+        return ((PlayerControllerAi) p.getController()).getAi();
+    }
+
+    private static void seatProfile(final Player p, final String name) {
+        ((LobbyPlayerAi) p.getLobbyPlayer()).setAiProfile(name);
+    }
+
+    /** The seat's own profile with no hold, no variants, no discovery and no bonus, four rounds plus two. */
+    private Config cfg() {
+        return trimmed(Config.fromProfile(brain(), ai));
+    }
+
+    private static Config trimmed(final Config cfg) {
+        cfg.considerHolding = false;
+        cfg.targetVariants = 0;
+        cfg.discovery = false;
+        cfg.heuristicBonus = 0;
+        cfg.rolloutsPerCandidate = 4;
+        cfg.extraRounds = 2;
+        cfg.pruning = true;
+        cfg.budgetNanos = TimeUnit.SECONDS.toNanos(60); // the machine's clock decides nothing here
+        return cfg;
+    }
+
+    private Config floor(final int floor) {
+        final Config cfg = cfg();
+        cfg.pruneMinSamples = floor;
+        return cfg;
+    }
+
+    private Config confirm(final int samples) {
+        final Config cfg = cfg();
+        cfg.winConfirmSamples = samples;
+        return cfg;
+    }
+
+    private Config anyRound() {
+        final Config cfg = cfg();
+        cfg.winStopAnyRound = true;
+        return cfg;
+    }
+
+    private Config liveSearch() {
+        final Config cfg = cfg();
+        cfg.pruneMinSamples = 2;
+        cfg.winConfirmSamples = 1;
+        cfg.winStopAnyRound = true;
+        return cfg;
+    }
+
+    /** One decision whose line {@code c} samples {@code values[c]} in every round. */
+    private Result decide(final Config cfg, final long... values) {
+        return decideBy(cfg, (line, round) -> values[line]);
+    }
+
+    /** One decision whose samples come from {@code source}. */
+    private Result decideBy(final Config cfg, final FlatMonteCarloPicker.SampleSource source) {
+        FlatMonteCarloPicker.samplesForTest = source;
+        try {
+            return FlatMonteCarloPicker.choose(ai, plays, List.of(), cfg, null, Mode.MAIN);
+        } finally {
+            FlatMonteCarloPicker.samplesForTest = null;
+        }
+    }
+
+    /** The seat's tally record after {@code body}, run under a bound scope of its own. */
+    private Map<String, Object> recordAfter(final long seed, final Runnable body) {
+        return Scoped.under(new SimScope(seed), () -> {
+            body.run();
+            return FlatMcGame.current().tally(ai.getId()).toRecord();
+        });
+    }
+
+    private static List<String> keysPlus(final String... extra) {
+        final List<String> keys = new ArrayList<>(FlatMcGame.TALLY_KEYS);
+        keys.addAll(List.of(extra));
+        return keys;
+    }
+
+    // ------------------------------------------------------------------------------------------- the defaults
+
+    /** A profile without the keys (the shipped Default.ai) reads upstream's rules, which are the code defaults. */
+    @Test
+    public void theDefaultsAreUpstreams() {
+        assertEquals(AiProps.FLAT_MC_PRUNE_MIN_SAMPLES.getDefault(), "3");
+        assertEquals(AiProps.FLAT_MC_WIN_CONFIRM_SAMPLES.getDefault(), "3");
+        assertEquals(AiProps.FLAT_MC_WIN_STOP_ANY_ROUND.getDefault(), "false");
+        final Config cfg = Config.fromProfile(brain(), ai);
+        assertEquals(cfg.pruneMinSamples, 3);
+        assertEquals(cfg.winConfirmSamples, FlatMonteCarloPicker.WIN_CONFIRM_SAMPLES);
+        assertFalse(cfg.winStopAnyRound);
+        final Config fresh = new Config();
+        assertEquals(fresh.pruneMinSamples, 3);
+        assertEquals(fresh.winConfirmSamples, 3);
+        assertFalse(fresh.winStopAnyRound);
+    }
+
+    /** With the defaults each scripted decision makes exactly the rollouts upstream's search makes (class comment). */
+    @Test
+    public void theDefaultsRunUpstreamsRollouts() {
+        assertEquals(decide(cfg(), CLOSE).rollouts, 18);
+        assertEquals(decide(cfg(), BEHIND).rollouts, 9);
+        final Result won = decideBy(cfg(), WINS_FROM_ROUND_0);
+        assertEquals(won.rollouts, 2 + 2, String.valueOf(won));
+        assertEquals(won.reason, "wins");
+        // one confirm sample fails: the line races on like any other, all six rounds, plus that one confirm rollout
+        assertEquals(decideBy(cfg(), LUCKY_IN_ROUND_0).rollouts, 18 + 1);
+        // a win first seen in round 1 ends nothing: the two lines behind it are dropped after round 2
+        final Result late = decideBy(cfg(), WINS_FROM_ROUND_1);
+        assertEquals(late.rollouts, 9, String.valueOf(late));
+        assertFalse("wins".equals(late.reason), String.valueOf(late));
+    }
+
+    /** Under a bound scope, a seat on the defaults writes exactly {@link FlatMcGame#TALLY_KEYS}, whatever it met. */
+    @Test
+    public void aSeatOnTheDefaultsWritesNoNewKey() {
+        final Map<String, Object> rec = recordAfter(31L, () -> {
+            decide(cfg(), BEHIND);
+            decideBy(cfg(), WINS_FROM_ROUND_0);
+            decideBy(cfg(), LUCKY_IN_ROUND_0);
+            decideBy(cfg(), WINS_FROM_ROUND_1);
+        });
+        assertEquals(new ArrayList<>(rec.keySet()), FlatMcGame.TALLY_KEYS);
+    }
+
+    // ------------------------------------------------------------------------------------------- the prune floor
+
+    /** Floor 2 drops the two lines behind after round 1 (6 rollouts), where floor 3 waits for round 2 (9). */
+    @Test
+    public void floorTwoDropsAfterTwoPairedSamples() {
+        assertEquals(decide(floor(2), BEHIND).rollouts, 6);
+        assertEquals(decide(floor(3), BEHIND).rollouts, 9);
+        assertEquals(decide(floor(2), CLOSE).rollouts, 18, "nothing 25 behind: nothing dropped");
+        assertEquals(decide(floor(4), BEHIND).rollouts, 12, "a higher floor waits longer");
+    }
+
+    /** Floor 2 counts each line it drops on two paired samples; floor 3 counts none. */
+    @Test
+    public void floorTwoCountsPrunesAtTwo() {
+        final Map<String, Object> two = recordAfter(32L, () -> decide(floor(2), BEHIND));
+        assertEquals(new ArrayList<>(two.keySet()), keysPlus("prunes_at_two"));
+        assertEquals(two.get("prunes_at_two"), 2L);
+        final Map<String, Object> three = recordAfter(33L, () -> decide(floor(3), BEHIND));
+        assertEquals(new ArrayList<>(three.keySet()), FlatMcGame.TALLY_KEYS);
+    }
+
+    /** The floor alone: the win rules stay upstream's. */
+    @Test
+    public void floorTwoAloneKeepsUpstreamsWinRules() {
+        assertEquals(decideBy(floor(2), WINS_FROM_ROUND_0).rollouts, 4, "a round-0 win still needs three samples");
+        final Result late = decideBy(floor(2), WINS_FROM_ROUND_1);
+        assertFalse("wins".equals(late.reason), "a later win still ends nothing: " + late);
+        assertEquals(late.rollouts, 9, "floor 2 cannot drop them after round 1: the win makes the spread wide");
+    }
+
+    // ------------------------------------------------------------------------------------------- the confirm count
+
+    /** Confirm 1 ends the search on a first-round win's one sample, and counts a quick win stop. */
+    @Test
+    public void confirmOneEndsOnTheFirstWin() {
+        final Result one = decideBy(confirm(1), WINS_FROM_ROUND_0);
+        assertEquals(one.rollouts, 2, String.valueOf(one));
+        assertEquals(one.reason, "wins");
+        assertEquals(decideBy(confirm(2), WINS_FROM_ROUND_0).rollouts, 3);
+        assertEquals(decideBy(confirm(3), WINS_FROM_ROUND_0).rollouts, 4);
+        // the lucky line: with one sample needed, its one win is enough
+        assertEquals(decideBy(confirm(1), LUCKY_IN_ROUND_0).rollouts, 2);
+        final Map<String, Object> rec = recordAfter(34L, () -> decideBy(confirm(1), WINS_FROM_ROUND_0));
+        assertEquals(new ArrayList<>(rec.keySet()), keysPlus("quick_win_stops"));
+        assertEquals(rec.get("quick_win_stops"), 1L);
+    }
+
+    /** Confirm 1 alone: the floor and the round-0 rule stay upstream's. */
+    @Test
+    public void confirmOneAloneKeepsTheFloorAndRoundZero() {
+        assertEquals(decide(confirm(1), BEHIND).rollouts, 9);
+        final Result late = decideBy(confirm(1), WINS_FROM_ROUND_1);
+        assertFalse("wins".equals(late.reason), "a win first seen in round 1 ends nothing: " + late);
+        assertEquals(late.rollouts, 9);
+    }
+
+    // ------------------------------------------------------------------------------------------- any round
+
+    /**
+     * With the stop in any round, a win first seen in round 1 ends the search: round 0 (3), round 1's lines 0 and 1
+     * (2), then its two confirm samples (2): 7 rollouts, one late win stop and no quick one. Without it the search goes
+     * on (9 rollouts, no win stop).
+     */
+    @Test
+    public void anyRoundEndsOnALaterWin() {
+        final Result any = decideBy(anyRound(), WINS_FROM_ROUND_1);
+        assertEquals(any.rollouts, 7, String.valueOf(any));
+        assertEquals(any.reason, "wins");
+        final Result upstream = decideBy(cfg(), WINS_FROM_ROUND_1);
+        assertEquals(upstream.rollouts, 9);
+        assertFalse("wins".equals(upstream.reason));
+        final Map<String, Object> rec = recordAfter(35L, () -> decideBy(anyRound(), WINS_FROM_ROUND_1));
+        assertEquals(new ArrayList<>(rec.keySet()), keysPlus("late_win_stops"));
+        assertEquals(rec.get("late_win_stops"), 1L);
+    }
+
+    /** The stop in any round alone: the floor and the confirm count stay upstream's. */
+    @Test
+    public void anyRoundAloneKeepsTheFloorAndTheConfirmCount() {
+        assertEquals(decide(anyRound(), BEHIND).rollouts, 9);
+        assertEquals(decideBy(anyRound(), WINS_FROM_ROUND_0).rollouts, 4, "a round-0 win still needs three samples");
+        assertEquals(decideBy(anyRound(), LUCKY_IN_ROUND_0).rollouts, 18 + 1);
+    }
+
+    // ------------------------------------------------------------------------------------------- all three
+
+    /** The live engine's search (all three): a later win ends it on its one sample, counted as quick and as late. */
+    @Test
+    public void theLiveSearchStopsOnTheFirstWinOfAnyRound() {
+        final Result live = decideBy(liveSearch(), WINS_FROM_ROUND_1);
+        assertEquals(live.rollouts, 5, String.valueOf(live));
+        assertEquals(live.reason, "wins");
+        assertEquals(decide(liveSearch(), BEHIND).rollouts, 6);
+        final Map<String, Object> rec = recordAfter(36L, () -> {
+            decideBy(liveSearch(), WINS_FROM_ROUND_1);
+            decide(liveSearch(), BEHIND);
+        });
+        assertEquals(new ArrayList<>(rec.keySet()), keysPlus("prunes_at_two", "quick_win_stops", "late_win_stops"));
+        assertEquals(rec.get("prunes_at_two"), 2L);
+        assertEquals(rec.get("quick_win_stops"), 1L);
+        assertEquals(rec.get("late_win_stops"), 1L);
+    }
+
+    /** Nothing is kept across decisions: a default decision after a live-search one is upstream's again. */
+    @Test
+    public void nothingIsKeptAcrossDecisions() {
+        assertEquals(decide(liveSearch(), BEHIND).rollouts, 6);
+        assertEquals(decide(cfg(), BEHIND).rollouts, 9);
+        assertEquals(decideBy(liveSearch(), WINS_FROM_ROUND_1).rollouts, 5);
+        assertEquals(decideBy(cfg(), WINS_FROM_ROUND_1).rollouts, 9);
+    }
+
+    // ------------------------------------------------------------------------------------------- the profiles
+
+    /**
+     * Two seats of one game on different profiles each read their own: the AI seat on a Prune2 profile, the other on
+     * Default, then the other way round; and a seat's decision follows its own seat's profile.
+     */
+    @Test
+    public void eachSeatReadsItsOwnProfile() throws Exception {
+        addProfile(PRUNE2, "FLAT_MC_PRUNE_MIN_SAMPLES=2");
+        addProfile(LIVE, "FLAT_MC_PRUNE_MIN_SAMPLES=2", "FLAT_MC_WIN_CONFIRM_SAMPLES=1",
+                "FLAT_MC_WIN_STOP_ANY_ROUND=true");
+        assertNotSame(brainOf(ai), brainOf(opp));
+        seatProfile(ai, PRUNE2);
+        seatProfile(opp, "Default");
+        Config mine = Config.fromProfile(brainOf(ai), ai);
+        Config theirs = Config.fromProfile(brainOf(opp), opp);
+        assertEquals(mine.pruneMinSamples, 2);
+        assertEquals(mine.winConfirmSamples, 3);
+        assertFalse(mine.winStopAnyRound);
+        assertEquals(theirs.pruneMinSamples, 3);
+        assertEquals(decide(trimmed(mine), BEHIND).rollouts, 6);
+        assertEquals(decide(trimmed(theirs), BEHIND).rollouts, 9);
+        seatProfile(ai, "Default");
+        seatProfile(opp, LIVE);
+        mine = Config.fromProfile(brainOf(ai), ai);
+        theirs = Config.fromProfile(brainOf(opp), opp);
+        assertEquals(mine.pruneMinSamples, 3, "read again at the next decision: nothing kept");
+        assertEquals(mine.winConfirmSamples, 3);
+        assertFalse(mine.winStopAnyRound);
+        assertEquals(theirs.pruneMinSamples, 2);
+        assertEquals(theirs.winConfirmSamples, 1);
+        assertTrue(theirs.winStopAnyRound);
+        seatProfile(ai, LIVE);
+        assertEquals(decideBy(trimmed(Config.fromProfile(brainOf(ai), ai)), WINS_FROM_ROUND_1).rollouts, 5);
+    }
+
+    /** A value below the floor reads as the floor; one that is not a number reads as the default. */
+    @Test
+    public void floorsAndUnreadableValues() throws Exception {
+        addProfile(LOW, "FLAT_MC_PRUNE_MIN_SAMPLES=0", "FLAT_MC_WIN_CONFIRM_SAMPLES=0");
+        addProfile(BAD, "FLAT_MC_PRUNE_MIN_SAMPLES=two", "FLAT_MC_WIN_CONFIRM_SAMPLES=x",
+                "FLAT_MC_WIN_STOP_ANY_ROUND=maybe");
+        profile(LOW);
+        final Config low = Config.fromProfile(brain(), ai);
+        assertEquals(low.pruneMinSamples, 2);
+        assertEquals(low.winConfirmSamples, 1);
+        profile(BAD);
+        final Config bad = Config.fromProfile(brain(), ai);
+        assertEquals(bad.pruneMinSamples, 3);
+        assertEquals(bad.winConfirmSamples, 3);
+        assertFalse(bad.winStopAnyRound);
+        // a configuration set below the floors in code is read at the floors by the search itself
+        assertEquals(decide(floor(1), BEHIND).rollouts, 6);
+        assertEquals(decide(floor(0), BEHIND).rollouts, 6);
+        assertEquals(decideBy(confirm(0), WINS_FROM_ROUND_0).rollouts, 2);
+        assertEquals(decideBy(confirm(-5), WINS_FROM_ROUND_0).rollouts, 2);
+    }
+}

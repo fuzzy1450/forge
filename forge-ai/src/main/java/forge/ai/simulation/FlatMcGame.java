@@ -107,6 +107,15 @@ public final class FlatMcGame {
         public long playoutsAtPlayLimit;
         /** Whether the seat's deck reads as tutor storm, whose copies hold storm pieces the real seat does not. */
         public boolean tutorStorm;
+        /** Lines the search dropped for good on fewer than three paired samples (a profile's prune floor of 2);
+         *  written only when non-zero. */
+        public long prunesAtTwo;
+        /** Searches a win ended on fewer than three winning samples (a profile's confirm count below 3); written only
+         *  when non-zero. */
+        public long quickWinStops;
+        /** Searches a win ended that was first seen in a round after the first (a profile's win stop in any round);
+         *  written only when non-zero. */
+        public long lateWinStops;
 
         /** {@link #rollouts} when the seat's previous decision was noted. */
         private long rolloutsAtLastDecision;
@@ -118,7 +127,10 @@ public final class FlatMcGame {
 
         /**
          * The seat's record: {@link #TALLY_KEYS} in order, every value a count, a boolean, a map of counts or the
-         * 64-hex SHA-256 of the seat's folds; {@code game_cap_turn} is null until the cap first refuses.
+         * 64-hex SHA-256 of the seat's folds; {@code game_cap_turn} is null until the cap first refuses. After them,
+         * and only when non-zero, the search rules' counts: {@code prunes_at_two}, {@code quick_win_stops} and
+         * {@code late_win_stops}, none of which a seat on the default rules can have, so such a seat writes exactly
+         * {@link #TALLY_KEYS}.
          */
         public Map<String, Object> toRecord() {
             final Map<String, Object> rec = new LinkedHashMap<>();
@@ -142,6 +154,15 @@ public final class FlatMcGame {
             rec.put("playouts_at_play_limit", playoutsAtPlayLimit);
             rec.put("tutor_storm", tutorStorm);
             rec.put("hash", hex(folds));
+            if (prunesAtTwo != 0) {
+                rec.put("prunes_at_two", prunesAtTwo);
+            }
+            if (quickWinStops != 0) {
+                rec.put("quick_win_stops", quickWinStops);
+            }
+            if (lateWinStops != 0) {
+                rec.put("late_win_stops", lateWinStops);
+            }
             return rec;
         }
     }
@@ -273,6 +294,22 @@ public final class FlatMcGame {
     /** Whether player {@code playerId}'s deck reads as tutor storm; once it has, the tally keeps it. */
     public void noteTutorStorm(final int playerId, final boolean tutorStorm) {
         tally(playerId).tutorStorm |= tutorStorm;
+    }
+
+    /**
+     * A search rule acted in one of player {@code playerId}'s decisions: {@code prunesAtTwo} lines dropped on fewer
+     * than three paired samples, or the search ended by a win on fewer than three winning samples ({@code quickWin})
+     * or first seen after the first round ({@code lateWin}). The picker calls it only when one of them is set.
+     */
+    void noteSearchRule(final int playerId, final int prunesAtTwo, final boolean quickWin, final boolean lateWin) {
+        final Tally t = tally(playerId);
+        t.prunesAtTwo += prunesAtTwo;
+        if (quickWin) {
+            t.quickWinStops++;
+        }
+        if (lateWin) {
+            t.lateWinStops++;
+        }
     }
 
     /** One of player {@code playerId}'s decisions stopped at its decision budget. */

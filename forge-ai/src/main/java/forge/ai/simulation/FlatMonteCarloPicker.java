@@ -66,6 +66,19 @@ public final class FlatMonteCarloPicker {
     static final long WIN_VALUE = 20000;
     static final long LOSS_VALUE = -20000;
 
+    /** Tests only: a line's sample in one round, in place of its rollout. */
+    interface SampleSource {
+        /** The value of line {@code line} in round {@code round}, or null for a line that cannot be simulated. */
+        Long sample(int line, int round);
+    }
+
+    /**
+     * Tests only (FlatMcSearchRulesTest): when set, every aimed line's sample, a win's confirm samples included, is
+     * read from here instead of rolled out, so that a test knows each value of a decision. Null in every game; nothing
+     * but a test sets it.
+     */
+    static SampleSource samplesForTest;
+
     private static final long HIDDEN_INFO_SALT = 0x5DEECE66DL;
     private static final long SEED_STEP = 0x9E3779B97F4A7C15L;
     /** The second rollout (needed to compare anything) may take this many budgets in total. */
@@ -310,6 +323,23 @@ public final class FlatMonteCarloPicker {
          * means no cap. A flat_mc seat's word sets it (see {@link FlatMcSeat}), never the profile.
          */
         public int resolutionsPerRollout;
+        /**
+         * Fewest paired samples before {@link #pruning} may drop a line for good: upstream's
+         * {@link FlatMonteCarloPicker#PRUNE_MIN_SAMPLES} (3) by default, the live engine's 2 when a profile says so.
+         * Read as 2 when below 2 (one sample has no spread).
+         */
+        public int pruneMinSamples = PRUNE_MIN_SAMPLES;
+        /**
+         * Winning samples, each with other hidden cards, a line needs before a win ends the search: upstream's
+         * {@link FlatMonteCarloPicker#WIN_CONFIRM_SAMPLES} (3) by default; 1 ends it on the first win, as the live
+         * engine did. Read as 1 when below 1.
+         */
+        public int winConfirmSamples = WIN_CONFIRM_SAMPLES;
+        /**
+         * Whether a win in any round may end the search, as on the live engine; upstream's default, false, lets only a
+         * win in the first round (round 0) end it.
+         */
+        public boolean winStopAnyRound = false;
 
         public static Config fromProfile(final AiController ai, final Player player) {
             final Config cfg = new Config();
@@ -340,6 +370,9 @@ public final class FlatMonteCarloPicker {
             cfg.landChoice = ai.getBoolProperty(AiProps.FLAT_MC_LAND_CHOICE);
             cfg.reactive = ai.getBoolProperty(AiProps.FLAT_MC_REACTIVE);
             cfg.controlFactor = controlFactor(player, cfg.categoryHold);
+            cfg.pruneMinSamples = intProp(ai, AiProps.FLAT_MC_PRUNE_MIN_SAMPLES, 2, MAX_SEARCH_RULE_SAMPLES);
+            cfg.winConfirmSamples = intProp(ai, AiProps.FLAT_MC_WIN_CONFIRM_SAMPLES, 1, MAX_SEARCH_RULE_SAMPLES);
+            cfg.winStopAnyRound = ai.getBoolProperty(AiProps.FLAT_MC_WIN_STOP_ANY_ROUND);
             return cfg;
         }
 
@@ -651,6 +684,14 @@ public final class FlatMonteCarloPicker {
         // With pruning, lines that are clearly behind stop costing time, and the lines still in the race may take
         // some extra rounds beyond the base number. Without it this is exactly the original round-robin.
         final int maxRounds = cfg.rolloutsPerCandidate + (cfg.pruning ? Math.max(0, cfg.extraRounds) : 0);
+        // The deciding seat's search rules for this decision (Config.fromProfile reads them from its own profile):
+        // upstream's, 3, 3 and false, unless the profile says otherwise. Read at their floors here too.
+        final int pruneFloor = Math.max(2, cfg.pruneMinSamples);
+        final int winConfirm = Math.max(1, cfg.winConfirmSamples);
+        final boolean winStopAnyRound = cfg.winStopAnyRound;
+        // Lines a prune dropped on fewer than three paired samples, for the seat's tally; null at upstream's floor or
+        // above, where none can be.
+        final int[] prunesAtTwo = pruneFloor < PRUNE_MIN_SAMPLES ? new int[1] : null;
         final long[] sum = new long[n];
         final int[] count = new int[n];
         final boolean[] invalid = new boolean[n];
@@ -706,7 +747,8 @@ public final class FlatMonteCarloPicker {
                 final Candidate cand = cands.get(c);
                 final boolean stillWanted = cand.isHold() || cand.extra || revalidate == null || revalidate.test(cand.sa);
                 final boolean aimed = stillWanted && (cand.target == null || applyTarget(cand.sa, cand.target));
-                final Long value = !aimed ? null : rollout(player, cand, seed, rcfg, playoutPlays, mode);
+                final Long value = !aimed ? null : samplesForTest != null ? samplesForTest.sample(c, r)
+                        : rollout(player, cand, seed, rcfg, playoutPlays, mode);
                 final FlatMcGame st = aimed ? FlatMcGame.current() : null;
                 if (st != null) {
                     st.fold(player.getId(), c, r, value); // the search hash sees every rollout, valued or not
@@ -724,7 +766,7 @@ public final class FlatMonteCarloPicker {
                     sum[c] += value;
                     vals[c][count[c]] = value;
                     count[c]++;
-                    if (value == WIN_VALUE && (!cand.isHold() || cand.pass) && r == 0) {
+                    if (value == WIN_VALUE && (!cand.isHold() || cand.pass) && (r == 0 || winStopAnyRound)) {
                         // This line wins the game outright: nothing needs comparing, and waiting only wastes time. The
                         // pass line is such a line too: when passing wins, the AI passes, on to its attack, where a free
                         // play that also wins would be chosen at every priority and the turn would never reach combat.
@@ -733,7 +775,7 @@ public final class FlatMonteCarloPicker {
                         // otherwise it is compared like any other (upstream #13087, merged 2026-11-29). The confirm
                         // rollouts run on the counted clock and are folded into the search hash, as the rounds' are.
                         int confirmed = 1;
-                        while (confirmed < WIN_CONFIRM_SAMPLES && FlatMcGame.nanoTime() + maxRolloutNanos <= hardDeadline) {
+                        while (confirmed < winConfirm && FlatMcGame.nanoTime() + maxRolloutNanos <= hardDeadline) {
                             AITimeoutTracker.check();
                             final boolean wanted = cand.isHold() || cand.extra || revalidate == null || revalidate.test(cand.sa);
                             if (!wanted || cand.target != null && !applyTarget(cand.sa, cand.target)) {
@@ -741,7 +783,8 @@ public final class FlatMonteCarloPicker {
                             }
                             final long t1 = FlatMcGame.nanoTime();
                             // seeds beyond the ones of the rounds, so that these are samples of their own
-                            final Long again = rollout(player, cand, baseSeed + (maxRounds + confirmed) * SEED_STEP,
+                            final Long again = samplesForTest != null ? samplesForTest.sample(c, maxRounds + confirmed)
+                                    : rollout(player, cand, baseSeed + (maxRounds + confirmed) * SEED_STEP,
                                     rcfg, playoutPlays, mode);
                             if (st != null) {
                                 st.fold(player.getId(), c, maxRounds + confirmed, again);
@@ -754,7 +797,11 @@ public final class FlatMonteCarloPicker {
                             }
                             confirmed++;
                         }
-                        if (confirmed >= WIN_CONFIRM_SAMPLES) {
+                        if (confirmed >= winConfirm) {
+                            if (confirmed < WIN_CONFIRM_SAMPLES || r > 0) {
+                                // never with upstream's rules: three samples and round 0
+                                noteSearchRule(player, 0, confirmed < WIN_CONFIRM_SAMPLES, r > 0);
+                            }
                             final Result won = new Result(cand.sa, cand.isHold(), true, Math.max(evaluated, c + 1), rollouts,
                                     FlatMcGame.nanoTime() - start, "wins", prunedCount, cand.target);
                             won.attackers = cand.attackers; // an attack set that wins is the attack (null for every other line)
@@ -767,7 +814,11 @@ public final class FlatMonteCarloPicker {
                 }
             }
             if (cfg.pruning && r >= 1) {
-                prunedCount += pruneBehind(vals, count, invalid, pruned, evaluated, bonus0);
+                prunedCount += pruneBehind(vals, count, invalid, pruned, evaluated, bonus0, pruneFloor, prunesAtTwo);
+                if (prunesAtTwo != null && prunesAtTwo[0] > 0) {
+                    noteSearchRule(player, prunesAtTwo[0], false, false);
+                    prunesAtTwo[0] = 0;
+                }
             }
         }
 
@@ -879,6 +930,19 @@ public final class FlatMonteCarloPicker {
         return decided;
     }
 
+    /**
+     * A search rule acted in {@code player}'s decision: {@code prunesAtTwo} lines dropped on fewer than three paired
+     * samples, or the search ended by a win on fewer than three winning samples ({@code quickWin}) or first seen after
+     * round 0 ({@code lateWin}); counted in the seat's tally under a bound scope. Never called on upstream's rules.
+     */
+    private static void noteSearchRule(final Player player, final int prunesAtTwo, final boolean quickWin,
+                                       final boolean lateWin) {
+        final FlatMcGame st = FlatMcGame.current();
+        if (st != null) {
+            st.noteSearchRule(player.getId(), prunesAtTwo, quickWin, lateWin);
+        }
+    }
+
     /** {@code player}'s decision stopped at its budget: counted in the seat's tally under a bound scope. */
     private static void noteBudgetStop(final Player player) {
         final FlatMcGame st = FlatMcGame.current();
@@ -921,6 +985,8 @@ public final class FlatMonteCarloPicker {
 
     /** Samples, each with other hidden cards, that a line has to win before it ends the search at once. */
     static final int WIN_CONFIRM_SAMPLES = 3;
+    /** The most a profile may set {@link Config#pruneMinSamples} or {@link Config#winConfirmSamples} to. */
+    private static final int MAX_SEARCH_RULE_SAMPLES = 1000;
 
     /**
      * Fewest paired samples before a line may be dropped. Two are not enough: when both differences happen to be the
@@ -944,11 +1010,23 @@ public final class FlatMonteCarloPicker {
      */
     static int pruneBehind(final long[][] vals, final int[] count, final boolean[] invalid, final boolean[] pruned,
                            final int candidates, final int heuristicBonus) {
+        return pruneBehind(vals, count, invalid, pruned, candidates, heuristicBonus, PRUNE_MIN_SAMPLES, null);
+    }
+
+    /**
+     * As {@link #pruneBehind(long[][], int[], boolean[], boolean[], int, int)}, with {@code minSamples} paired samples
+     * the fewest before a line may be dropped (the deciding seat's {@link Config#pruneMinSamples}, at least 2). When
+     * {@code prunesAtTwo} is not null, its first element is raised by each line dropped on fewer than
+     * {@link #PRUNE_MIN_SAMPLES} paired samples.
+     */
+    static int pruneBehind(final long[][] vals, final int[] count, final boolean[] invalid, final boolean[] pruned,
+                           final int candidates, final int heuristicBonus, final int minSamples,
+                           final int[] prunesAtTwo) {
         int leader = -1;
         double leaderMean = Double.NEGATIVE_INFINITY;
         int live = 0;
         for (int c = 0; c < candidates; c++) {
-            if (invalid[c] || pruned[c] || count[c] < PRUNE_MIN_SAMPLES) {
+            if (invalid[c] || pruned[c] || count[c] < minSamples) {
                 continue;
             }
             live++;
@@ -967,7 +1045,7 @@ public final class FlatMonteCarloPicker {
         }
         int dropped = 0;
         for (int c = 0; c < candidates; c++) {
-            if (c == leader || invalid[c] || pruned[c] || count[c] < PRUNE_MIN_SAMPLES) {
+            if (c == leader || invalid[c] || pruned[c] || count[c] < minSamples) {
                 continue;
             }
             final int pairs = Math.min(count[c], count[leader]);
@@ -985,6 +1063,9 @@ public final class FlatMonteCarloPicker {
             if (mean - PRUNE_Z * stdErr > PRUNE_MIN_GAP) {
                 pruned[c] = true;
                 dropped++;
+                if (prunesAtTwo != null && pairs < PRUNE_MIN_SAMPLES) {
+                    prunesAtTwo[0]++;
+                }
             }
         }
         return dropped;
