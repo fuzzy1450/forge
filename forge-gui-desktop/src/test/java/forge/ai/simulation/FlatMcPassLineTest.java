@@ -125,7 +125,10 @@ public class FlatMcPassLineTest extends FlatMcTestBase {
         assertEquals(r.reason, "wins", String.valueOf(r));
         assertTrue(r.hold, "the pass, not the bear");
         assertNull(r.choice);
-        assertEquals(r.rollouts, 1, "line 0 rolls first, and its win ends the decision");
+        // upstream 6f2cdae3d9a (taken at the merge of 2026-11-29): a round-0 win ends the search only once it has won
+        // WIN_CONFIRM_SAMPLES rollouts, the first and the confirmations on seeds of their own
+        assertEquals(r.rollouts, FlatMonteCarloPicker.WIN_CONFIRM_SAMPLES,
+                "line 0 rolls first, and its win, confirmed, ends the decision");
     }
 
     /**
@@ -162,7 +165,10 @@ public class FlatMcPassLineTest extends FlatMcTestBase {
         final SpellAbility sa = fog.getFirstSpellAbility();
         sa.setActivatingPlayer(ai);
         final Result r = decide(List.of(), List.of(sa), oneRound(), 37L, Mode.END_STEP);
-        assertEquals(r.rollouts, 2, "the pass's winning rollout does not end a reactive decision: " + r);
+        // the pass's one rollout, then Fog's win and its confirmations (upstream 6f2cdae3d9a, taken at the merge of
+        // 2026-11-29: a round-0 win ends the search once it has won WIN_CONFIRM_SAMPLES rollouts)
+        assertEquals(r.rollouts, 1 + FlatMonteCarloPicker.WIN_CONFIRM_SAMPLES,
+                "the pass's winning rollout does not end a reactive decision: " + r);
         assertEquals(r.reason, "wins", "the position is won, and the next line's winning rollout ends it: " + r);
         assertFalse(r.hold, String.valueOf(r));
     }

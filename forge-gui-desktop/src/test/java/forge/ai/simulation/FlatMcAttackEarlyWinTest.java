@@ -65,7 +65,10 @@ public class FlatMcAttackEarlyWinTest extends FlatMcTestBase {
         cfg.pruning = false;
         final Result r = Scoped.under(new SimScope(41L), () -> FlatMonteCarloPicker.chooseAttack(ai, combat, cfg));
         assertEquals(r.reason, "wins", String.valueOf(r));
-        assertEquals(r.rollouts, 3, "the bears alone and no attack do not win, everything (the third line) does");
+        // the third line's win is confirmed before it ends the search (upstream 6f2cdae3d9a, taken at the merge of
+        // 2026-11-29: a round-0 win ends it once it has won WIN_CONFIRM_SAMPLES rollouts)
+        assertEquals(r.rollouts, 2 + FlatMonteCarloPicker.WIN_CONFIRM_SAMPLES,
+                "the bears alone and no attack do not win, everything (the third line) does");
         final Map<Card, GameEntity> everything = new LinkedHashMap<>();
         everything.put(bears, opp);
         everything.put(giant, opp);
