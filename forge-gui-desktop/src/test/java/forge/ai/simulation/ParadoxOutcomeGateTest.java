@@ -185,6 +185,12 @@ public class ParadoxOutcomeGateTest extends AITest {
         AssertJUnit.assertNull("a cast the stack refused this turn is not the sure cast again",
                 ParadoxOutcome.sureCast(ai, abilitiesOf(outcome)));
         AssertJUnit.assertTrue("no target is left on the refused cast", first.getTargets().isEmpty());
+        // the memory is the turn's (review finding MD-3 of the release candidate): offered again at the next turn
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai, game.getPhaseHandler().getTurn() + 2);
+        AssertJUnit.assertNotNull("a cast that failed on an earlier turn is not the sure cast at the next\n"
+                + gameStateToString(game), ParadoxOutcome.sureCast(ai, abilitiesOf(outcome)));
+        AssertJUnit.assertFalse("a cast that failed on an earlier turn is still remembered",
+                brains.hasFailedToCast(first));
     }
 
     @Test
