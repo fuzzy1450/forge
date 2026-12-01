@@ -343,9 +343,18 @@ public class FlatMcRunnerTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> tallies = (List<Map<String, Object>>) rec.get("flat_mc");
         Assert.assertEquals(tallies.size(), 2, tallies.toString());
+        // Both seats' profiles are the shipped Default.ai (FlatSearchTight is Default.ai plus two budget lines), which
+        // lists the release's search floor, FLAT_MC_PRUNE_MIN_SAMPLES=2, so each seat drops lines on two samples and
+        // its tally ends with prunes_at_two after the default rules' keys. (The javadoc of
+        // FlatMcGame.Tally.toRecord, which says a seat on the default rules writes exactly TALLY_KEYS, was written
+        // before the shipped profiles carried the floor.)
+        List<String> tallyKeys = new ArrayList<>(FlatMcGame.TALLY_KEYS);
+        tallyKeys.add("prunes_at_two");
         for (int i = 0; i < 2; i++) {
-            Assert.assertEquals(new ArrayList<>(tallies.get(i).keySet()), FlatMcGame.TALLY_KEYS);
-            Assert.assertEquals(tallies.get(i).get("seat"), i);
+            Map<String, Object> t = tallies.get(i);
+            Assert.assertEquals(new ArrayList<>(t.keySet()), tallyKeys, "seat " + i + ": " + t);
+            Assert.assertTrue((Long) t.get("prunes_at_two") > 0L, "seat " + i + " pruned at two: " + t);
+            Assert.assertEquals(t.get("seat"), i);
         }
         List<Map<String, Object>> plain = new ArrayList<>();
         new JobRunner(new GameRunner(1)).run(JobFile.parse(lines), plain::add);

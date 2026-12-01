@@ -569,9 +569,16 @@ public class GameRunnerTest {
         Assert.assertTrue(((String) rec.get("digest")).matches("[0-9a-f]{64}"), String.valueOf(rec.get("digest")));
         List<Map<String, Object>> tallies = tallies(rec);
         Assert.assertEquals(tallies.size(), 2, tallies.toString());
+        // The shipped Default.ai lists the release's search floor, FLAT_MC_PRUNE_MIN_SAMPLES=2, so a default seat
+        // drops lines on two samples and its tally ends with prunes_at_two after the default rules' keys. (The
+        // javadoc of FlatMcGame.Tally.toRecord, which says a seat on the default rules writes exactly TALLY_KEYS,
+        // was written before the shipped profiles carried the floor.)
+        List<String> tallyKeys = new ArrayList<>(FlatMcGame.TALLY_KEYS);
+        tallyKeys.add("prunes_at_two");
         for (int i = 0; i < 2; i++) {
             Map<String, Object> t = tallies.get(i);
-            Assert.assertEquals(new ArrayList<>(t.keySet()), FlatMcGame.TALLY_KEYS);
+            Assert.assertEquals(new ArrayList<>(t.keySet()), tallyKeys, "seat " + i + ": " + t);
+            Assert.assertTrue((Long) t.get("prunes_at_two") > 0L, "seat " + i + " pruned at two: " + t);
             Assert.assertEquals(t.get("seat"), i, t.toString());
             Assert.assertTrue((Long) t.get("rollouts") > 0L, "seat " + i + " searched: " + t);
         }
