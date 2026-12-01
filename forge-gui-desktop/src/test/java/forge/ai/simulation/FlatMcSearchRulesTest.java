@@ -71,7 +71,7 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
     private static final String BAD = "MsTestUnreadable";
     private static final String LOW = "MsTestBelowFloor";
     private static final String PRUNE_Z = "MsdTestPruneZ";
-    /** Upstream's search settings: the Default profile as it read before the release (floor 3). */
+    /** Upstream's search settings: the Default profile as it read before the release (floor 3, option D off). */
     private static final String UPSTREAM = "MsTestUpstream";
 
     private List<SpellAbility> plays;
@@ -110,27 +110,31 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
     }
 
     /** A profile named {@code name}: upstream's search settings, then {@code lines} ("KEY=value"), as a file of
-     *  Default.ai's text with {@link #UPSTREAM_FLOOR} and the lines appended reads (the last value of a key wins).
-     *  The release's Default.ai lists FLAT_MC_PRUNE_MIN_SAMPLES=2 (FlatMcReleaseSearchSettingsTest); these tests
-     *  measure their rules against upstream's floor of 3, as Default.ai read before the release. */
+     *  Default.ai's text with {@link #UPSTREAM_SETTINGS} and the lines appended reads (the last value of a key wins).
+     *  The release's Default.ai lists FLAT_MC_PRUNE_MIN_SAMPLES=2 and option D's four keys on
+     *  (FlatMcReleaseSearchSettingsTest); these tests measure their rules against upstream's floor of 3 with every
+     *  option D rule off, as Default.ai read before the release. */
     private static void addProfile(final String name, final String... lines) throws ReflectiveOperationException {
         final Map<String, Map<AiProps, String>> loaded = loadedProfiles();
         final Map<AiProps, String> props = new EnumMap<>(AiProps.class);
         props.putAll(loaded.get("Default"));
-        for (final String line : plusFloor(lines)) {
+        for (final String line : plusUpstream(lines)) {
             final String[] kv = line.split("=");
             props.put(AiProps.valueOf(kv[0]), kv[1]);
         }
         loaded.put(name, props);
     }
 
-    /** Upstream's pruning floor (AiProps' code default), which the release's shipped profiles move to 2. */
-    private static final String UPSTREAM_FLOOR = "FLAT_MC_PRUNE_MIN_SAMPLES=3";
+    /** Upstream's values (AiProps' code defaults) of the search keys the release's shipped profiles move: the
+     *  pruning floor, which they move to 2, and option D's four keys, which they turn on. */
+    private static final String[] UPSTREAM_SETTINGS = { "FLAT_MC_PRUNE_MIN_SAMPLES=3",
+        "FLAT_MC_MERGE_EQUAL_LINES=false", "FLAT_MC_CLAMP_STOP=false", "FLAT_MC_EARLY_STOP_LEAD=0",
+        "FLAT_MC_EARLY_STOP_FROM_TURN=0" };
 
-    private static String[] plusFloor(final String... lines) {
-        final String[] all = new String[lines.length + 1];
-        all[0] = UPSTREAM_FLOOR;
-        System.arraycopy(lines, 0, all, 1, lines.length);
+    private static String[] plusUpstream(final String... lines) {
+        final String[] all = new String[UPSTREAM_SETTINGS.length + lines.length];
+        System.arraycopy(UPSTREAM_SETTINGS, 0, all, 0, UPSTREAM_SETTINGS.length);
+        System.arraycopy(lines, 0, all, UPSTREAM_SETTINGS.length, lines.length);
         return all;
     }
 
