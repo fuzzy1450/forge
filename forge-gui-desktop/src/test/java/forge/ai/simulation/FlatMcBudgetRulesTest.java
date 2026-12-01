@@ -20,12 +20,14 @@ import org.testng.annotations.Test;
 import forge.ai.AiController;
 import forge.ai.AiProfileUtil;
 import forge.ai.AiProps;
+import forge.ai.ComputerUtilCard;
 import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
 import forge.ai.simulation.FlatMcGame.Tally;
 import forge.ai.simulation.FlatMonteCarloPicker.Config;
 import forge.ai.simulation.FlatMonteCarloPicker.Mode;
 import forge.ai.simulation.FlatMonteCarloPicker.Result;
+import forge.game.card.Card;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -673,6 +675,56 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
         assertEquals(over.reason, "override");
         final Map<String, Object> rec = recordAfter(48L, () -> decide(bonusClamp, 19800, 19900, 19850));
         assertEquals(new ArrayList<>(rec.keySet()), keysPlus("clamp_stops"));
+    }
+
+    /**
+     * A stop's pick goes through the veto, as a full search's does (review finding DR-6): Terminate aimed at Doran, the
+     * Siege Tower (its static ability makes it worth removing first), and its one target variant, aimed at Grizzly
+     * Bears. The heuristics do not approve Terminate on this board, so the play comes from the playable fallback with
+     * no target and is aimed at Doran by hand before each decision: the veto reads the aim the play has when the
+     * decision starts (Candidate.aim), whoever set it. No bonus; the variant samples 19999 and Doran's line 19800, both
+     * at the clamp: the clamp stops the decision after round 0 with 2 rollouts, the variant has the better mean and
+     * passes the one-sample rule, and the veto keeps the aim at Doran. With the clamp off the full search ends the
+     * same way.
+     */
+    @Test
+    public void aStopsPickGoesThroughTheVeto() {
+        setUpGame();
+        put("Swamp", ai, ZoneType.Battlefield);
+        put("Mountain", ai, ZoneType.Battlefield);
+        put("Terminate", ai, ZoneType.Hand);
+        final Card doran = put("Doran, the Siege Tower", opp, ZoneType.Battlefield);
+        final Card bears = put("Grizzly Bears", opp, ZoneType.Battlefield);
+        noDeadline();
+        at(PhaseType.MAIN2, ai);
+        setTurn(5);
+        game.getAction().checkStateEffects(true);
+        plays = playsToCompare(ai);
+        assertEquals(plays.size(), 1, "Terminate alone: " + plays);
+        assertTrue(ComputerUtilCard.removalEffectBonus(doran) > ComputerUtilCard.removalEffectBonus(bears),
+                "precondition: Doran is the more dangerous target");
+        final Config variant = clamp();
+        variant.targetVariants = 1;
+        final FlatMonteCarloPicker.SampleSource variantAhead = (line, round) -> line == 0 ? 19800L : 19999L;
+        // a decision leaves the play aimed where its last rollout aimed it: aimed at Doran again before each one
+        final Runnable aimAtDoran = () -> {
+            plays.get(0).resetTargets();
+            plays.get(0).getTargets().add(doran);
+            assertSame(plays.get(0).getTargets().getFirstTargetedCard(), doran, "precondition: aimed at Doran");
+        };
+        aimAtDoran.run();
+        assertEquals(asked(variant, variantAhead), List.of("0@0", "1@0"), "two lines, stopped after round 0");
+        aimAtDoran.run();
+        final Result stopped = decideBy(variant, variantAhead);
+        assertEquals(stopped.rollouts, 2, String.valueOf(stopped));
+        assertEquals(stopped.reason, "kept-heuristic", "the veto keeps the aim at Doran: " + stopped.target);
+        assertSame(stopped.choice, plays.get(0));
+        final Config full = cfg();
+        full.targetVariants = 1;
+        aimAtDoran.run();
+        final Result fullSearch = decideBy(full, variantAhead);
+        assertTrue(fullSearch.rollouts > 2, String.valueOf(fullSearch));
+        assertEquals(fullSearch.reason, "kept-heuristic", "the full search: " + fullSearch.target);
     }
 
     /** Line 1 wins in round 0 and its confirm sample (round 7) is 1000; lines 0 and 2 sit at 19900 and 19850. */
