@@ -110,6 +110,38 @@ public class ParadoxOutcomeGateTest extends AITest {
                 ParadoxOutcome.sureCast(ai, abilitiesOf(rescue)));
     }
 
+    /**
+     * A spell of the same shape and another name, with room for every returned permanent (review finding MD-2 of the
+     * release candidate): Peerless Recycling and Rescue are refused by their target limit as well, so the name alone
+     * is pinned here. Scapegoat returns any number of target creatures you control; on a board whose returnable
+     * permanents are six Ornithopters its limit is six, it can be cast (a Plains and an Ornithopter to sacrifice), and
+     * only the name keeps it from being the sure cast.
+     */
+    @Test
+    public void aSpellOfAnotherNameWithRoomForEveryTargetGetsNoSureCast() {
+        game = initAndCreateGame();
+        ai = game.getPlayers().get(1);
+        for (int i = 0; i < 20; i++) {
+            addCardToZone("Island", ai, ZoneType.Library);
+        }
+        addCards("Plains", 2, ai);
+        addCards("Ornithopter", 6, ai);
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai);
+        game.getAction().checkStateEffects(true);
+        final Card scapegoat = inHand("Scapegoat");
+        AssertJUnit.assertTrue("precondition: the unfixed sureCast returned Scapegoat on this board: "
+                + gameStateToString(game), oldCodeReturned(scapegoat));
+        final SpellAbility sa = scapegoat.getFirstSpellAbility();
+        sa.setActivatingPlayer(ai);
+        final List<Card> returned = ParadoxOutcome.targets(ai);
+        AssertJUnit.assertEquals("six Ornithopters are returned", 6, returned.size());
+        AssertJUnit.assertTrue("precondition: Scapegoat has room for every target (" + sa.getMaxTargets() + ")",
+                returned.size() <= sa.getMaxTargets());
+        AssertJUnit.assertNull("Scapegoat is not Paradoxical Outcome\n" + gameStateToString(game),
+                ParadoxOutcome.sureCast(ai, abilitiesOf(scapegoat)));
+        AssertJUnit.assertTrue("no target is left on the spell it passed over", sa.getTargets().isEmpty());
+    }
+
     @Test
     public void theGateNamesTheCardItRefuses() {
         setUp();
