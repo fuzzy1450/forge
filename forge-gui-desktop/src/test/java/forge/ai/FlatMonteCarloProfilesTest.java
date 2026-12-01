@@ -110,9 +110,10 @@ public class FlatMonteCarloProfilesTest {
     private static final Map<String, String> UPSTREAM_SEARCH = new LinkedHashMap<>();
 
     /**
-     * The release's search settings (MTG_DeckMaker speedup round, 2026-11-30): the pruning floor is 2, the operator's
-     * decision after a paired strength test of 1,150 deals passed; option D is not in this release. Every shipped
-     * profile lists each of these lines, with this value.
+     * The release's search settings (MTG_DeckMaker speedup round): the pruning floor is 2, the operator's decision of
+     * 2026-11-30 after a paired strength test of 1,150 deals passed, and option D is on (the merge of equal first
+     * samples, the clamp stop, and the lead stop of 100 from turn 16), the operator's decision of 2026-12-01 that it
+     * goes in if its paired strength test passes. Every shipped profile lists each of these lines, with this value.
      */
     private static final Map<String, String> RELEASE_SEARCH = new LinkedHashMap<>();
 
@@ -126,6 +127,10 @@ public class FlatMonteCarloProfilesTest {
         UPSTREAM_SEARCH.put("FLAT_MC_EARLY_STOP_FROM_TURN", "0");
         UPSTREAM_SEARCH.put("FLAT_MC_PRUNE_EQUAL_AT_TWO", "false");
         RELEASE_SEARCH.put("FLAT_MC_PRUNE_MIN_SAMPLES", "2");
+        RELEASE_SEARCH.put("FLAT_MC_MERGE_EQUAL_LINES", "true");
+        RELEASE_SEARCH.put("FLAT_MC_CLAMP_STOP", "true");
+        RELEASE_SEARCH.put("FLAT_MC_EARLY_STOP_LEAD", "100");
+        RELEASE_SEARCH.put("FLAT_MC_EARLY_STOP_FROM_TURN", "16");
     }
 
     @Test
