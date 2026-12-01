@@ -47,6 +47,7 @@ import forge.game.zone.ZoneType;
 import forge.util.IterableUtil;
 import forge.util.MyRandom;
 import forge.util.TextUtil;
+import forge.util.collect.FCollection;
 
 import java.util.Collections;
 import java.util.List;
@@ -953,7 +954,7 @@ public class ComputerUtilCombat {
             }
         }
 
-        final BattlefieldTriggers theTriggers = BattlefieldTriggers.create(); // B2: the lists walked in place
+        final FCollection<Trigger> theTriggers = new FCollection<>();
         for (Card card : game.getCardsIn(ZoneType.Battlefield)) {
             theTriggers.addAll(card.getTriggers());
         }
@@ -1062,7 +1063,7 @@ public class ComputerUtilCombat {
         }
 
         final Game game = attacker.getGame();
-        final BattlefieldTriggers theTriggers = BattlefieldTriggers.create(); // B2: the lists walked in place
+        final FCollection<Trigger> theTriggers = new FCollection<>();
         for (Card card : game.getCardsIn(ZoneType.Battlefield)) {
             theTriggers.addAll(card.getTriggers());
         }
@@ -1198,7 +1199,7 @@ public class ComputerUtilCombat {
         }
 
         final Game game = attacker.getGame();
-        final BattlefieldTriggers theTriggers = BattlefieldTriggers.create(); // B2: the lists walked in place
+        final FCollection<Trigger> theTriggers = new FCollection<>();
         for (Card card : game.getCardsIn(ZoneType.Battlefield)) {
             theTriggers.addAll(card.getTriggers());
         }
@@ -1398,7 +1399,7 @@ public class ComputerUtilCombat {
         }
 
         final Game game = attacker.getGame();
-        final BattlefieldTriggers theTriggers = BattlefieldTriggers.create(); // B2: the lists walked in place
+        final FCollection<Trigger> theTriggers = new FCollection<>();
         for (Card card : game.getCardsIn(ZoneType.Battlefield)) {
             theTriggers.addAll(card.getTriggers());
         }
@@ -1608,7 +1609,7 @@ public class ComputerUtilCombat {
         }
 
         // check Destroy triggers (Cockatrice and friends)
-        final BattlefieldTriggers theTriggers = BattlefieldTriggers.create(); // B2: the lists walked in place
+        final FCollection<Trigger> theTriggers = new FCollection<>();
         for (Card card : attacker.getGame().getCardsIn(ZoneType.Battlefield)) {
             theTriggers.addAll(card.getTriggers());
         }
@@ -1865,7 +1866,7 @@ public class ComputerUtilCombat {
         }
 
         final Game game = blocker.getGame();
-        final BattlefieldTriggers theTriggers = BattlefieldTriggers.create(); // B2: the lists walked in place
+        final FCollection<Trigger> theTriggers = new FCollection<>();
         for (Card card : game.getCardsIn(ZoneType.Battlefield)) {
             theTriggers.addAll(card.getTriggers());
         }

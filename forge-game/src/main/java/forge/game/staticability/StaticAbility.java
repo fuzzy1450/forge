@@ -295,15 +295,6 @@ public class StaticAbility extends CardTraitBase implements IIdentifiable, Clone
         return StaticAbilityContinuous.applyContinuousAbility(this, layer, preList);
     }
 
-    /**
-     * The gate {@link #applyContinuousAbilityBefore} tests before it filters and applies: the layer, the
-     * conditions, and that the host still has this ability. Exact round item L1 (AffectedSetMemo) calls it so that
-     * the gate runs fresh, in the same place, before a remembered set is applied.
-     */
-    public final boolean shouldApplyContinuousAbilityBefore(final StaticAbilityLayer layer) {
-        return shouldApplyContinuousAbility(layer, false);
-    }
-
     public final CardCollectionView applyContinuousAbility(final StaticAbilityLayer layer, final CardCollectionView affected) {
         if (!shouldApplyContinuousAbility(layer, true)) {
             return null;

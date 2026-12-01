@@ -36,7 +36,6 @@ import forge.game.staticability.StaticAbilityDisableTriggers;
 import forge.game.staticability.StaticAbilityPanharmonicon;
 import forge.game.zone.Zone;
 import forge.game.zone.ZoneType;
-import forge.util.ExactShadow;
 import forge.util.FileSection;
 import forge.util.SimScope;
 import io.sentry.Breadcrumb;
@@ -213,15 +212,6 @@ public class TriggerHandler {
         if (collect) {
             collectTriggerForWaiting();
         }
-        if (ExactShadow.off(ExactShadow.T9)) {
-            resetActiveListByScan(lastStateBattlefield);
-        } else {
-            resetActiveListByIdSet(lastStateBattlefield);
-        }
-    }
-
-    /** The active list rebuilt as before T9: each trigger's duplicate-id test scans the list ({@link #isTriggerActive}). */
-    final void resetActiveListByScan(final CardCollectionView lastStateBattlefield) {
         activeTriggers.clear();
         game.forEachCardInGame(c -> {
             for (final Trigger t : c.getTriggers()) {
@@ -234,39 +224,6 @@ public class TriggerHandler {
             }
             return true;
         });
-    }
-
-    /**
-     * T9 (exact round 2026-11-29): the same rebuild, the duplicate-id test answered from the ids this call has added.
-     * The set is a local of this call: the list is cleared here and nothing but this loop writes it until the call
-     * returns, so the set holds exactly the ids of the list's elements, and {@code ids.contains} answers what the scan
-     * of {@link #isTriggerActive} answers. The other checks run first, in their order, as before.
-     */
-    final void resetActiveListByIdSet(final CardCollectionView lastStateBattlefield) {
-        final Set<Integer> ids = new HashSet<>();
-        activeTriggers.clear();
-        game.forEachCardInGame(c -> {
-            for (final Trigger t : c.getTriggers()) {
-                if (c.isInPlay() && lastStateBattlefield != null && !lastStateBattlefield.contains(c) && t.looksBackInTime()) {
-                    continue;
-                }
-                final boolean active = isTriggerActiveExceptId(t) && !ids.contains(t.getId());
-                if (ExactShadow.ON) {
-                    ExactShadow.hit(ExactShadow.T9);
-                    ExactShadow.same(ExactShadow.T9, active, isTriggerActive(t));
-                }
-                if (active) {
-                    activeTriggers.add(t);
-                    ids.add(t.getId());
-                }
-            }
-            return true;
-        });
-    }
-
-    /** The active list as it stands, read-only (the T9 test compares the two rebuilds by it). */
-    final List<Trigger> getActiveTriggersView() {
-        return Collections.unmodifiableList(activeTriggers);
     }
 
     public final void clearActiveTriggers(final Card c, Zone zoneFrom) {
@@ -432,22 +389,6 @@ public class TriggerHandler {
     }
 
     private boolean isTriggerActive(final Trigger regtrig) {
-        if (!isTriggerActiveExceptId(regtrig)) {
-            return false;
-        }
-
-        for (Trigger t : this.activeTriggers) {
-            // If an ID that matches this ID is already active, don't add it
-            if (regtrig.getId() == t.getId()) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /** {@link #isTriggerActive}'s checks before its scan of the active list, in their order. */
-    private boolean isTriggerActiveExceptId(final Trigger regtrig) {
         if (!regtrig.phasesCheck(game)) {
             return false; // It's not the right phase to go off.
         }
@@ -464,6 +405,13 @@ public class TriggerHandler {
         // do not check delayed
         if (regtrig.getSpawningAbility() == null && !regtrig.zonesCheck(game.getZoneOf(regtrig.getHostCard()))) {
             return false; // Host card isn't where it needs to be.
+        }
+
+        for (Trigger t : this.activeTriggers) {
+            // If an ID that matches this ID is already active, don't add it
+            if (regtrig.getId() == t.getId()) {
+                return false;
+            }
         }
 
         return true;

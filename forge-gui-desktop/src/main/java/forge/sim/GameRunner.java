@@ -55,7 +55,6 @@ import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.model.FModel;
 import forge.player.GamePlayerUtil;
 import forge.token.TokenDb;
-import forge.util.ExactShadow;
 import forge.util.GameAbandoned;
 import forge.util.Localizer;
 import forge.util.MyRandom;
@@ -573,9 +572,6 @@ public class GameRunner {
         public void run() {
             SimScope.enter(scope);
             try {
-                if (ExactShadow.ON) {
-                    ExactShadow.attach(scope);                        // the exact round's per-game shadow tally, before any memo site
-                }
                 try {
                     MyRandom.setRandom(new Random(spec.seed()));          // as the harness: the first draw is identical
                     GameRules rules = new GameRules(GameType.Commander);
@@ -625,9 +621,6 @@ public class GameRunner {
                 finished = true;
             } finally {
                 try {
-                    if (ExactShadow.ON) {
-                        ExactShadow.finish(spec.seed(), shadowSeat0(spec));   // never throws; a Timeout or an Error writes its line too
-                    }
                     // Here, so a Timeout or an Error prints it too; stderr, as serve mode's stdout carries records.
                     String wall = flatMcWallLine(spec, FlatMcGame.peek(scope));
                     if (wall != null) {
@@ -642,15 +635,6 @@ public class GameRunner {
                 } finally {
                     SimScope.exit();
                 }
-            }
-        }
-
-        /** Seat 0's deck file name for the shadow's game line; never throws. */
-        private static String shadowSeat0(GameSpec spec) {
-            try {
-                return String.valueOf(spec.seats().get(0).deckFile().getFileName());
-            } catch (RuntimeException e) {
-                return "?";
             }
         }
 
