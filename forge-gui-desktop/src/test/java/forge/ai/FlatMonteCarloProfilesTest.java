@@ -1,8 +1,13 @@
 package forge.ai;
 
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Properties;
+import java.util.TreeSet;
 
 import org.testng.AssertJUnit;
 import org.testng.annotations.BeforeClass;
@@ -88,5 +93,80 @@ public class FlatMonteCarloProfilesTest {
         final Properties exp = load("Experimental");
         AssertJUnit.assertEquals("Experimental discovers broadly", "true", exp.getProperty("FLAT_MC_BROAD_DISCOVERY"));
         AssertJUnit.assertEquals("Experimental compares attacks", "true", exp.getProperty("FLAT_MC_ATTACK"));
+    }
+
+    /** The profiles Forge ships in res/ai; a profile added there must be named here, so it is held to the checks. */
+    private static final String[] SHIPPED = { "Default", "Reckless", "Cautious", "Experimental", "Hard", "Hardest" };
+
+    /**
+     * Upstream's value (AiProps' code default, Card-Forge #13087 and option D) of every search key of
+     * FlatMonteCarloPicker.Config.fromProfile. The code defaults stay upstream's; the release moves a key in the shipped
+     * profiles only.
+     */
+    private static final Map<String, String> UPSTREAM_SEARCH = new LinkedHashMap<>();
+
+    /**
+     * The release's search settings (MTG_DeckMaker speedup round, 2026-11-30): the pruning floor is 2, the operator's
+     * decision after a paired strength test of 1,150 deals passed; option D is not in this release. Every shipped
+     * profile lists each of these lines, with this value.
+     */
+    private static final Map<String, String> RELEASE_SEARCH = new LinkedHashMap<>();
+
+    static {
+        UPSTREAM_SEARCH.put("FLAT_MC_PRUNE_MIN_SAMPLES", "3");
+        UPSTREAM_SEARCH.put("FLAT_MC_WIN_CONFIRM_SAMPLES", "3");
+        UPSTREAM_SEARCH.put("FLAT_MC_WIN_STOP_ANY_ROUND", "false");
+        UPSTREAM_SEARCH.put("FLAT_MC_MERGE_EQUAL_LINES", "false");
+        UPSTREAM_SEARCH.put("FLAT_MC_CLAMP_STOP", "false");
+        UPSTREAM_SEARCH.put("FLAT_MC_EARLY_STOP_LEAD", "0");
+        UPSTREAM_SEARCH.put("FLAT_MC_EARLY_STOP_FROM_TURN", "0");
+        UPSTREAM_SEARCH.put("FLAT_MC_PRUNE_EQUAL_AT_TWO", "false");
+        RELEASE_SEARCH.put("FLAT_MC_PRUNE_MIN_SAMPLES", "2");
+    }
+
+    @Test
+    public void theShippedProfilesAreTheOnesNamedHere() {
+        final File[] files = new File(ForgeConstants.AI_PROFILE_DIR).listFiles((d, n) -> n.endsWith(".ai"));
+        AssertJUnit.assertNotNull("no profile directory at " + ForgeConstants.AI_PROFILE_DIR, files);
+        final TreeSet<String> found = new TreeSet<>();
+        for (final File f : files) {
+            found.add(f.getName().substring(0, f.getName().length() - ".ai".length()));
+        }
+        AssertJUnit.assertEquals("the .ai files of " + ForgeConstants.AI_PROFILE_DIR
+                + " (a new shipped profile must carry the release's search settings and be named in SHIPPED)",
+                new TreeSet<>(Arrays.asList(SHIPPED)), found);
+    }
+
+    @Test
+    public void theSearchKeysCodeDefaultsAreUpstreams() {
+        for (final Map.Entry<String, String> e : UPSTREAM_SEARCH.entrySet()) {
+            AssertJUnit.assertEquals("AiProps." + e.getKey() + "'s code default must stay upstream's",
+                    e.getValue(), AiProps.valueOf(e.getKey()).getDefault());
+        }
+    }
+
+    @Test
+    public void everyShippedProfileCarriesTheReleasesSearchSettings() throws Exception {
+        for (final String profile : SHIPPED) {
+            final Properties p = load(profile);
+            for (final Map.Entry<String, String> e : RELEASE_SEARCH.entrySet()) {
+                final String v = p.getProperty(e.getKey());
+                AssertJUnit.assertNotNull(profile + ".ai must list " + e.getKey() + "=" + e.getValue()
+                        + " (the release's search settings; without it the profile reads upstream's "
+                        + UPSTREAM_SEARCH.get(e.getKey()) + ")", v);
+                AssertJUnit.assertEquals(profile + ".ai: " + e.getKey() + " must be the release's value",
+                        e.getValue(), v.trim());
+            }
+            for (final Map.Entry<String, String> e : UPSTREAM_SEARCH.entrySet()) {
+                if (RELEASE_SEARCH.containsKey(e.getKey())) {
+                    continue;
+                }
+                final String v = p.getProperty(e.getKey());
+                if (v != null) {
+                    AssertJUnit.assertEquals(profile + ".ai: " + e.getKey()
+                            + " is not moved by the release and must stay at upstream's value", e.getValue(), v.trim());
+                }
+            }
+        }
     }
 }
