@@ -21,6 +21,7 @@ import forge.game.phase.PhaseHandler;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.player.RegisteredPlayer;
+import forge.game.spellability.AbilityManaPart;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.staticability.StaticAbility;
@@ -152,10 +153,12 @@ public class GameCopier {
             // The floating mana, as records of the copy's player: a refund gives a record back to its own player's
             // pool (ManaRefundService groups the paying mana by Mana.getPlayer), so with the original's records a
             // cast rolled back in the copy, or a mana ability undone with it, put the mana in the original's pool.
-            // The source and the mana ability stay the original's, as before.
+            // The source and the mana ability stay the original's, as before, except a mana ability with a spend
+            // rider: the copy's record gets one without the rider (withoutRider), which would otherwise act on the
+            // real game (RolloutWroteRealGame, game 3923879).
             for (Mana m : origPlayer.getManaPool()) {
-                newPlayer.getManaPool().addManaNoEvent(new Mana(m.getColor(), m.getSourceCard(), m.getManaAbility(),
-                        newPlayer));
+                newPlayer.getManaPool().addManaNoEvent(new Mana(m.getColor(), m.getSourceCard(),
+                        withoutRider(m.getManaAbility()), newPlayer));
             }
             playerMap.put(origPlayer, newPlayer);
         }
@@ -493,6 +496,37 @@ public class GameCopier {
                 }
             }
         }
+    }
+
+    /**
+     * A floating record's mana ability for a copy of the game: the original's own, or, where it carries a spend rider
+     * (TriggersWhenSpent, AddsCounters, AddsNoCounter, AddsKeywords), a new one on the same card that makes the same
+     * mana with the same restrictions and stays as long, and carries no rider. A rider acts through its ability's card
+     * and spell ability, the original game's, so a rollout that spent such mana acted on the real game: Path of
+     * Ancestry's scry, its trigger hosted by the real Path and run for the real player, scried the real library
+     * (RolloutWroteRealGame in MTG_DeckMaker's game 3923879, "a rollout wrote the real game: timestamp 1371 -> 1372"),
+     * and a can't-be-countered rider makes its effect card with the real game's card id and timestamp. In the copy the
+     * rider is lost, never moved to the real game. The new ability is no spell ability's, so a refund in the copy has
+     * no ability of the original to reset (MagicStack.clearUndoStack ignores null). Mana with no rider keeps the very
+     * ability object it had, so a copy that holds no rider mana is made exactly as before.
+     */
+    private static AbilityManaPart withoutRider(final AbilityManaPart orig) {
+        if (orig == null || !(orig.getTriggersWhenSpent() || orig.addsCounters(null) || orig.isCannotCounterPaidWith()
+                || orig.getKeywords() != null)) {
+            return orig;
+        }
+        final Map<String, String> terms = new HashMap<>();
+        terms.put("Produced", orig.getOrigProduced());
+        terms.put("RestrictValid", orig.getManaRestrictions());
+        if (orig.isPersistentMana()) {
+            terms.put("PersistentMana", "True");
+        }
+        if (orig.isCombatMana()) {
+            terms.put("CombatMana", "True");
+        }
+        final AbilityManaPart part = new AbilityManaPart(orig.getSourceCard(), terms);
+        part.setExtraManaRestriction(orig.getExtraManaRestriction());
+        return part;
     }
 
     private static PaperCard hidden_info_card = new PaperCard(CardRules.fromScript(Lists.newArrayList("Name:hidden", "Types:Artifact", "Oracle:")), "", CardRarity.Common);
