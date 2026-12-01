@@ -71,6 +71,8 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
     private static final String BAD = "MsTestUnreadable";
     private static final String LOW = "MsTestBelowFloor";
     private static final String PRUNE_Z = "MsdTestPruneZ";
+    /** Upstream's search settings: the Default profile as it read before the release (floor 3). */
+    private static final String UPSTREAM = "MsTestUpstream";
 
     private List<SpellAbility> plays;
 
@@ -93,7 +95,7 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
     public void noSamplesNoTestProfiles() throws Exception {
         FlatMonteCarloPicker.samplesForTest = null;
         final Map<String, Map<AiProps, String>> loaded = loadedProfiles();
-        for (final String name : List.of(PRUNE2, LIVE, BAD, LOW, PRUNE_Z)) {
+        for (final String name : List.of(PRUNE2, LIVE, BAD, LOW, PRUNE_Z, UPSTREAM)) {
             loaded.remove(name);
         }
     }
@@ -107,17 +109,29 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
         return (Map<String, Map<AiProps, String>>) f.get(null);
     }
 
-    /** A profile named {@code name}: the loaded Default profile plus {@code lines} ("KEY=value"), as a file of
-     *  Default.ai's text with the lines appended reads (the last value of a key wins). */
+    /** A profile named {@code name}: upstream's search settings, then {@code lines} ("KEY=value"), as a file of
+     *  Default.ai's text with {@link #UPSTREAM_FLOOR} and the lines appended reads (the last value of a key wins).
+     *  The release's Default.ai lists FLAT_MC_PRUNE_MIN_SAMPLES=2 (FlatMcReleaseSearchSettingsTest); these tests
+     *  measure their rules against upstream's floor of 3, as Default.ai read before the release. */
     private static void addProfile(final String name, final String... lines) throws ReflectiveOperationException {
         final Map<String, Map<AiProps, String>> loaded = loadedProfiles();
         final Map<AiProps, String> props = new EnumMap<>(AiProps.class);
         props.putAll(loaded.get("Default"));
-        for (final String line : lines) {
+        for (final String line : plusFloor(lines)) {
             final String[] kv = line.split("=");
             props.put(AiProps.valueOf(kv[0]), kv[1]);
         }
         loaded.put(name, props);
+    }
+
+    /** Upstream's pruning floor (AiProps' code default), which the release's shipped profiles move to 2. */
+    private static final String UPSTREAM_FLOOR = "FLAT_MC_PRUNE_MIN_SAMPLES=3";
+
+    private static String[] plusFloor(final String... lines) {
+        final String[] all = new String[lines.length + 1];
+        all[0] = UPSTREAM_FLOOR;
+        System.arraycopy(lines, 0, all, 1, lines.length);
+        return all;
     }
 
     private static AiController brainOf(final Player p) {
@@ -202,7 +216,8 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
 
     // ------------------------------------------------------------------------------------------- the defaults
 
-    /** A profile without the keys (the shipped Default.ai) reads upstream's rules, which are the code defaults. */
+    /** A seat with no profile reads upstream's rules, which are the code defaults (the shipped profiles list the
+     *  release's floor of 2: FlatMcReleaseSearchSettingsTest). */
     @Test
     public void theDefaultsAreUpstreams() {
         assertEquals(AiProps.FLAT_MC_PRUNE_MIN_SAMPLES.getDefault(), "3");
@@ -414,16 +429,17 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
 
     /**
      * Two seats of one game on different profiles each read their own: the AI seat on a Prune2 profile, the other on
-     * Default, then the other way round; and a seat's decision follows its own seat's profile.
+     * upstream's settings, then the other way round; and a seat's decision follows its own seat's profile.
      */
     @Test
     public void eachSeatReadsItsOwnProfile() throws Exception {
         addProfile(PRUNE2, "FLAT_MC_PRUNE_MIN_SAMPLES=2");
         addProfile(LIVE, "FLAT_MC_PRUNE_MIN_SAMPLES=2", "FLAT_MC_WIN_CONFIRM_SAMPLES=1",
                 "FLAT_MC_WIN_STOP_ANY_ROUND=true");
+        addProfile(UPSTREAM);
         assertNotSame(brainOf(ai), brainOf(opp));
         seatProfile(ai, PRUNE2);
-        seatProfile(opp, "Default");
+        seatProfile(opp, UPSTREAM);
         Config mine = Config.fromProfile(brainOf(ai), ai);
         Config theirs = Config.fromProfile(brainOf(opp), opp);
         assertEquals(mine.pruneMinSamples, 2);
@@ -432,7 +448,7 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
         assertEquals(theirs.pruneMinSamples, 3);
         assertEquals(decide(trimmed(mine), BEHIND).rollouts, 6);
         assertEquals(decide(trimmed(theirs), BEHIND).rollouts, 9);
-        seatProfile(ai, "Default");
+        seatProfile(ai, UPSTREAM);
         seatProfile(opp, LIVE);
         mine = Config.fromProfile(brainOf(ai), ai);
         theirs = Config.fromProfile(brainOf(opp), opp);
@@ -580,8 +596,9 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
     @Test
     public void equalAtTwoOnOneSeatOnly() throws Exception {
         addProfile(PRUNE_Z, "FLAT_MC_PRUNE_EQUAL_AT_TWO=true");
+        addProfile(UPSTREAM);
         seatProfile(ai, PRUNE_Z);
-        seatProfile(opp, "Default");
+        seatProfile(opp, UPSTREAM);
         Config mine = Config.fromProfile(brainOf(ai), ai);
         Config theirs = Config.fromProfile(brainOf(opp), opp);
         assertTrue(mine.pruneEqualAtTwo);
@@ -589,7 +606,7 @@ public class FlatMcSearchRulesTest extends FlatMcTestBase {
         assertFalse(theirs.pruneEqualAtTwo);
         assertEquals(decide(trimmed(mine), BEHIND).rollouts, 6);
         assertEquals(decide(trimmed(theirs), BEHIND).rollouts, 9);
-        seatProfile(ai, "Default");
+        seatProfile(ai, UPSTREAM);
         seatProfile(opp, PRUNE_Z);
         mine = Config.fromProfile(brainOf(ai), ai);
         theirs = Config.fromProfile(brainOf(opp), opp);

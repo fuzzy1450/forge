@@ -3,7 +3,11 @@ package forge.ai;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
@@ -145,9 +149,50 @@ public class FlatMonteCarloProfilesTest {
         }
     }
 
+    /**
+     * A profile as the game reads it (AiProfileUtil.loadProfile): every line that is neither empty nor a comment is
+     * split at '=', its first part must be an AiProps name exactly (no spaces trimmed), a value is taken only from a
+     * line of exactly two parts and is not trimmed, and the last line of a key wins. java.util.Properties trims
+     * where the game does not, so "KEY = 2" or "KEY=2 " would pass it and read as upstream's value in a game.
+     */
+    private static Map<AiProps, String> asTheGameReadsIt(final String profile) throws Exception {
+        final Map<AiProps, String> read = new EnumMap<>(AiProps.class);
+        for (final String line : Files.readAllLines(Path.of(ForgeConstants.AI_PROFILE_DIR + profile + ".ai"),
+                StandardCharsets.UTF_8)) {
+            if (line.startsWith("#") || line.isEmpty()) {
+                continue;
+            }
+            final String[] split = line.split("=");
+            final AiProps prop = Arrays.stream(AiProps.values()).filter(v -> v.name().equals(split[0])).findFirst()
+                    .orElse(null);
+            if (prop == null) {
+                continue;
+            }
+            if (split.length == 2) {
+                read.put(prop, split[1]);
+            } else if (split.length == 1 && line.endsWith("=")) {
+                read.put(prop, "");
+            }
+        }
+        return read;
+    }
+
     @Test
     public void everyShippedProfileCarriesTheReleasesSearchSettings() throws Exception {
         for (final String profile : SHIPPED) {
+            final Map<AiProps, String> g = asTheGameReadsIt(profile);
+            for (final Map.Entry<String, String> e : RELEASE_SEARCH.entrySet()) {
+                AssertJUnit.assertEquals(profile + ".ai as the game reads it: " + e.getKey()
+                        + " must be the release's value (a missing or misspelt line reads upstream's "
+                        + UPSTREAM_SEARCH.get(e.getKey()) + ")", e.getValue(), g.get(AiProps.valueOf(e.getKey())));
+            }
+            for (final Map.Entry<String, String> e : UPSTREAM_SEARCH.entrySet()) {
+                final String v = g.get(AiProps.valueOf(e.getKey()));
+                if (!RELEASE_SEARCH.containsKey(e.getKey()) && v != null) {
+                    AssertJUnit.assertEquals(profile + ".ai as the game reads it: " + e.getKey()
+                            + " is not moved by the release and must stay at upstream's value", e.getValue(), v);
+                }
+            }
             final Properties p = load(profile);
             for (final Map.Entry<String, String> e : RELEASE_SEARCH.entrySet()) {
                 final String v = p.getProperty(e.getKey());

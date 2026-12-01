@@ -67,6 +67,8 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
     private static final String BAD = "MsdTestUnreadable";
     private static final String PRUNE_ZD = "MsdTestPruneZD";
     private static final String PRUNE_2D = "MsdTestPrune2D";
+    /** Upstream's search settings: the Default profile as it read before the release (floor 3). */
+    private static final String UPSTREAM = "MsdTestUpstream";
 
     private List<SpellAbility> plays;
 
@@ -89,7 +91,7 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
     public void noSamplesNoTestProfiles() throws Exception {
         FlatMonteCarloPicker.samplesForTest = null;
         final Map<String, Map<AiProps, String>> loaded = loadedProfiles();
-        for (final String name : List.of(SPEED_D, SPEED_C, OFF, BAD, PRUNE_ZD, PRUNE_2D)) {
+        for (final String name : List.of(SPEED_D, SPEED_C, OFF, BAD, PRUNE_ZD, PRUNE_2D, UPSTREAM)) {
             loaded.remove(name);
         }
     }
@@ -103,17 +105,29 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
         return (Map<String, Map<AiProps, String>>) f.get(null);
     }
 
-    /** A profile named {@code name}: the loaded Default profile plus {@code lines} ("KEY=value"), as a file of
-     *  Default.ai's text with the lines appended reads (the last value of a key wins). */
+    /** A profile named {@code name}: upstream's search settings, then {@code lines} ("KEY=value"), as a file of
+     *  Default.ai's text with {@link #UPSTREAM_FLOOR} and the lines appended reads (the last value of a key wins).
+     *  The release's Default.ai lists FLAT_MC_PRUNE_MIN_SAMPLES=2 (FlatMcReleaseSearchSettingsTest); these tests
+     *  measure their rules against upstream's floor of 3, as Default.ai read before the release. */
     private static void addProfile(final String name, final String... lines) throws ReflectiveOperationException {
         final Map<String, Map<AiProps, String>> loaded = loadedProfiles();
         final Map<AiProps, String> props = new EnumMap<>(AiProps.class);
         props.putAll(loaded.get("Default"));
-        for (final String line : lines) {
+        for (final String line : plusFloor(lines)) {
             final String[] kv = line.split("=");
             props.put(AiProps.valueOf(kv[0]), kv[1]);
         }
         loaded.put(name, props);
+    }
+
+    /** Upstream's pruning floor (AiProps' code default), which the release's shipped profiles move to 2. */
+    private static final String UPSTREAM_FLOOR = "FLAT_MC_PRUNE_MIN_SAMPLES=3";
+
+    private static String[] plusFloor(final String... lines) {
+        final String[] all = new String[lines.length + 1];
+        all[0] = UPSTREAM_FLOOR;
+        System.arraycopy(lines, 0, all, 1, lines.length);
+        return all;
     }
 
     private static final String[] SPEED_D_LINES = { "FLAT_MC_MERGE_EQUAL_LINES=true", "FLAT_MC_CLAMP_STOP=true",
@@ -286,8 +300,9 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
     }
 
     /**
-     * All keys off asks for exactly the samples MS1's search asks for, in its order: the Default profile and a profile
-     * that writes the four keys at their off values ask the same samples, and those are the rounds' as MS1 runs them.
+     * All keys off asks for exactly the samples MS1's search asks for, in its order: a seat on the code defaults and a
+     * profile that writes the four keys at their off values (at upstream's floor, addProfile) ask the same samples, and
+     * those are the rounds' as MS1 runs them.
      */
     @Test
     public void allOffAsksExactlyMs1sSamples() throws Exception {
@@ -554,16 +569,18 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
 
     /**
      * Two seats of one game on different profiles each read their own rules: the AI seat on SpeedD, the other on
-     * Default, then the other way round (SpeedC). The game is moved to turn 16, where SpeedD's lead stop applies.
+     * upstream's settings, then the other way round (SpeedC). The game is moved to turn 16, where SpeedD's lead stop
+     * applies.
      */
     @Test
     public void eachSeatReadsItsOwnRules() throws Exception {
         addProfile(SPEED_D, SPEED_D_LINES);
         addProfile(SPEED_C, SPEED_C_LINES);
+        addProfile(UPSTREAM);
         setTurn(16);
         assertNotSame(brainOf(ai), brainOf(opp));
         seatProfile(ai, SPEED_D);
-        seatProfile(opp, "Default");
+        seatProfile(opp, UPSTREAM);
         Config mine = Config.fromProfile(brainOf(ai), ai);
         Config theirs = Config.fromProfile(brainOf(opp), opp);
         assertTrue(mine.mergeEqualLines);
@@ -574,7 +591,7 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
         assertEquals(theirs.earlyStopLead, 0);
         assertEquals(decide(trimmed(mine), 1000, 1300, 1150).rollouts, 3);
         assertEquals(decide(trimmed(theirs), 1000, 1300, 1150).rollouts, 9);
-        seatProfile(ai, "Default");
+        seatProfile(ai, UPSTREAM);
         seatProfile(opp, SPEED_C);
         mine = Config.fromProfile(brainOf(ai), ai);
         theirs = Config.fromProfile(brainOf(opp), opp);

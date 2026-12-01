@@ -306,7 +306,9 @@ public class FlatMcCapsTest extends FlatMcTestBase {
     }
 
     /** One decision of a full-count seat through the controller fills its tally, and its record has every key in
-     *  order. */
+     *  order. FlatSearch is the shipped Default.ai plus lines, so it searches at the release's floor of 2, and this
+     *  decision drops lines on two samples: its record ends with prunes_at_two, the one count a seat on the
+     *  release's settings adds to the default rules' keys. */
     @Test
     public void aSearchedDecisionFillsTheTally() {
         searchingSeat("FlatSearch", "flat_mc");
@@ -333,7 +335,12 @@ public class FlatMcCapsTest extends FlatMcTestBase {
         assertFalse(t.tutorStorm);
         assertEquals(t.seat, seat);
 
-        assertEquals(new ArrayList<>(rec.keySet()), FlatMcGame.TALLY_KEYS);
+        assertEquals(Config.fromProfile(brain(), ai).pruneMinSamples, 2, "FlatSearch reads the release's floor");
+        assertTrue(t.prunesAtTwo > 0, String.valueOf(rec));
+        final List<String> keys = new ArrayList<>(FlatMcGame.TALLY_KEYS);
+        keys.add("prunes_at_two");
+        assertEquals(new ArrayList<>(rec.keySet()), keys);
+        assertEquals(rec.get("prunes_at_two"), Long.valueOf(t.prunesAtTwo));
         assertEquals(rec.get("seat"), Integer.valueOf(seat));
         assertEquals(rec.get("rollouts"), Long.valueOf(t.rollouts));
         assertEquals(rec.get("reasons"), t.reasons);
