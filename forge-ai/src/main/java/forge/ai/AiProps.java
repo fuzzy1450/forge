@@ -198,7 +198,12 @@ public enum AiProps {
     FLAT_MC_PRUNE_MIN_SAMPLES("3"),
     /** Winning samples a line needs before a win ends the search (1 is the floor: a value below 1 reads as 1). */
     FLAT_MC_WIN_CONFIRM_SAMPLES("3"),
-    /** Whether a win in any round ends the search, not only a win in the first round (round 0). */
+    /**
+     * Whether a win in any round ends the search, not only a win in the first round (round 0). Unsupported with
+     * FLAT_MC_WIN_CONFIRM_SAMPLES above 1: a line whose win failed its confirmation runs the confirmation again at each
+     * later win, on the same confirm seed, so it fails the same way and costs a rollout each time
+     * (FlatMcSearchRulesTest.anyRoundWithAConfirmCountRepeatsAFailedConfirm pins the repeat).
+     */
     FLAT_MC_WIN_STOP_ANY_ROUND("false"),
     // Search-budget rules (MTG_DeckMaker speedup round 2026-11-29, option D, re-fitted to upstream's search loop on
     // 2026-11-30), all off by default: a profile without these keys searches as before. Each is read once per decision
