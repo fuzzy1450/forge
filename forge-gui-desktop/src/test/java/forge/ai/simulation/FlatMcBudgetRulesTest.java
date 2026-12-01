@@ -802,8 +802,10 @@ public class FlatMcBudgetRulesTest extends FlatMcTestBase {
 
     /**
      * D at the prune floor of 2, read from a profile of the tree profile Prune2D's lines (review finding DR-4): at turn
-     * 16 the merge (5), the clamp stop (3) and the lead stop (3) act as at floor 3, and lines never 25 apart race all
-     * six rounds (18).
+     * 16 the clamp stop (3) and the lead stop (3) end the decision after round 0 as at floor 3. On 1000, 1100, 1100 the
+     * merge takes line 2 after round 0 and the floor of 2 drops line 0 after round 1: 3 + 2 = 5 rollouts, where at
+     * floor 3 line 0 waits and the same values make 7 (dAndZOnOneSeat's dAlone). Lines never 25 apart race all six
+     * rounds (18).
      */
     @Test
     public void dAtFloorTwo() throws Exception {
