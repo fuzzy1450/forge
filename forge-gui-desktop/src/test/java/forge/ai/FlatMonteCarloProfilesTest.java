@@ -113,7 +113,8 @@ public class FlatMonteCarloProfilesTest {
      * The release's search settings (MTG_DeckMaker speedup round): the pruning floor is 2, the operator's decision of
      * 2026-11-30 after a paired strength test of 1,150 deals passed, and option D is on (the merge of equal first
      * samples, the clamp stop, and the lead stop of 100 from turn 16), the operator's decision of 2026-12-01 that it
-     * goes in if its paired strength test passes. Every shipped profile lists each of these lines, with this value.
+     * goes in if its paired strength test passes, which it did at 2,300 deals. Every shipped profile lists each of
+     * these lines, with this value.
      */
     private static final Map<String, String> RELEASE_SEARCH = new LinkedHashMap<>();
 
