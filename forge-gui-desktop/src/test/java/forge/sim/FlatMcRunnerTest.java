@@ -347,12 +347,20 @@ public class FlatMcRunnerTest {
         // lists the release's search floor, FLAT_MC_PRUNE_MIN_SAMPLES=2, so each seat drops lines on two samples and
         // its tally ends with prunes_at_two after the default rules' keys. (The javadoc of
         // FlatMcGame.Tally.toRecord, which says a seat on the default rules writes exactly TALLY_KEYS, was written
-        // before the shipped profiles carried the floor.)
-        List<String> tallyKeys = new ArrayList<>(FlatMcGame.TALLY_KEYS);
-        tallyKeys.add("prunes_at_two");
+        // before the shipped profiles carried the floor.) The shipped profiles also turn option D on (2026-12-01),
+        // whose counts follow prunes_at_two when not zero: in this seeded game (7100004) seat 0 merges equal first
+        // samples (merged_lines 3) and stops on a lead from turn 16 (lead_stops 5), seat 1 only stops on a lead
+        // (lead_stops 2); neither seat makes a clamp stop.
+        List<List<String>> tallyKeys = new ArrayList<>();
+        List<String> seat0 = new ArrayList<>(FlatMcGame.TALLY_KEYS);
+        seat0.addAll(List.of("prunes_at_two", "merged_lines", "lead_stops"));
+        tallyKeys.add(seat0);
+        List<String> seat1 = new ArrayList<>(FlatMcGame.TALLY_KEYS);
+        seat1.addAll(List.of("prunes_at_two", "lead_stops"));
+        tallyKeys.add(seat1);
         for (int i = 0; i < 2; i++) {
             Map<String, Object> t = tallies.get(i);
-            Assert.assertEquals(new ArrayList<>(t.keySet()), tallyKeys, "seat " + i + ": " + t);
+            Assert.assertEquals(new ArrayList<>(t.keySet()), tallyKeys.get(i), "seat " + i + ": " + t);
             Assert.assertTrue((Long) t.get("prunes_at_two") > 0L, "seat " + i + " pruned at two: " + t);
             Assert.assertEquals(t.get("seat"), i);
         }

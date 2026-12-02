@@ -572,9 +572,12 @@ public class GameRunnerTest {
         // The shipped Default.ai lists the release's search floor, FLAT_MC_PRUNE_MIN_SAMPLES=2, so a default seat
         // drops lines on two samples and its tally ends with prunes_at_two after the default rules' keys. (The
         // javadoc of FlatMcGame.Tally.toRecord, which says a seat on the default rules writes exactly TALLY_KEYS,
-        // was written before the shipped profiles carried the floor.)
+        // was written before the shipped profiles carried the floor.) The shipped profiles also turn option D on
+        // (2026-12-01), whose merge of equal first samples adds merged_lines after prunes_at_two: in this seeded game
+        // (7_000_000) each seat merges 2 lines, and neither makes a clamp stop or a lead stop.
         List<String> tallyKeys = new ArrayList<>(FlatMcGame.TALLY_KEYS);
         tallyKeys.add("prunes_at_two");
+        tallyKeys.add("merged_lines");
         for (int i = 0; i < 2; i++) {
             Map<String, Object> t = tallies.get(i);
             Assert.assertEquals(new ArrayList<>(t.keySet()), tallyKeys, "seat " + i + ": " + t);

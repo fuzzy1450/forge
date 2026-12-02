@@ -306,9 +306,10 @@ public class FlatMcCapsTest extends FlatMcTestBase {
     }
 
     /** One decision of a full-count seat through the controller fills its tally, and its record has every key in
-     *  order. FlatSearch is the shipped Default.ai plus lines, so it searches at the release's floor of 2, and this
-     *  decision drops lines on two samples: its record ends with prunes_at_two, the one count a seat on the
-     *  release's settings adds to the default rules' keys. */
+     *  order. FlatSearch is the shipped Default.ai plus lines, so it searches at the release's floor of 2 with
+     *  option D on. Its two lines' first samples are equal, so option D merges them after round 0 (merged_lines 1)
+     *  before the floor of 2 could drop one: no line is pruned at two, and its record ends with merged_lines, the
+     *  one count this decision adds to the default rules' keys (prunes_at_two before option D). */
     @Test
     public void aSearchedDecisionFillsTheTally() {
         searchingSeat("FlatSearch", "flat_mc");
@@ -336,11 +337,14 @@ public class FlatMcCapsTest extends FlatMcTestBase {
         assertEquals(t.seat, seat);
 
         assertEquals(Config.fromProfile(brain(), ai).pruneMinSamples, 2, "FlatSearch reads the release's floor");
-        assertTrue(t.prunesAtTwo > 0, String.valueOf(rec));
+        // Option D (shipped profiles, 2026-12-01): the two equal first samples are merged, so nothing is left for
+        // the prune at two. The run shows merged_lines=1 and no prunes_at_two (it was > 0 before option D).
+        assertEquals(t.prunesAtTwo, 0L, String.valueOf(rec));
+        assertEquals(t.mergedLines, 1L, String.valueOf(rec));
         final List<String> keys = new ArrayList<>(FlatMcGame.TALLY_KEYS);
-        keys.add("prunes_at_two");
+        keys.add("merged_lines");
         assertEquals(new ArrayList<>(rec.keySet()), keys);
-        assertEquals(rec.get("prunes_at_two"), Long.valueOf(t.prunesAtTwo));
+        assertEquals(rec.get("merged_lines"), Long.valueOf(t.mergedLines));
         assertEquals(rec.get("seat"), Integer.valueOf(seat));
         assertEquals(rec.get("rollouts"), Long.valueOf(t.rollouts));
         assertEquals(rec.get("reasons"), t.reasons);
