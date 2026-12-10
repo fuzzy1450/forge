@@ -38,8 +38,9 @@ import org.testng.annotations.Test;
  * nothing it would give back on leaving), and declines the cast with none. A second Phantom Steed among the
  * candidates is never judged by asking its own trigger (that would ask this rule again without end). The decision
  * tests show the stock Flash window: cast on the opponent's turn (their Main 1 by the heuristics, their end step by
- * the search), offered to the search on our own turn, deferred in their upkeep. Mardu Siegebreaker (AILogic$ Always)
- * and Banisher Priest keep their stock answers (guards, green before and after).
+ * the search), offered to the search on our own turn, deferred in their upkeep. Mardu Siegebreaker (upstream's AILogic$
+ * ExileToCopy since 517475bb4b3, where the fork had AILogic$ Always) and Banisher Priest keep their own answers
+ * (guards).
  */
 public class PhantomSteedCastAiTest extends AITest {
 
@@ -378,12 +379,14 @@ public class PhantomSteedCastAiTest extends AITest {
 
     @Test
     public void marduSiegebreakerKeepsItsAlwaysRoute() {
-        // a guard, green before and after: its own-creature exile carries AILogic$ Always and is approved untargeted
+        // a guard: Phantom Steed's rule leaves Mardu Siegebreaker alone. Its own-creature exile carries upstream's
+        // AILogic$ ExileToCopy (517475bb4b3; the fork's AILogic$ Always, which named this test, gave way to it), and
+        // ChangeZoneAi.doExileToCopyLogic approves it untargeted when no other creature of ours is on the battlefield
         Player ai = setup();
         Card siege = addCard("Mardu Siegebreaker", ai);
         SpellAbility etb = etb(siege);
         AssertJUnit.assertEquals(ApiType.ChangeZone, etb.getApi());
-        AssertJUnit.assertEquals("Always", etb.getParam("AILogic"));
+        AssertJUnit.assertEquals("ExileToCopy", etb.getParam("AILogic"));
         etb.setActivatingPlayer(ai);
         etb.resetTargets();
         AssertJUnit.assertTrue(brains(ai).doTrigger(etb, false));
