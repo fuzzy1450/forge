@@ -1171,8 +1171,9 @@ public final class ActivationGuard {
      * (Ozolith, the Shattered Spire and its like also name noncreature artifacts, and a counter there does nothing),
      * and an Equipment moved onto the creature it is already attached to does nothing, unless something in play
      * pays for every attachment (a "becomes attached" trigger), which is what makes an equip {0} loop worth going round.
-     * An Equipment whose Equip has already been put on the stack this turn, resolved or not, has fewer places left to
-     * go ({@link #equipTargetOpen}), and with none left its Equip is idle.
+     * An Equip is idle too once its Equipment has made {@link #FREE_EQUIP_ACTIVATIONS} free equips this turn:
+     * upstream's cap, the guard's equip rule since the merge of upstream ebd5c068f1f (ruling R1), where the fork's
+     * per-target rule ({@link #equipTargetOpen}) stood before.
      */
     private static Verdict targetedRefinement(final Player ai, final SpellAbility node) {
         final TargetRestrictions tr = node.getTargetRestrictions();
@@ -1312,10 +1313,13 @@ public final class ActivationGuard {
      *
      * <p>The heuristics' own aim is not judged target by target (AttachAi declines to move an Equipment it has aimed
      * this turn, and its rule for Lightning Greaves and Swiftfoot Boots moves them onto the AI's commander, one way).
-     * The search's choices of target are, from the turn's second Equip on ({@link #equipTargetClosed}), and an Equip
-     * with no open target is idle ({@link #targetedRefinement}): a discovered one always, the heuristics' own wherever
-     * the combo guard is asked, which is every seat but a search-only test seat. Reads the stack's record of the
-     * abilities activated this turn, which the next turn empties; draws nothing and writes nothing.
+     * The search's choices of target were judged by this rule from the turn's second Equip on
+     * ({@link #equipTargetClosed}), and an Equip with no open target was idle ({@link #targetedRefinement}). Since the
+     * merge of upstream ebd5c068f1f (ruling R1) the guard applies upstream's free-equip cap instead, and upstream keeps
+     * equips out of the search (AiController.isLegalDiscovery and FlatMonteCarloPicker.isMeaningfulActivation discover
+     * none, and FlatMonteCarloPicker.alternativeTargets offers no other target for one), so this rule and
+     * {@link #equipTargetClosed} no longer see an Equip in a game; they stay until a later cleanup. Reads the stack's
+     * record of the abilities activated this turn, which the next turn empties; draws nothing and writes nothing.
      */
     static boolean equipTargetOpen(final SpellAbility equip, final GameObject target) {
         final Card equipment = equip.getHostCard();

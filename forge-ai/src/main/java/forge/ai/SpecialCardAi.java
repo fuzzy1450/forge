@@ -26312,7 +26312,7 @@ public class SpecialCardAi {
     // at resolution (an answer in response moves it to the next name); the copy is then judged by its own handler
     // (PlayAi.chooseSingleCard -> DestroyAi, PermanentCreatureAi, ChangeZoneAi, DrawAi, PermanentNoncreatureAi), and a
     // copy it declines burns that name for this Garth, which plan()'s conditions keep rare. "Pays" is real mana over
-    // HonestMana, a Black Lotus source not counted for the copies below BlackLotus.consider's floor of 3 (Terror,
+    // HonestMana, a Black Lotus source not counted for the copies below BlackLotus.shouldSpend's floor of 3 (Terror,
     // Disenchant, Regrowth), since the AI payer will not spend it there (ComputerUtilMana's BlackLotus check). RNG-free,
     // holds nothing, builds no card and no SpellAbility: every condition is a read of the board, and HonestMana (whose
     // one write stamps the activating player on mana abilities) is reached only inside the window.
@@ -47460,7 +47460,8 @@ public class SpecialCardAi {
     // 510f65b5, deck 507, the only Neera carrier)
     // "{1}, {T}: Exile any number of cards from your hand face down. Put that many cards from the top of your
     // library into your hand. Then look at the exiled cards and put them on top of your library in any order."
-    // ({2} artifact; the script omits only "face down", which no AI reads.) AI:RemoveDeck:All drops its hand cast
+    // ({2} artifact; the script exiles face down with WithMayLook since upstream's e9016fcb94e, which no AI reads
+    // either.) AI:RemoveDeck:All drops its hand cast
     // and its ability in getSpellAbilityToPlay's removeIf before any handler runs: its owner casts on
     // 2.0.15+499e03087c5 are Neera reveals (of a Rack never held, or of one Brainstorm put back), and a revealed
     // Rack sits on the battlefield unused. The script keeps the hint (the -10 sort and every other

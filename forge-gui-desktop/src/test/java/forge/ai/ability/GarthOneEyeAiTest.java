@@ -182,7 +182,7 @@ public class GarthOneEyeAiTest extends AITest {
     @Test
     public void lotusTokenDoesNotPayForTerror() {
         // T3's board with no untapped land and a Black Lotus our only source, Black Lotus already chosen: HonestMana
-        // counts the Lotus's three, which AI payment refuses to spend on a two-mana copy (BlackLotus.consider), so
+        // counts the Lotus's three, which AI payment refuses to spend on a two-mana copy (BlackLotus.shouldSpend), so
         // Terror is not planned, three pay neither the Dragon nor a Braingeyser for 2, and nothing is named
         Game game = initAndCreateGame();
         Player ai = fullSeat(game);

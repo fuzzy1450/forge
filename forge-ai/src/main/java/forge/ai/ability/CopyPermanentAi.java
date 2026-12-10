@@ -141,21 +141,24 @@ public class CopyPermanentAi extends SpellAbilityAi {
         final boolean canCopyLegendary = sa.hasParam("NonLegendary");
 
         if ("Clone Legion".equals(sourceName) && sa.usesTargeting()) {
-            // Free-cast path: the card-target loop below cannot target a player.
+            // Free-cast path: the card-target loop below cannot target a player (upstream's player branch
+            // above it, 99b6d6853a2, takes only a copy whose Controller$ is the targeted player).
             return SpecialCardAi.CloneLegion.consider(aiPlayer, sa, mandatory);
         }
 
         if (SpecialCardAi.FaceYourself.NAME.equals(sourceName) && sa.usesTargeting()) {
             // Lorehold's miracle {2}, Glamdring's free cast, cascade-likes: the card-target loop below
-            // cannot target a player and returned TargetingFailed even when mandatory.
+            // cannot target a player and returned TargetingFailed even when mandatory (upstream's player
+            // branch above it, 99b6d6853a2, takes only a copy whose Controller$ is the targeted player).
             return SpecialCardAi.FaceYourself.consider(aiPlayer, sa, mandatory);
         }
 
         if (SpecialCardAi.WeddingRing.NAME.equals(sourceName) && sa.usesTargeting()) {
-            // ValidTgts$ Opponent, Controller$ TargetedPlayer: the card-target loop below cannot target a
+            // ValidTgts$ Opponent, Controller$ TargetedPlayer: the card-target loop below could not target a
             // player, so checkETBEffects' dry run vetoed every cast (BadEtbEffects) and a forced cast's
-            // mandatory ETB never reached the stack (prepareSingleSa false). Every other CopyPermanent
-            // card is unchanged.
+            // mandatory ETB never reached the stack (prepareSingleSa false). Since upstream's 99b6d6853a2
+            // the player branch below would target the receiving player; this gate answers first, for its
+            // own value floor. Every other CopyPermanent card is unchanged.
             return SpecialCardAi.WeddingRing.consider(aiPlayer, sa, mandatory);
         }
 

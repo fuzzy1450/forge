@@ -344,9 +344,11 @@ public class FlatMonteCarloActivationTest extends AITest {
     // creature it is on is its only target, or once its Equipment has made ActivationGuard.FREE_EQUIP_ACTIVATIONS free
     // equips this turn. Only the equips the AI pays for itself are counted (ComputerUtil.handlePlayingSpellAbility ->
     // RunawayLoop.noteEquip); a move put on the stack by hand (activate) is not, and a paid Equip is never capped. The
-    // fork's per-target filter (equipTargetClosed) still shapes the search's own aim (FlatMonteCarloPicker.loyaltyTarget),
-    // and the search offers no other target for an Equip (FlatMonteCarloPicker.alternativeTargets: upstream leaves an
-    // Equip's target to AttachAi).
+    // fork's per-target filter (equipTargetClosed, which FlatMonteCarloPicker.loyaltyTarget still reads) is tested
+    // here as it stands, but a game no longer brings an Equip to it: upstream keeps equips out of the search's
+    // discovery (AiController.isLegalDiscovery, FlatMonteCarloPicker.isMeaningfulActivation), and the search offers
+    // no other target for an Equip (FlatMonteCarloPicker.alternativeTargets: upstream leaves an Equip's target to
+    // AttachAi).
 
     private List<SpellAbility> equips(final Card equipment) {
         final List<SpellAbility> found = new ArrayList<>();

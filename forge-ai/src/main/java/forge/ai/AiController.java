@@ -2517,8 +2517,9 @@ public class AiController {
         combat.clearAttackers();
         // The attack search's early win (MTG_DeckMaker track 5, c53cd749985): an attack set whose rollout won the game
         // ("wins") is the attack, declared as the rollouts found it; upstream's gift filter, its pointless-attacker filter
-        // (merge 2026-11-26) and the sure-damage top-up below judge every other result (merge 2026-11-22, R5: the fork's
-        // answer first)
+        // (merge 2026-11-26) and its top-up below, which keeps a heuristics' attacker that every legal block leaves
+        // safe or that still gets lethal trample damage through (safeAgainstEveryBlock, 4180b85a220, where a
+        // sure-damage top-up stood before), judge every other result (merge 2026-11-22, R5: the fork's answer first)
         final boolean won = "wins".equals(result.reason);
         for (final Map.Entry<Card, GameEntity> e : result.attackers.entrySet()) {
             // an attacker the rollouts added to what the heuristics sent still must not be a plain gift to a blocker

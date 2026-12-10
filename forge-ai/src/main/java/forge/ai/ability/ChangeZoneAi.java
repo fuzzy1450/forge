@@ -936,9 +936,10 @@ public class ChangeZoneAi extends SpellAbilityAi {
         }
         // A Charm mode is evaluated on its own (CharmAi), unlinked from the root's sub-ability chain, and
         // "TargetedPlayer" reads SpellAbility.getAllTargetChoices(), which walks root -> subs: it cannot see
-        // the player this mode has just targeted, so "TargetedPlayerOwn" rejected every card (Obscura
-        // Confluence's Return mode). When this mode targets exactly the AI and that lookup comes back empty,
-        // read it as the AI's own cards; linked sub-abilities still resolve through the chain as before.
+        // the player this mode has just targeted, so "TargetedPlayerOwn" rejected every card (written for
+        // Obscura Confluence's Return mode, which reads ThisTargetedPlayer since upstream's fe83b2cc5c3). When
+        // this mode targets exactly the AI and that lookup comes back empty, read it as the AI's own cards;
+        // linked sub-abilities still resolve through the chain as before.
         String validType = type;
         if (type != null && type.contains("TargetedPlayerOwn") && sa instanceof AbilitySub
                 && ai.equals(source.getController())) {
