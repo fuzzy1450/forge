@@ -322,9 +322,9 @@ public class ComboLinesEndToEndAiTest extends AITest {
 
         final List<Event> events = play();
         assertWonBy(FBLTHP, events);
-        // the trigger's last part, after its win, shuffles Fblthp into our library: it is all the library holds
-        assertEquals(ai.getCardsIn(ZoneType.Library).stream().map(ComboTracker::nameOf).collect(Collectors.toList()),
-                List.of(FBLTHP));
+        // the library is as Consultation left it: the trigger's last part, after its win, would shuffle Fblthp into it,
+        // but since upstream's c526d43f19f no card moves whose owner has left the game, and the winner has left it too
+        assertLibraryEmpty();
         final Event cast = first(events, FBLTHP);
         assertEquals(cast.turn(), ai, "Fblthp was cast in the opponent's turn");
         final Event trigger = first(events, FBLTHP + " trigger");
