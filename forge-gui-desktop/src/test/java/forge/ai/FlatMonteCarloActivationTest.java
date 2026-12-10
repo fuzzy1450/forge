@@ -339,6 +339,14 @@ public class FlatMonteCarloActivationTest extends AITest {
     }
 
     // ------------------------------------------------------- an Equipment whose Equip was already used this turn
+    //
+    // Since the merge of upstream ebd5c068f1f (ruling R1) the guard's Equip rule is upstream's: an Equip is idle when the
+    // creature it is on is its only target, or once its Equipment has made ActivationGuard.FREE_EQUIP_ACTIVATIONS free
+    // equips this turn. Only the equips the AI pays for itself are counted (ComputerUtil.handlePlayingSpellAbility ->
+    // RunawayLoop.noteEquip); a move put on the stack by hand (activate) is not, and a paid Equip is never capped. The
+    // fork's per-target filter (equipTargetClosed) still shapes the search's own aim (FlatMonteCarloPicker.loyaltyTarget),
+    // and the search offers no other target for an Equip (FlatMonteCarloPicker.alternativeTargets: upstream leaves an
+    // Equip's target to AttachAi).
 
     private List<SpellAbility> equips(final Card equipment) {
         final List<SpellAbility> found = new ArrayList<>();
@@ -435,6 +443,20 @@ public class FlatMonteCarloActivationTest extends AITest {
         AssertJUnit.assertSame("the Equipment moved", to, equipment.getEquipping());
     }
 
+    /**
+     * The Equip aimed at the creature, paid for and put on the stack as the AI plays it (ComputerUtil.
+     * handlePlayingSpellAbility, where a free equip is counted toward upstream's cap), then resolved.
+     */
+    private void play(final Card equipment, final Card to) {
+        final SpellAbility sa = equip(equipment);
+        sa.resetTargets();
+        sa.getTargets().add(to);
+        AssertJUnit.assertTrue("the AI could not play the Equip", ComputerUtil.handlePlayingSpellAbility(ai, sa, null));
+        game.getStack().resolveStack();
+        game.getAction().checkStateEffects(true);
+        AssertJUnit.assertSame("the Equipment moved", to, equipment.getEquipping());
+    }
+
     @Test
     public void theTurnsFirstEquipIsAimedAsItAlwaysWas() {
         setUp();
@@ -452,8 +474,8 @@ public class FlatMonteCarloActivationTest extends AITest {
         AssertJUnit.assertSame("so the search aims it at the best creature, as it did before the rule, the Boots' own",
                 angel, FlatMonteCarloPicker.loyaltyTarget(ai, sa));
         AssertJUnit.assertTrue(FlatMonteCarloPicker.applyTarget(sa, bears)); // the heuristics' aim, say
-        AssertJUnit.assertEquals("and tries every other creature in place of the heuristics' aim, as before",
-                Arrays.asList(angel, giant), FlatMonteCarloPicker.alternativeTargets(ai, sa, 3));
+        AssertJUnit.assertTrue("upstream leaves an Equip's target to AttachAi: no other creature is tried in its place",
+                FlatMonteCarloPicker.alternativeTargets(ai, sa, 3).isEmpty());
         move(boots, bears);
         AssertJUnit.assertTrue("after an Equip this turn the creature it is on is closed",
                 ActivationGuard.equipTargetClosed(ai, sa, bears));
@@ -473,7 +495,8 @@ public class FlatMonteCarloActivationTest extends AITest {
         AssertJUnit.assertTrue("that was the turn's Equip: not onto its own creature a second time",
                 ActivationGuard.equipTargetClosed(ai, sa, angel));
         AssertJUnit.assertTrue("nor onto a creature of earlier turns", ActivationGuard.equipTargetClosed(ai, sa, bears));
-        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.problem(ai, sa));
+        AssertJUnit.assertNull("a paid Equip is never capped, and another creature can take it: not idle",
+                ActivationGuard.problem(ai, sa));
     }
 
     @Test
@@ -499,10 +522,9 @@ public class FlatMonteCarloActivationTest extends AITest {
         AssertJUnit.assertTrue("moved this turn: not onto a creature that was there all along",
                 ActivationGuard.equipTargetClosed(ai, sa, bears));
         AssertJUnit.assertTrue("nor onto the creature it is on", ActivationGuard.equipTargetClosed(ai, sa, giant));
-        AssertJUnit.assertEquals("nowhere left to go: the Equip is idle", "no-valid-targets",
+        AssertJUnit.assertNull("no free equip of the AI's own counted this turn: the guard does not idle it",
                 ActivationGuard.problem(ai, sa));
-        AssertJUnit.assertEquals("the combo guard takes the heuristics' own move out with it", "no-valid-targets",
-                ComboGuard.problem(ai, sa, null, ComboPlan.EMPTY));
+        AssertJUnit.assertNull("nor does the combo guard", ComboGuard.problem(ai, sa, null, ComboPlan.EMPTY));
         game.getStack().onNextTurn(); // the stack forgets the turn's activations
         AssertJUnit.assertNull("the next turn it may move again", ActivationGuard.problem(ai, sa));
         AssertJUnit.assertFalse(ActivationGuard.equipTargetClosed(ai, sa, bears));
@@ -528,7 +550,8 @@ public class FlatMonteCarloActivationTest extends AITest {
         AssertJUnit.assertTrue("it has had the Greaves this turn", ActivationGuard.equipTargetClosed(ai, sa, elves));
         AssertJUnit.assertTrue(ActivationGuard.equipTargetClosed(ai, sa, bears));
         AssertJUnit.assertTrue(ActivationGuard.equipTargetClosed(ai, sa, giant));
-        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.problem(ai, sa));
+        AssertJUnit.assertNull("moves put on the stack by hand are not counted: the guard does not idle it",
+                ActivationGuard.problem(ai, sa));
         final Card goblin = arrived("Raging Goblin");
         AssertJUnit.assertFalse("a creature with haste of its own arrived this turn all the same",
                 ActivationGuard.equipTargetClosed(ai, sa, goblin));
@@ -555,14 +578,15 @@ public class FlatMonteCarloActivationTest extends AITest {
         AssertJUnit.assertTrue("from one commander to the other is no return",
                 ActivationGuard.equipTargetClosed(ai, sa, partner));
         AssertJUnit.assertTrue(ActivationGuard.equipTargetClosed(ai, sa, bears));
-        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.problem(ai, sa));
+        AssertJUnit.assertNull("moves put on the stack by hand are not counted: the guard does not idle it",
+                ActivationGuard.problem(ai, sa));
         final Card elves = arrived("Llanowar Elves"); // a creature is cast: off the commander once more, and back
         AssertJUnit.assertFalse(ActivationGuard.equipTargetClosed(ai, sa, elves));
         move(greaves, elves);
         AssertJUnit.assertFalse("back onto the commander a second time", ActivationGuard.equipTargetClosed(ai, sa, commander));
         move(greaves, commander);
         AssertJUnit.assertTrue("the creature that arrived has had it", ActivationGuard.equipTargetClosed(ai, sa, elves));
-        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.problem(ai, sa));
+        AssertJUnit.assertNull(ActivationGuard.problem(ai, sa));
     }
 
     @Test
@@ -594,7 +618,8 @@ public class FlatMonteCarloActivationTest extends AITest {
         move(greaves, bears);
         AssertJUnit.assertTrue("that was its Equip of the turn: not on to a creature of earlier turns",
                 ActivationGuard.equipTargetClosed(ai, sa, giant));
-        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.problem(ai, sa));
+        AssertJUnit.assertNull("a move put on the stack by hand is not counted: the guard does not idle it",
+                ActivationGuard.problem(ai, sa));
     }
 
     @Test
@@ -613,7 +638,8 @@ public class FlatMonteCarloActivationTest extends AITest {
         AssertJUnit.assertSame(giant, hand.getEquipping());
         AssertJUnit.assertTrue("the other Equip is the same Equipment's: closed as well",
                 ActivationGuard.equipTargetClosed(ai, both.get(1), ogre));
-        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.problem(ai, both.get(1)));
+        AssertJUnit.assertNull("neither Equip is free (life, {2}), so the guard never caps it",
+                ActivationGuard.problem(ai, both.get(1)));
     }
 
     @Test
@@ -622,11 +648,15 @@ public class FlatMonteCarloActivationTest extends AITest {
         game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai);
         final Card bears = old("Grizzly Bears");
         final Card giant = old("Hill Giant");
-        final Card greaves = greavesOn(bears);
-        move(greaves, giant);
+        final Card greaves = greavesOn(giant);
+        // the turn's free equips, played as the AI plays them: upstream's cap counts these
+        play(greaves, bears);
+        AssertJUnit.assertNull("one free equip this turn: under the cap", ActivationGuard.problem(ai, equip(greaves)));
+        play(greaves, giant);
         final SpellAbility sa = equip(greaves);
         AssertJUnit.assertTrue("no combo: the rule holds", ActivationGuard.equipTargetClosed(ai, sa, bears));
-        AssertJUnit.assertEquals("no-valid-targets", ActivationGuard.problem(ai, sa));
+        AssertJUnit.assertEquals("two free equips this turn: the cap makes the Equip idle", "no-valid-targets",
+                ActivationGuard.problem(ai, sa));
         // a combo of the catalogue, whole on the AI's side of the table, with the Equipment as one of its pieces
         catalogue("win | Lightning Greaves + Grizzly Bears | Lightning Greaves | Grizzly Bears");
         AssertJUnit.assertFalse("the Equipment is a piece of a combo that is whole in play: the search aims as the combo needs",
@@ -653,8 +683,10 @@ public class FlatMonteCarloActivationTest extends AITest {
         AssertJUnit.assertTrue("no creature of earlier turns is offered in its place",
                 FlatMonteCarloPicker.alternativeTargets(ai, sa, 3).isEmpty());
         final Card ogre = arrived("Gray Ogre");
-        AssertJUnit.assertEquals("another creature that arrived is", 1, FlatMonteCarloPicker.alternativeTargets(ai, sa, 3).size());
-        AssertJUnit.assertSame(ogre, FlatMonteCarloPicker.alternativeTargets(ai, sa, 3).get(0));
+        AssertJUnit.assertFalse("the filter leaves another creature that arrived open",
+                ActivationGuard.equipTargetClosed(ai, sa, ogre));
+        AssertJUnit.assertTrue("but upstream leaves an Equip's target to AttachAi: nothing is offered in its place",
+                FlatMonteCarloPicker.alternativeTargets(ai, sa, 3).isEmpty());
     }
 
     @Test
