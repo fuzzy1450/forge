@@ -79,10 +79,18 @@ public class FlatMonteCarloPassLineTest extends AITest {
         AssertJUnit.assertEquals("wins", last.reason);
     }
 
-    /** A Craw Wurm cast this turn attacks for 6 only with the Greaves' haste: that move is worth it, before and after. */
+    /**
+     * A Craw Wurm cast this turn attacks for 6 only with the Greaves' haste: that move is worth it, before and after.
+     * Since upstream's equip rule (4180b85a220, ruling R1 of the merge of 2026-12-10) the search discovers no Equip, so
+     * the move is AttachAi's, which gives the Greaves' first equip to the creature their haste helps but never moves
+     * them off a creature that is still useful (MOVE_EQUIPMENT_TO_BETTER_CREATURES from_useless_only): here they start
+     * unattached.
+     */
     @Test(timeOut = 240_000)
     public void aMoveThatGivesHasteStillHappens() {
         setUp(20);
+        final Card greaves = findCardWithName(game, "Lightning Greaves");
+        greaves.unattachFromEntity(greaves.getEquipping());
         final Card wurm = addCard("Craw Wurm", ai);
         wurm.setSickness(true);
         game.getAction().checkStateEffects(true);
