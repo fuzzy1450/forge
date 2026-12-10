@@ -18,6 +18,12 @@ public class UntapAllAiTest extends AITest {
         return SpellApiToAi.Converter.get(sa).canPlayWithSubs(p, sa).willingToPlay();
     }
 
+    // the same answer's decision
+    private AiPlayDecision decision(Player p, SpellAbility sa) {
+        sa.setActivatingPlayer(p);
+        return SpellApiToAi.Converter.get(sa).canPlayWithSubs(p, sa).decision();
+    }
+
     private SpellAbility untapAllAbility(Card c) {
         for (SpellAbility sa : c.getSpellAbilities()) {
             if (sa.getApi() == ApiType.UntapAll && !sa.isSpell()) {
@@ -40,8 +46,37 @@ public class UntapAllAiTest extends AITest {
         Card reversal = addCardToZone("Dramatic Reversal", p, ZoneType.Hand);
         game.getPhaseHandler().devModeSet(PhaseType.MAIN2, p);
 
-        AssertJUnit.assertTrue("AI should cast Dramatic Reversal when an own nonland permanent is tapped",
-                willPlay(p, reversal.getSpellAbilities().get(0)));
+        // The fork keeps its own evaluator for this card (SpecialCardAi.DramaticReversal; ruling R2 of the merge of
+        // upstream ebd5c068f1f): it casts the spell for net mana into a play the AI wants, or for a The One Ring worth
+        // another activation. Here the tapped Sol Ring gives back {C}{C} for the spell's {1}{U}: the untap nets nothing.
+        AssertJUnit.assertEquals("the untap of one Sol Ring nets nothing for {1}{U}: not cast",
+                AiPlayDecision.CantPlayAi, decision(p, reversal.getSpellAbilities().get(0)));
+    }
+
+    @Test
+    public void testDramaticReversalUntapsForNetManaIntoAWantedPlay() {
+        Game game = initAndCreateGame();
+        Player p = game.getPlayers().get(1);
+        p.setTeam(0);
+        Player opponent = game.getPlayers().get(0);
+        opponent.setTeam(1);
+        addCards("Island", 2, p);
+        addCard("Sol Ring", p).setTapped(true);
+        addCard("Mind Stone", p).setTapped(true);
+        Card hart = addCardToZone("Burnished Hart", p, ZoneType.Hand);
+        Card reversal = addCardToZone("Dramatic Reversal", p, ZoneType.Hand);
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN2, p);
+        SpellAbility cast = reversal.getSpellAbilities().get(0);
+
+        AssertJUnit.assertEquals("back {C}{C}{C} for {1}{U}, but nothing the AI wanted waits for the mana: not cast",
+                AiPlayDecision.CantPlayAi, decision(p, cast));
+        // the play this priority's canPlaySa approved and canPayCost refused (AiController's record, which only the
+        // fork's evaluator reads): Burnished Hart, whose {3} the two Islands cannot pay and the untap's net mana can
+        SpellAbility hartCast = hart.getFirstSpellAbility();
+        hartCast.setActivatingPlayer(p);
+        ((PlayerControllerAi) p.getController()).getAi().getApprovedUnaffordable()
+                .add(SpecialCardAi.DramaticReversal.Refused.of(hartCast, game));
+        AssertJUnit.assertTrue("the untap nets {C} and pays for the Hart the AI wanted: cast it", willPlay(p, cast));
     }
 
     @Test

@@ -35,7 +35,7 @@ public class EndTurnAi extends SpellAbilityAi  {
     @Override
     public AiAbilityDecision chkDrawback(Player aiPlayer, SpellAbility sa) {
         // Merciful Mandate (dead-card batch 5, row 14): its root UntapAll is judged by
-        // SpecialCardAi.MercifulMandate.consider (UntapAllAi.canPlay); the Optional sub ends the
+        // SpecialCardAi.MercifulMandate.consider (UntapAllAi.checkApiLogic); the Optional sub ends the
         // combat only on an opponent's turn with attackers on us and no extra combat queued.
         if (SpecialCardAi.MercifulMandate.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))
                 && sa.getApi() == ApiType.EndCombatPhase) {

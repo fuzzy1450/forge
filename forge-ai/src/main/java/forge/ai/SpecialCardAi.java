@@ -19082,14 +19082,19 @@ public class SpecialCardAi {
     // Dramatic Reversal (dead-card batch 4, row 33; The Sting of Ping)
     // "Untap all nonland permanents you control." ({1}{U} Instant.) The script
     // (d/dramatic_reversal.txt: SP$ UntapAll | ValidCards$ Permanent.nonLand+YouCtrl) matches the
-    // printed card, with no AI hint and no SubAbility. UntapAllAi overrides canPlay and approves only
+    // printed card, with no AI hint and no SubAbility. UntapAllAi overrode canPlay and approved only
     // an UntapAll root with a SubAbility (the AddPhase "untap and attack again" family), so every
     // consult of this card fell through to its closing CantPlayAi, drawing nothing: it was never cast
     // from hand (0 owner casts in 627 held games on 2.0.15+499e03087c5, 160 distinct held libraries).
-    // UntapAllAi's name gate, after Reins of Power's, asks consider instead. The free and copied casts
-    // (Isochron Scepter's copy, Mnemonic Deluge, cascade, a thief's free Play) never reach canPlay:
-    // they keep doTriggerNoCost's stock WillPlay. consider, in order:
-    //  1. the base canPlay's restriction check, which the override skips (ReinsOfPower's mirror);
+    // Since upstream's c57f3aab6bf, UntapAllAi.checkApiLogic casts it whenever a nonland permanent of
+    // ours is tapped; the fork keeps this evaluator ahead of that rule (ruling R2 of the merge of
+    // upstream ebd5c068f1f). UntapAllAi's name gate, after Reins of Power's, asks consider instead,
+    // inside SpellAbilityAi.canPlay: after its restriction, AILogic, phase and runaway checks, before
+    // its willPayCosts and checkConditions. The free and copied casts (Isochron Scepter's copy,
+    // Mnemonic Deluge, cascade, a thief's free Play) never reach checkApiLogic: they keep
+    // doTriggerNoCost's stock WillPlay. consider, in order:
+    //  1. the restriction check (ReinsOfPower's mirror), written when the gate skipped the base
+    //     canPlay's; since c57f3aab6bf the base makes it first, and this one is a second, harmless check;
     //  2. the window: our own turn, a main phase, an empty stack;
     //  3. the Scepter hold (row 30's cross-row rule): never while an Isochron Scepter is in our hand,
     //     so the hand cast does not spend the deck's combo piece (the Scepter's imprint ranks a live
@@ -19125,7 +19130,8 @@ public class SpecialCardAi {
     // restricted mana. Over-counts: a multicolour source counts toward each colour it can make (G2's
     // residual), and the colour test does not charge our generic {1} to a colour (the skeptic's F4,
     // left to the floor-miss count).
-    // RNG: a gate on a path A refused at a draw-free point (UntapAllAi's fallthrough). Every check
+    // RNG: a gate on a path A refused at a draw-free point (UntapAllAi's fallthrough; upstream's rule
+    // that replaced it in c57f3aab6bf draws nothing either). Every check
     // reads state: the restrictions, the stack, the hand and battlefield scans, trigger params, G1,
     // G2, test-mode calculateManaCost (Cost copies, no SpellAbility id), canPayAdditionalCosts, the
     // record, the Ring floor. Its only writes are setActivatingPlayer on mana abilities (as G2's) and
@@ -19170,8 +19176,9 @@ public class SpecialCardAi {
 
         public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
             final Card host = sa.getHostCard();
-            // Routing through UntapAllAi.canPlay's name gate bypasses the base class's restriction
-            // check, so mirror it here (ReinsOfPower's).
+            // The restriction check, mirrored here (ReinsOfPower's) when UntapAllAi's name gate
+            // overrode canPlay. Since upstream's c57f3aab6bf the gate runs in checkApiLogic, after the
+            // base canPlay has made this check: a second check, harmless.
             if (sa.getRestrictions() != null && !sa.getRestrictions().canPlay(host, sa)) {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlaySa);
             }
@@ -42112,7 +42119,9 @@ public class SpecialCardAi {
     // Mandate of Peace branch records), no fog already in place, {1}{W} from honest mana (G2), and the attack worth
     // stopping: FogAi's SeriousDamage rungs plus the lethal check, except that outside serious danger a quarter of our
     // life or less is not fogged while our blocks already kill an attacker (the fog would cancel the trades).
-    // Routes: RemoveDeckFilter.readmit (this class's readmit), UntapAllAi.canPlay for our own hand cast (consider), and
+    // Routes: RemoveDeckFilter.readmit (this class's readmit), UntapAllAi.checkApiLogic for our own hand cast (consider;
+    // since upstream's c57f3aab6bf inside SpellAbilityAi.canPlay, after its restriction, AILogic, phase and runaway
+    // checks and before its willPayCosts and checkConditions, where it used to override canPlay), and
     // EndTurnAi.chkDrawback and confirmAction for the Optional EndCombatPhase sub (endsCombatNow, the resolution-time
     // question). All reads of the live game: phase, zones, combat, HonestMana and the deterministic combat predictors
     // (lifeThatWouldRemain, lifeInSeriousDanger, attackerWouldBeDestroyed without abilities); never lifeInDanger, which
@@ -42134,7 +42143,7 @@ public class SpecialCardAi {
             return isOwnHandCast(ai, sa) && inWindow(ai) && affordable(ai, sa);
         }
 
-        // the root's judgment (UntapAllAi.canPlay, which has matched isOwnHandCast)
+        // the root's judgment (UntapAllAi.checkApiLogic, which has matched isOwnHandCast)
         public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
             if (!inWindow(ai)) {
                 return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
@@ -53976,8 +53985,10 @@ public class SpecialCardAi {
             final Game game = ai.getGame();
             final PhaseHandler ph = game.getPhaseHandler();
 
-            // Routing through UntapAllAi.canPlay's name gate bypasses the base
-            // class's restriction check, so mirror it here.
+            // The restriction check, mirrored here when UntapAllAi's name gate
+            // overrode canPlay. Since upstream's c57f3aab6bf the gate runs in
+            // checkApiLogic, after the base canPlay has made this check: a
+            // second check, harmless.
             if (sa.getRestrictions() != null && !sa.getRestrictions().canPlay(sa.getHostCard(), sa)) {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlaySa);
             }

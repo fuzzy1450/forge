@@ -22,6 +22,9 @@ public class UntapAllAi extends SpellAbilityAi {
     protected AiAbilityDecision checkApiLogic(Player aiPlayer, SpellAbility sa) {
         final Card source = sa.getHostCard();
 
+        // The fork's three name gates below answer for their cards ahead of upstream's rule. Since upstream's
+        // c57f3aab6bf they run here, inside SpellAbilityAi.canPlay: after its restriction, AILogic, phase and runaway
+        // checks, and before its willPayCosts and checkConditions (they used to override canPlay, skipping all of those).
         if ("Reins of Power".equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
             // Army swap / defensive fog; every other UntapAll card takes
             // exactly the path it took before this branch.
@@ -30,10 +33,11 @@ public class UntapAllAi extends SpellAbilityAi {
 
         if (SpecialCardAi.DramaticReversal.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
             // Dead-card batch 4, row 33. The no-SubAbility fallthrough below refused every cast at a
-            // draw-free point; DramaticReversal.consider answers instead and draws nothing on any
-            // decline. Free and copied casts (Isochron Scepter, Mnemonic Deluge, cascade) never reach
-            // canPlay and stay on doTriggerNoCost. Every other UntapAll card takes exactly the path it
-            // took before this branch.
+            // draw-free point until upstream's c57f3aab6bf, which casts it whenever a nonland permanent
+            // of ours is tapped. The fork keeps its own evaluator (ruling R2 of the merge of upstream
+            // ebd5c068f1f): DramaticReversal.consider answers instead and draws nothing on any decline.
+            // Free and copied casts (Isochron Scepter, Mnemonic Deluge, cascade) never reach
+            // checkApiLogic and stay on doTriggerNoCost. Every other UntapAll card takes the path below.
             return SpecialCardAi.DramaticReversal.consider(aiPlayer, sa);
         }
 
