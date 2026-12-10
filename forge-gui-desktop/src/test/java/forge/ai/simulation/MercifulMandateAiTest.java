@@ -349,7 +349,7 @@ public class MercifulMandateAiTest extends FlatMcTestBase {
 
     /**
      * A neighbour, green before and after: an unhinted UntapAll instant with a SubAbility (Benefactor's Draught) keeps
-     * UntapAllAi's stock answer: WillPlay with a tapped creature of ours, CantPlayAi with none.
+     * UntapAllAi's stock answer (its own checkApiLogic): WillPlay with a tapped creature of ours, CantPlayAi with none.
      */
     @Test(timeOut = 120_000)
     public void anotherUntapAllCardKeepsTheStockAnswer() {
@@ -360,12 +360,16 @@ public class MercifulMandateAiTest extends FlatMcTestBase {
         at(PhaseType.MAIN1, ai);
         game.getAction().checkStateEffects(true);
         bears.setTapped(true);
-        assertEquals(untapAllCanPlay(draught), AiPlayDecision.WillPlay, "a tapped creature of ours");
+        assertEquals(untapAllApiLogic(draught), AiPlayDecision.WillPlay, "a tapped creature of ours");
         bears.setTapped(false);
-        assertEquals(untapAllCanPlay(draught), AiPlayDecision.CantPlayAi, "no tapped creature of ours");
+        assertEquals(untapAllApiLogic(draught), AiPlayDecision.CantPlayAi, "no tapped creature of ours");
     }
 
-    private AiPlayDecision untapAllCanPlay(final SpellAbility sa) {
-        return ((AiAbilityDecision) Reflect.call(new UntapAllAi(), "canPlay", ai, sa)).decision();
+    /**
+     * UntapAllAi's own answer. Upstream's c57f3aab6bf moved it from a canPlay override to checkApiLogic; Reflect walks
+     * up the class tree, so asking for "canPlay" would now reach SpellAbilityAi.canPlay's whole pipeline instead.
+     */
+    private AiPlayDecision untapAllApiLogic(final SpellAbility sa) {
+        return ((AiAbilityDecision) Reflect.call(new UntapAllAi(), "checkApiLogic", ai, sa)).decision();
     }
 }
