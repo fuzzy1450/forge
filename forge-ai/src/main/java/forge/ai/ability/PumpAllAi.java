@@ -194,7 +194,9 @@ public class PumpAllAi extends PumpAiBase {
         } // end Curse
 
         // before the stack is looked at: a spell cast from an ability that is still resolving (Discover) has that ability on the stack
-        if (!sa.isCurse() && lethalWithPump(ai, comp, sa, defense, power, keywords)) {
+        // (the fork: our own Bustle is left to its branch below, whose approval marks the face-up sub SetStateAi checks)
+        if (!sa.isCurse() && lethalWithPump(ai, comp, sa, defense, power, keywords)
+                && !SpecialCardAi.HustleBustle.isOwnHandCast(ai, sa, ApiType.PumpAll)) {
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay); // the attack that follows is lethal: worth it, even for free
         }
 
