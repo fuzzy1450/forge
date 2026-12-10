@@ -2453,7 +2453,10 @@ public class PlayerControllerAi extends PlayerController {
     public int chooseNumberForKeywordCost(SpellAbility sa, Cost cost, KeywordInterface keyword, String prompt, int max) {
         if (sa.hasOptionalKeywordAmount(keyword)) {
             final int selectedAmount = sa.getOptionalKeywordAmount(keyword);
-            if (keyword.getKeyword() != Keyword.MULTIKICKER || selectedAmount > 0) {
+            // Marshal's Anthem (dead-card batch 3, row 2): its judged cast stores 0 kicks on purpose (no creature
+            // card worth a kick), so that 0 is paid as stored; every other multikicker keeps the check below
+            if (keyword.getKeyword() != Keyword.MULTIKICKER || selectedAmount > 0
+                    || SpecialCardAi.MarshalsAnthem.isJudgedCast(sa)) {
                 return Math.min(selectedAmount, max);
             }
             // A zero multikicker amount can be left on the selected ability by an earlier

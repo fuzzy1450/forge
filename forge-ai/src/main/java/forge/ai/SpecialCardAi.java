@@ -41296,7 +41296,9 @@ public class SpecialCardAi {
     //   over-count;
     // - no kick when an ETB-disabling static (Elesh Norn, Mother of Machines) stops the return;
     // - 0 kicks is SET, never cleared: an absent amount makes
-    //   PlayerControllerAi.chooseNumberForKeywordCost pay every affordable kick at cast time.
+    //   PlayerControllerAi.chooseNumberForKeywordCost pay every affordable kick at cast time, and since
+    //   upstream's cb2eef72c74 so does a stored 0 on a multikicker, except on this judged cast
+    //   (isJudgedCast), whose 0 that method pays as stored.
     // RNG parity: A never evaluated the card. Every decline before the picks draws nothing (zone
     // counts, test-mode calculateManaCost, HonestMana, StaticAbilityDisableTriggers,
     // canBeTargetedBy, wouldDieToStaticPT, evaluateCreature), and the candidate scan runs only once
@@ -41316,6 +41318,15 @@ public class SpecialCardAi {
                 forge.card.mana.ManaCostShard.WHITE, forge.card.mana.ManaCostShard.BLUE,
                 forge.card.mana.ManaCostShard.BLACK, forge.card.mana.ManaCostShard.RED,
                 forge.card.mana.ManaCostShard.GREEN };
+
+        // The paid cast considerCast judges (PermanentAi.checkApiLogic's route: a regular cast, never a
+        // Play-effect one), whose stored kick amount is a judgment, 0 included: PlayerControllerAi.
+        // chooseNumberForKeywordCost pays it as stored. Upstream's cb2eef72c74 checks a stored 0 on any
+        // other multikicker again and pays every affordable kick (Everflowing Chalice).
+        public static boolean isJudgedCast(final SpellAbility sa) {
+            final Card host = sa == null ? null : sa.getHostCard();
+            return host != null && NAME.equals(host.getName()) && sa.isSpell() && !sa.isCastFromPlayEffect();
+        }
 
         public static AiAbilityDecision considerCast(final Player ai, final SpellAbility sa) {
             sa.clearOptionalKeywordAmount(); // nothing from an earlier consult survives a decline
@@ -41377,7 +41388,8 @@ public class SpecialCardAi {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             }
             // SET, never cleared, even at 0: an absent amount makes chooseNumberForKeywordCost pay
-            // every affordable kick at cast time
+            // every affordable kick at cast time, and so would a stored 0 since upstream's cb2eef72c74
+            // but for isJudgedCast, which keeps this 0 for this cast
             sa.setOptionalKeywordAmount(ki, k);
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
