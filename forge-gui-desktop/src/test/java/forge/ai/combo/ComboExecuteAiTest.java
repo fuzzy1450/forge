@@ -2785,10 +2785,11 @@ public class ComboExecuteAiTest extends AITest {
 
     // ---- follow-up 3, H4: Rhystic Study's payment leaves the emptier's mana ----
 
-    /** Green cards in {@code p}'s hand. The stock payer of a generic pip keeps, among sources of equal score, those of
-     *  the colour the hand of the payment's activator needs most (ComputerUtilMana's sort, "keep access to more colors
-     *  longer"); for Rhystic Study's draw that activator is the opponent, so a green hand of theirs keeps our Forest
-     *  and spends our Swamp. */
+    /** Green cards in {@code p}'s hand. Before upstream's 3afb2bc127e the stock payer of a generic pip kept, among
+     *  sources of equal score, those of the colour the hand of the payment's activator needed most (ComputerUtilMana's
+     *  sort, "keep access to more colors longer"); for Rhystic Study's draw that activator is the opponent, so a green
+     *  hand of theirs kept our Forest and spent our Swamp. Since 3afb2bc127e the payer reads its own hand, ours, so the
+     *  opponent's green hand no longer moves the stock's choice; the boards keep it as they were built. */
     private void greenHand(final Player p) {
         for (final String name : List.of("Grizzly Bears", "Llanowar Elves", "Giant Growth")) {
             addCardToZone(name, p, ZoneType.Hand);
@@ -2799,9 +2800,11 @@ public class ComboExecuteAiTest extends AITest {
      *  (#12415) the stock payer first orders a shard's sources by the colours its own hand holds
      *  (ComputerUtilMana.sparingSourcesFirst: a source whose use leaves a colour of the payer's hand with no untapped
      *  source goes last), and for Rhystic Study's {1} that payer is us: with the emptier's black alone in our hand it
-     *  keeps the Swamp, as the line's hold does, and the board tells nothing. With green and blue beside the black,
-     *  each open land is the last source of a colour our hand holds, the sparing order ties, and the order greenHand's
-     *  sort gives stands: the stock spends the Swamp again. */
+     *  keeps the Swamp, as the line's hold does. With green and blue beside the black, each open land was the last
+     *  source of a colour our hand holds, the sparing order tied, and the order greenHand's sort gave stood: the stock
+     *  spent the Swamp again. Since upstream's 3afb2bc127e only the cards of our hand still castable after the payment
+     *  count, for the sparing order and for the order of colours alike: Zegana, at six mana, is not, so the stock keeps
+     *  the emptier's source again, as the line's hold does, and on these boards the two agree. */
     private void sparingTie() {
         addCardToZone("Prime Speaker Zegana", ai, ZoneType.Hand);
     }
@@ -2813,9 +2816,10 @@ public class ComboExecuteAiTest extends AITest {
     /** Review Focus 4 at the payment itself (follow-up 3, H4; beyond the plan's tests). Our Thassa's Oracle cast and on
      *  our stack, its {U}{U} paid, Demonic Consultation and Prime Speaker Zegana in hand (sparingTie), the Swamp and a
      *  Forest untapped, the opponent's Rhystic Study and a hand of green cards. The {1} leaves Consultation's {B}
-     *  payable, so it is paid. With no line the stock payer pays it with the Swamp, keeping the Forest for the green
-     *  hand it reads, and Consultation's {B} is gone. With the line it is paid from the Forest: the Swamp is held for
-     *  Consultation while the {1} is paid. */
+     *  payable, so it is paid. With the line it is paid from the Forest: the Swamp is held for Consultation while the
+     *  {1} is paid. With no line the stock payer paid it with the Swamp until upstream's 3afb2bc127e, keeping the Forest
+     *  for the green hand it read, and Consultation's {B} was gone; since then it keeps the Swamp for Consultation, the
+     *  black card of ours still castable after the payment, and pays from the Forest as the line does (sparingTie). */
     @Test
     public void rhysticsOneIsPaidFromTheSpareLand() {
         oracleCast("Forest");
@@ -2823,10 +2827,10 @@ public class ComboExecuteAiTest extends AITest {
         sparingTie();
         SpellAbility rhystic = rhysticDraw();
         t.useLines(List.of());
-        assertTrue(paysUnless(rhystic), "stock does not pay: this board tells nothing");
-        assertTrue(t.find("Swamp", ZoneType.Battlefield).isTapped(),
-                "stock kept the Swamp: this board tells nothing");
-        assertFalse(t.find("Forest", ZoneType.Battlefield).isTapped());
+        assertTrue(paysUnless(rhystic), "stock does not pay");
+        assertFalse(t.find("Swamp", ZoneType.Battlefield).isTapped(),
+                "stock spent the Swamp: upstream's payer keeps the source of a black card still castable");
+        assertTrue(t.find("Forest", ZoneType.Battlefield).isTapped());
 
         oracleCast("Forest");
         greenHand(opp);
@@ -3000,9 +3004,10 @@ public class ComboExecuteAiTest extends AITest {
     /** Beyond the plan's tests (follow-up 3, H4 review, round 1: with every source one kind, so that a hold could only
      *  be a prefix of the battlefield, every test above still passed, each listing the emptier's source first). The
      *  hold is searched by kind, not by battlefield order: rhysticsOneIsPaidFromTheSpareLand's board with the Forest on
-     *  our battlefield before the Swamp. With no line the stock payer still pays Rhystic Study's {1} with the Swamp,
-     *  keeping the Forest for the opponent's green hand. With the line the {1} is paid from the Forest, the Swamp is
-     *  left untapped for Consultation, and after the payment no card of ours is held. */
+     *  our battlefield before the Swamp. With the line the {1} is paid from the Forest, the Swamp is left untapped for
+     *  Consultation, and after the payment no card of ours is held. With no line the stock payer paid Rhystic Study's
+     *  {1} with the Swamp until upstream's 3afb2bc127e, keeping the Forest for the opponent's green hand; since then it
+     *  pays from the Forest as well, keeping the Swamp for Consultation (sparingTie). */
     @Test
     public void rhysticsOneIsPaidFromASpareLandListedFirst() {
         oracleCastBehind("Forest");
@@ -3011,8 +3016,9 @@ public class ComboExecuteAiTest extends AITest {
         final SpellAbility rhystic = rhysticDraw();
         assertEquals(untappedLands(), List.of("Forest", "Swamp"), "not the Forest first");
         t.useLines(List.of());
-        assertTrue(paysUnless(rhystic), "stock does not pay: this board tells nothing");
-        assertEquals(untappedLands(), List.of("Forest"), "stock kept the Swamp: this board tells nothing");
+        assertTrue(paysUnless(rhystic), "stock does not pay");
+        assertEquals(untappedLands(), List.of("Swamp"),
+                "stock spent the Swamp: upstream's payer keeps the source of a black card still castable");
 
         oracleCastBehind("Forest");
         greenHand(opp);
@@ -3046,20 +3052,22 @@ public class ComboExecuteAiTest extends AITest {
      *  Line 1295-3093 alone, Tainted Pact's {1}{B} beside Rhystic Study's {1}, three lands open, the opponent's hand
      *  green (pactAtTheTrigger):
      *  - an Island, a Swamp and a Forest open in that order: with only the Island held, as a payment holding a hold's
-     *    first source alone would leave it, the payer keeps the Forest for the green hand and spends the Swamp, and
-     *    Pact's {B} is gone. With the line the {1} is paid, as stock pays it (the answer and the draws), from the
-     *    Forest, the Island and the Swamp untapped; no card of ours is held after the payment; and played on, Pact
-     *    answers Oracle's trigger, empties the library and Oracle wins the turn;
-     *  - a Swamp, an Island and a Forest: with no line the stock payer spends the Swamp, and Pact's {B} is gone. With
-     *    the line the Swamp and the Island are held for Pact and the {1} is paid from the Forest. */
+     *    first source alone would leave it, the payer kept the Forest for the green hand and spent the Swamp until
+     *    upstream's 3afb2bc127e, and Pact's {B} was gone; since then it keeps the Swamp for Pact, the black card of
+     *    ours still castable after the payment, and spends the Forest. With the line the {1} is paid, as stock pays it
+     *    (the answer and the draws), from the Forest, the Island and the Swamp untapped; no card of ours is held after
+     *    the payment; and played on, Pact answers Oracle's trigger, empties the library and Oracle wins the turn;
+     *  - a Swamp, an Island and a Forest: with no line the stock payer spent the Swamp until 3afb2bc127e, and Pact's
+     *    {B} was gone; since then it spends the Island, keeping the Swamp for Pact. With the line the Swamp and the
+     *    Island are held for Pact and the {1} is paid from the Forest. */
     @Test
     public void aPactLineHoldsBothOfItsSources() {
         SpellAbility rhystic = pactAtTheTrigger("Island", "Swamp", "Forest");
         t.useLines(List.of());
         AiCardMemory.rememberCard(ai, untappedCard("Island"), AiCardMemory.MemorySet.HELD_MANA_SOURCES_FOR_NEXT_SPELL);
-        assertTrue(paysUnless(rhystic), "stock does not pay: this board tells nothing");
-        assertEquals(untappedLands(), List.of("Island", "Forest"),
-                "with the Island alone held, the {1} kept the Swamp: this board tells nothing");
+        assertTrue(paysUnless(rhystic), "stock does not pay");
+        assertEquals(untappedLands(), List.of("Island", "Swamp"),
+                "with the Island alone held, the {1} spent the Swamp: upstream's payer keeps Pact's source");
 
         assertTrue(assertPaysAsStock(() -> pactAtTheTrigger("Island", "Swamp", "Forest")), "the {1} was declined");
         assertEquals(untappedLands(), List.of("Island", "Swamp"), "the {1} took a source of Pact's");
@@ -3072,8 +3080,9 @@ public class ComboExecuteAiTest extends AITest {
 
         rhystic = pactAtTheTrigger("Swamp", "Island", "Forest");
         t.useLines(List.of());
-        assertTrue(paysUnless(rhystic), "stock does not pay: this board tells nothing");
-        assertEquals(untappedLands(), List.of("Island", "Forest"), "stock kept the Swamp: this board tells nothing");
+        assertTrue(paysUnless(rhystic), "stock does not pay");
+        assertEquals(untappedLands(), List.of("Swamp", "Forest"),
+                "stock spent the Swamp: upstream's payer keeps Pact's source");
         rhystic = pactAtTheTrigger("Swamp", "Island", "Forest");
         assertTrue(paysUnless(rhystic), "the {1} was declined");
         assertEquals(untappedLands(), List.of("Swamp", "Island"), "the {1} took a source of Pact's");
