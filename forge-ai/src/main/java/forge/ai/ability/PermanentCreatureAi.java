@@ -105,9 +105,15 @@ public class PermanentCreatureAi extends PermanentAi {
             return SpecialCardAi.NaruMeha.considerCastTiming(ai, sa);
         }
 
+        // a flash creature that exiles creatures entering without being cast (Containment Priest) answers an effect that
+        // puts a creature onto the battlefield, whatever the usual flash timing says
+        final boolean answersEnteringCreature = "NonCastCreature".equals(card.getSVar("AIFlashResponse"))
+                && EffectAi.opponentPutsCreatureOntoBattlefield(ai);
+
         // Flash logic
         boolean advancedFlash = AiProfileUtil.getBoolProperty(ai, AiProps.FLASH_ENABLE_ADVANCED_LOGIC);
-        if (card.hasKeyword(Keyword.FLASH) || (!ai.canCastSorcery() && sa.canCastTiming(ai) && !sa.isCastFromPlayEffect())) {
+        if (!answersEnteringCreature && (card.hasKeyword(Keyword.FLASH)
+                || (!ai.canCastSorcery() && sa.canCastTiming(ai) && !sa.isCastFromPlayEffect()))) {
             if (advancedFlash) {
                 // Dead-card batch 4, row 62: a Flash creature Neera, Wild Mage reveals is cast now or never (a
                 // declined reveal goes to the bottom of the library), so the hold for an opponent's end step

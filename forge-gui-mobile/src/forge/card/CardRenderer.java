@@ -42,6 +42,7 @@ import forge.game.keyword.Keyword;
 import forge.game.zone.ZoneType;
 import forge.gui.card.CardDetailUtil;
 import forge.gui.card.CardDetailUtil.DetailColors;
+import forge.interfaces.IGameController;
 import forge.item.IPaperCard;
 import forge.item.InventoryItem;
 import forge.localinstance.properties.ForgeConstants.CounterDisplayType;
@@ -58,6 +59,9 @@ public class CardRenderer {
     private static final ArrayList<String> listItemPtPieces = new ArrayList<>(8);
     private static final float[] listItemPtWidths = new float[8];
     private static final StringBuilder stringBuilder = new StringBuilder(128);
+    // Darkens only the top name region; shared colors avoid per-card allocations during rendering.
+    private static final Color NAME_OVERLAY_SHADE_TOP = new Color(0f, 0f, 0f, 0.42f);
+    private static final Color NAME_OVERLAY_SHADE_BOTTOM = new Color(0f, 0f, 0f, 0f);
     public enum CardStackPosition {
         Top,
         BehindHorz,
@@ -831,6 +835,12 @@ public class CardRenderer {
             return;
         } //remaining rendering not needed if card is behind another card in a vertical stack
         boolean onTop = (pos == CardStackPosition.Top);
+        // Paint the name shade before drawing counters, ability icons and other overlays,
+        // so those indicators remain at their normal brightness.
+        if (h <= NAME_COST_THRESHOLD && canShow && CardRendererUtils.showCardNameOverlay(card)) {
+            g.fillGradientRect(NAME_OVERLAY_SHADE_TOP, NAME_OVERLAY_SHADE_BOTTOM, true,
+                    cx + padding * 0.5f, cy + padding * 0.4f, cw - padding, ch * 0.4f);
+        }
         if (canShow && ZoneType.Battlefield.equals(card.getZone())) {
             //locked room
             if (card.isSplitCard() && card.hasAlternateState() && !card.isFaceDown() && !CardStateName.Original.equals(details.getState())) {
@@ -920,14 +930,17 @@ public class CardRenderer {
         }
         if (ZoneType.Battlefield.equals(card.getZone()) && onTop) {
             drawAbilityIcons(g, card, cx, cy, cw, ch, cx + ((cw * 2) / 2.3f), cy, cw / 5.5f, cw / 5.7f, CardRendererUtils.showAbilityIcons(card));
-        } else if (canShow && !ZoneType.Battlefield.equals(card.getZone()) && CardRendererUtils.showAbilityIcons(card)) {
+        } else if (canShow && !ZoneType.Battlefield.equals(card.getZone())) {
+            float iconY = cy;
             //draw indicator for flash or can be cast at instant speed, enabled if show ability icons is enabled
             String abilityText = card.getCurrentState().getAbilityText();
-            if ((card.getCurrentState().hasKeyword(Keyword.FLASH))
+            if (CardRendererUtils.showAbilityIcons(card) && ((card.getCurrentState().hasKeyword(Keyword.FLASH))
                     || ((abilityText.contains("May be played by"))
-                    && (abilityText.contains("and as though it has flash")))) {
+                    && (abilityText.contains("and as though it has flash"))))) {
                 g.drawImage(FSkin.getImages().get(FSkinProp.IMG_ABILITY_FLASH), cx + ((cw * 2) / 2.3f), cy, cw / 5.5f, cw / 5.5f);
+                iconY += cw / 5.5f;
             }
+            drawIgnoredForAutoPass(g, card, cx + ((cw * 2) / 2.3f), iconY, cw / 5.5f);
         }
         //draw name and mana cost overlays if card is small or default card image being used
         if (h <= NAME_COST_THRESHOLD && canShow) {
@@ -947,7 +960,7 @@ public class CardRenderer {
                         multiplier = 0.150f;
                         break;
                 }
-                g.drawOutlinedText(CardTranslation.getTranslatedName(details.getName()), FSkinFont.forHeight(h * multiplier), Color.WHITE, Color.BLACK, cx + padding - 1f, cy + padding, cw - 2 * padding, ch * 0.4f, true, Align.left, false, true);
+                g.drawGlowingText(CardTranslation.getTranslatedName(details.getName()), FSkinFont.forHeight(h * multiplier), cx + padding - 1f, cy + padding, cw - 2 * padding, ch * 0.4f, true, Align.left, false);
             }
             if (CardRendererUtils.showCardManaCostOverlay(card)) {
                 boolean showPerpetualManaCost = CardRendererUtils.showCardPerpetualManaCostOverlay();
@@ -1001,8 +1014,10 @@ public class CardRenderer {
             abiY += abiSpace + 1.7f;
             abiCount += 1;
         }
-        if (!showAbilityIcons)
+        if (!showAbilityIcons) {
+            drawIgnoredForAutoPass(g, card, abiX, abiY, abiScale);
             return;
+        }
 
         for (FSkinProp prop : FSkinProp.iconsFromCardState(card.getCurrentState())) {
             if (abiCount > 5) {
@@ -1012,6 +1027,19 @@ public class CardRenderer {
             g.drawImage(FSkin.getImages().get(prop), abiX, abiY, abiScale, abiScale);
             abiY += abiSpace;
             abiCount += 1;
+        }
+        if (abiCount > 5) {
+            abiY = cy + (abiSpace * (abiCount - 6));
+            abiX = cx + ((cw * 2) / 1.92f);
+        }
+        drawIgnoredForAutoPass(g, card, abiX, abiY, abiScale);
+    }
+
+    /** Drawn below the keyword icons, and even when they are hidden, so the mark is never lost. */
+    private static void drawIgnoredForAutoPass(Graphics g, CardView card, float x, float y, float size) {
+        IGameController controller = MatchController.instance.getGameController();
+        if (controller != null && controller.getYieldController().isIgnoredForAutoPass(card.getId())) {
+            g.drawImage(FSkin.getImages().get(FSkinProp.IMG_IGNORED_FOR_AUTO_PASS), x, y, size, size);
         }
     }
 

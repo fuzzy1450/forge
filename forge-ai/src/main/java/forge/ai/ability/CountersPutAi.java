@@ -642,6 +642,8 @@ public class CountersPutAi extends CountersAi {
 
                 list.remove(choice);
                 sa.getTargets().add(choice);
+                // e.g. TargetsForEachPlayer
+                list = CardLists.filter(list, c -> sa.canTarget(c));
                 if (divided) {
                     sa.addDividedAllocation(choice, amount);
                     break;
@@ -797,6 +799,8 @@ public class CountersPutAi extends CountersAi {
                 }
                 list.remove(choice);
                 sa.getTargets().add(choice);
+                // e.g. TargetsForEachPlayer
+                list = CardLists.filter(list, c -> sa.canTarget(c));
                 if (divided) {
                     sa.addDividedAllocation(choice, amount);
                     break;
@@ -965,6 +969,8 @@ public class CountersPutAi extends CountersAi {
                 if (choice != null) {
                     sa.getTargets().add(choice);
                     list.remove(choice);
+                    // e.g. TargetsForEachPlayer
+                    list = CardLists.filter(list, c -> sa.canTarget(c));
                 } else {
                     // Didn't want to choose anything?
                     list.clear();
