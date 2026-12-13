@@ -10,6 +10,8 @@ import static org.testng.Assert.expectThrows;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.stream.Stream;
 
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.DataProvider;
@@ -158,13 +160,27 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
     public void aCheckThatThrowsEndsTheGame() {
         final PlayerCollection players = game.getRegisteredPlayers();
         final int seat = players.indexOf(opp);
-        assertFailed(Scoped.thrownBy(new SimScope(14L), () -> FlatMcGame.bracket(ai, 0, () -> {
+        assertFailed(NullPointerException.class, () -> FlatMcGame.bracket(ai, 0, () -> {
             players.set(seat, null);
             return 1L;
-        })));
-        assertFailed(Scoped.thrownBy(new SimScope(14L), () -> FlatMcGame.bracket(ai, 0, () -> {
+        }));
+        assertFailed(NullPointerException.class, () -> FlatMcGame.bracket(ai, 0, () -> {
             throw new AssertionError("a rollout ran with no reading before it");
-        })));
+        }));
+    }
+
+    /**
+     * Whatever it throws, and from however far below: here the game, asked for its spells cast, meets one that is none.
+     * The stored text has no trace, so the message gives the check's own line, which tells what was being read.
+     */
+    @Test
+    public void aFailedCheckTellsItsOwnLine() {
+        @SuppressWarnings("unchecked")
+        final List<Object> spellsCast = (List<Object>) (List<?>) game.getStack().getSpellsCastThisTurn();
+        assertFailed(ClassCastException.class, () -> FlatMcGame.bracket(ai, 0, () -> {
+            spellsCast.add("not a spell");
+            return 1L;
+        }));
     }
 
     /** The picker answers a RuntimeException with the heuristics' choice, and the game would play on unchecked: a check
@@ -173,10 +189,10 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
     public void aDecisionWhoseCheckThrowsEndsTheGame() {
         final PlayerCollection players = game.getRegisteredPlayers();
         players.set(players.indexOf(opp), null);
-        assertFailed(Scoped.thrownBy(new SimScope(14L), () -> {
+        assertFailed(NullPointerException.class, () -> {
             final Result r = FlatMonteCarloPicker.choose(ai, two, cfg, null);
             throw new AssertionError("the decision came back: " + r);
-        }));
+        });
     }
 
     /**
@@ -496,12 +512,16 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         return expectThrows(RolloutWroteRealGame.class, () -> s.requireSame(game)).getMessage();
     }
 
-    /** {@code thrown} is the Error a failed check ends the game as: it says what the check threw, and keeps it. */
-    private static void assertFailed(final Throwable thrown) {
+    /** The check in {@code body} fails with a {@code what}, and that ends the game as the Error: it says what the check
+     *  threw and at which line of its own, the innermost in the trace, and keeps it. */
+    private static void assertFailed(final Class<? extends RuntimeException> what, final Callable<?> body) {
+        final Throwable thrown = Scoped.thrownBy(new SimScope(14L), body);
         assertTrue(thrown instanceof RolloutWroteRealGame, String.valueOf(thrown));
-        assertTrue(thrown.getMessage().startsWith("the real-game check failed: java.lang.NullPointerException"),
-                thrown.getMessage());
-        assertTrue(thrown.getCause() instanceof NullPointerException, String.valueOf(thrown.getCause()));
+        final Throwable cause = thrown.getCause();
+        assertEquals(cause.getClass(), what);
+        final StackTraceElement own = Stream.of(cause.getStackTrace())
+                .filter(f -> "RealGameSnapshot.java".equals(f.getFileName())).findFirst().orElseThrow();
+        assertEquals(thrown.getMessage(), "the real-game check failed: " + cause + " at " + own);
     }
 
     /** {@code message} names {@code field} as the first difference. */

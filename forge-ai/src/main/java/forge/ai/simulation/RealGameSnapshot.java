@@ -1,6 +1,7 @@
 package forge.ai.simulation;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -212,14 +213,15 @@ public final class RealGameSnapshot {
     }
 
     /** A player by its name, a card by its name and id: its own toString leaves the id out for a face-down card. That
-     *  one has no name, nor has a token copy of it, so the paper card's is told, where there is one. */
+     *  one has no name, nor has a token copy of it, which is face up: the paper card's is told, where there is one. */
     private static String nameOf(final GameEntity e) {
         if (!(e instanceof Card c)) {
             return e.getName();
         }
         String name = c.getName();
         if (name.isEmpty()) {
-            name = c.getPaperCard() == null ? "nameless card" : "face-down " + c.getPaperCard().getName();
+            name = c.getPaperCard() == null ? "nameless card"
+                    : (c.isFaceDown() ? "face-down " : "nameless ") + c.getPaperCard().getName();
         }
         return name + " (" + c.getId() + ")";
     }
@@ -238,12 +240,16 @@ public final class RealGameSnapshot {
     }
 
     /** What {@code step} answers. A RuntimeException of it becomes the Error: the picker answers one with the
-     *  heuristics' choice, and the game would play on unchecked. */
+     *  heuristics' choice, and the game would play on unchecked. Its message gives the innermost line of this class in
+     *  the trace, where there is one: the game's record keeps the message alone, which would not tell what was read. */
     private static <T> T checked(final Supplier<T> step) {
         try {
             return step.get();
         } catch (final RuntimeException e) {
-            throw new RolloutWroteRealGame("the real-game check failed: " + e, e);
+            final String at = Arrays.stream(e.getStackTrace())
+                    .filter(f -> f.getClassName().equals(RealGameSnapshot.class.getName()))
+                    .findFirst().map(f -> " at " + f).orElse("");
+            throw new RolloutWroteRealGame("the real-game check failed: " + e + at, e);
         }
     }
 

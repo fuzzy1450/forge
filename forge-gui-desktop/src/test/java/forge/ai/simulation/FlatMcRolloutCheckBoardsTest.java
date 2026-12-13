@@ -1,7 +1,6 @@
 package forge.ai.simulation;
 
 import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
@@ -68,7 +67,10 @@ public class FlatMcRolloutCheckBoardsTest extends FlatMcTestBase {
                 {"a phased-out creature and its Equipment", (Supplier<Write>) this::phasedOut},
                 {"an Equipment phased out on a token that is gone", (Supplier<Write>) this::phasedOutOnNothing},
                 {"a face-down creature", (Supplier<Write>) this::faceDown},
-                {"a token copy of a face-down card", (Supplier<Write>) this::nameless},
+                {"a token copy of a face-down card", (Supplier<Write>) () -> nameless("Exalted Angel",
+                        "nameless Exalted Angel")},
+                {"a token copy of a face-down double-faced card", (Supplier<Write>) () -> nameless("Treasure Map",
+                        "nameless card")},
                 {"a creature under another's control", (Supplier<Write>) this::stolen},
                 {"a planeswalker", (Supplier<Write>) this::planeswalker},
                 {"a damaged creature", (Supplier<Write>) this::damaged},
@@ -210,14 +212,14 @@ public class FlatMcRolloutCheckBoardsTest extends FlatMcTestBase {
                 () -> angel.setTapped(true));
     }
 
-    /** A 2/2 that is not face down and has neither a name nor, its original being double-faced, a paper card. */
-    private Write nameless() {
-        final Card map = ready("Treasure Map");
-        map.turnFaceDown(true);
-        final Card token = tokenCopyOf(map);
-        assertTrue(!token.isFaceDown() && token.getName().isEmpty(), "a copy of the face the Map shows");
-        assertNull(token.getPaperCard());
-        return new Write("nameless card (" + token.getId() + ") tapped false -> true", () -> token.setTapped(true));
+    /** A 2/2 that has no name, though it is not face down: it is told by its original's paper card, which the copy of a
+     *  double-faced card does not have. */
+    private Write nameless(final String original, final String told) {
+        final Card faceDown = ready(original);
+        faceDown.turnFaceDown(true);
+        final Card token = tokenCopyOf(faceDown);
+        assertTrue(!token.isFaceDown() && token.getName().isEmpty(), "a copy of the face " + original + " shows");
+        return new Write(told + " (" + token.getId() + ") tapped false -> true", () -> token.setTapped(true));
     }
 
     /** The opponent's Hill Giant, taken by the seat's Act of Treason until the end of the turn. */
