@@ -130,7 +130,7 @@ public final class RealGameSnapshot {
 
     /** {@code real}'s fields as they stand. A reading that fails throws {@link RolloutWroteRealGame}. */
     public static RealGameSnapshot of(final Game real) {
-        return checked(() -> new RealGameSnapshot(real));
+        return checked(RealGameSnapshot.class, () -> new RealGameSnapshot(real));
     }
 
     /**
@@ -139,7 +139,7 @@ public final class RealGameSnapshot {
      * fields' order joined by "; ", then how many more there are.
      */
     public void requireSame(final Game real) {
-        final List<String> changes = checked(() -> changesTo(new RealGameSnapshot(real)));
+        final List<String> changes = checked(RealGameSnapshot.class, () -> changesTo(new RealGameSnapshot(real)));
         if (changes.isEmpty()) {
             return;
         }
@@ -214,7 +214,7 @@ public final class RealGameSnapshot {
 
     /** A player by its name, a card by its name and id: its own toString leaves the id out for a face-down card. That
      *  one has no name, nor has a token copy of it, which is face up: the paper card's is told, where there is one. */
-    private static String nameOf(final GameEntity e) {
+    static String nameOf(final GameEntity e) {
         if (!(e instanceof Card c)) {
             return e.getName();
         }
@@ -239,15 +239,16 @@ public final class RealGameSnapshot {
         return Player.ALL_ZONES.stream().map(z -> z.name() + what).collect(Collectors.toList());
     }
 
-    /** What {@code step} answers. A RuntimeException of it becomes the Error: the picker answers one with the
-     *  heuristics' choice, and the game would play on unchecked. Its message gives the innermost line of this class in
-     *  the trace, where there is one: the game's record keeps the message alone, which would not tell what was read. */
-    private static <T> T checked(final Supplier<T> step) {
+    /** What {@code step} of the check that {@code check} makes answers. A RuntimeException of it becomes the Error: the
+     *  picker answers one with the heuristics' choice, and the game would play on unchecked. Its message gives the
+     *  innermost line of {@code check} in the trace, where there is one: the game's record keeps the message alone,
+     *  which would not tell what was read. */
+    static <T> T checked(final Class<?> check, final Supplier<T> step) {
         try {
             return step.get();
         } catch (final RuntimeException e) {
             final String at = Arrays.stream(e.getStackTrace())
-                    .filter(f -> f.getClassName().equals(RealGameSnapshot.class.getName()))
+                    .filter(f -> f.getClassName().equals(check.getName()))
                     .findFirst().map(f -> " at " + f).orElse("");
             throw new RolloutWroteRealGame("the real-game check failed: " + e + at, e);
         }
