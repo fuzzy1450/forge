@@ -1,11 +1,15 @@
 package forge.ai.simulation;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertNotEquals;
 import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import java.util.function.Supplier;
 
 import org.testng.annotations.BeforeMethod;
@@ -15,15 +19,19 @@ import org.testng.annotations.Test;
 import forge.ai.ComputerUtil;
 import forge.ai.simulation.FlatMcGame.Tally;
 import forge.ai.simulation.FlatMonteCarloPicker.Result;
+import forge.card.CardStateName;
 import forge.game.ability.AbilityUtils;
 import forge.game.ability.effects.CopyPermanentEffect;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
 import forge.game.card.CardCopyService;
 import forge.game.card.CardFactory;
 import forge.game.card.CounterEnumType;
 import forge.game.keyword.Keyword;
 import forge.game.phase.PhaseType;
+import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
+import forge.game.zone.Zone;
 import forge.game.zone.ZoneType;
 import forge.util.SimScope;
 
@@ -87,11 +95,35 @@ public class FlatMcRolloutCheckBoardsTest extends FlatMcTestBase {
     /** The boards above on one table, where the search has them all to play with, and no rollout wins at once. */
     @Test
     public void aDecisionPassesTheCheckWithAllOfThem() {
-        for (final Object[] board : boards()) {
-            ((Supplier<?>) board[1]).get();
-        }
+        allBoards();
         opp.setStartingLife(200);
         assertPasses("all of them");
+    }
+
+    /**
+     * The check only reads. Some of the game's getters write: they make a card's face-down state or its abilities,
+     * which take ids, keep the list of cards they answer with, or move a zone's list on. Here it reads the boards above
+     * on one table, and a creature that has yet to make the abilities of the face it shows: none of that is written,
+     * and no random number is drawn. A game's digest would show the ids and the draws alone.
+     */
+    @Test
+    public void aReadingOnlyReads() {
+        allBoards();
+        final Card alora = ready("Alora, Rogue Companion");
+        alora.setState(CardStateName.SpecializeW, false);
+        final Object[] kept = (Object[]) Reflect.get(game, "zoneSnapshots");
+        Arrays.fill(kept, null);
+        final SimScope scope = new SimScope(41L);
+        Scoped.under(scope, () -> {
+            final List<String> before = idsListsAndStates(scope);
+            RealGameSnapshot.of(game).requireSame(game);
+            assertEquals(idsListsAndStates(scope), before);
+            assertEquals(kept, new Object[kept.length], "the lists Game#getCardsIn keeps");
+            assertEquals(scope.random().nextLong(), new Random(41L).nextLong(), "the scope's first draw");
+            alora.getSpellAbilities();
+            assertNotEquals(idsListsAndStates(scope), before, "a getter that writes is seen");
+            return null;
+        });
     }
 
     @Test(dataProvider = "boards")
@@ -257,6 +289,32 @@ public class FlatMcRolloutCheckBoardsTest extends FlatMcTestBase {
     }
 
     // --------------------------------------------------------------------------------------------------- helpers
+
+    private void allBoards() {
+        for (final Object[] board : boards()) {
+            ((Supplier<?>) board[1]).get();
+        }
+    }
+
+    /** The last id of each kind, the version of each zone's list, and the states each card has made. */
+    private List<String> idsListsAndStates(final SimScope scope) {
+        final List<String> out = new ArrayList<>();
+        for (final SimScope.Counter c : SimScope.Counter.values()) {
+            out.add(c + " " + scope.peek(c));
+        }
+        final List<Zone> zones = new ArrayList<>(List.of(game.getStackZone()));
+        for (final Player p : game.getRegisteredPlayers()) {
+            Player.ALL_ZONES.forEach(z -> zones.add(p.getZone(z)));
+        }
+        for (final Zone zone : zones) {
+            final CardCollection cards = (CardCollection) zone.getCards(false);
+            out.add(zone + " version " + cards.version());
+            for (final Card c : cards) {
+                out.add(c.getId() + " " + c.getStates());
+            }
+        }
+        return out;
+    }
 
     /** {@code c} as the message names it. */
     private static String told(final Card c) {

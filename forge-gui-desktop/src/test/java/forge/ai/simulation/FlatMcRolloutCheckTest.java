@@ -56,7 +56,7 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
     private List<SpellAbility> two;
     private Config cfg;
     /** {@link #board}'s cards. */
-    private Card forest, island, mountain, shock, bolt, opt, ponder, bear, giant;
+    private Card forest, island, mountain, shock, bolt, opt, ponder, bear, giant, theirs;
 
     @BeforeMethod
     public void twoLines() {
@@ -169,6 +169,17 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         }));
     }
 
+    /** So does a comparison that throws: both readings hold here, and the change cannot be named. */
+    @Test
+    public void aComparisonThatThrowsEndsTheGame() {
+        final Card land = ai.getZone(ZoneType.Battlefield).get(0);
+        assertFailed(NullPointerException.class, () -> FlatMcGame.bracket(ai, 0, () -> {
+            land.setTapped(true);
+            land.getCurrentState().setName(null);
+            return 1L;
+        }));
+    }
+
     /**
      * Whatever it throws, and from however far below: here the game, asked for its spells cast, meets one that is none.
      * The stored text has no trace, so the message gives the check's own line, which tells what was being read.
@@ -198,7 +209,8 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
     /**
      * The check's other fields, beside the counts and the numbers of {@link #theCheckNamesTheFieldARolloutWrote}, each
      * with a write to it alone and the one change the message tells: of the game, of a player, of a zone's order (its
-     * first card that differs, counted from 1) and of a permanent. {@link #told} puts the names in for the braces.
+     * first card that differs, counted from 1) and of a permanent, the opponent's too. {@link #told} puts the names in
+     * for the braces.
      */
     @DataProvider(name = "writes")
     public Object[][] writes() {
@@ -244,6 +256,7 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
                 write("{bear} phased out false -> true", () -> bear.setPhasedOut(ai)),
                 write("{bear} saddled this turn by 1 -> 2", () -> bear.addSaddledByThisTurn(collection(bolt))),
                 write("{bear} crewed this turn by 1 -> 2", () -> bear.addCrewedByThisTurn(collection(bolt))),
+                write("{theirs} tapped false -> true", () -> theirs.setTapped(true)),
         };
     }
 
@@ -321,6 +334,21 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         bolt.setDamage(2);
         assertEquals(wrote(() -> replace(ai.getZone(ZoneType.Battlefield), bear, bolt)),
                 WROTE + told("{ai}'s Battlefield zone, card 5: {bear} -> {bolt}"));
+    }
+
+    /** The order of every zone of each player is read, and told as that player's and that zone's. */
+    @Test
+    public void everyZonesOrderIsRead() {
+        for (final Player p : List.of(ai, opp)) {
+            for (final ZoneType z : Player.ALL_ZONES) {
+                final PlayerZone zone = p.getZone(z);
+                final Card first = put("Shock", p, z);
+                final Card second = put("Opt", p, z);
+                final int at = zone.size() - 2;
+                assertEquals(wrote(() -> zone.reorder(second, at)), WROTE + p + "'s " + z.name() + " zone, card "
+                        + (at + 1) + ": " + told(first) + " -> " + told(second));
+            }
+        }
     }
 
     /** A game that is only read passes: here a board with cards in a hand and on the battlefield. */
@@ -459,7 +487,8 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
     /**
      * What the writes above need, made before the snapshot: three cards in the seat's library, two in the opponent's
      * graveyard and two in the stack zone; a Grizzly Bears and a Hill Giant behind the seat's four Forests, the Bears
-     * with a +1/+1 counter and saddled and crewed by the Giant this turn; a poison counter on the seat.
+     * with a +1/+1 counter and saddled and crewed by the Giant this turn; a Grizzly Bears of the opponent's; a poison
+     * counter on the seat.
      */
     private void board() {
         forest = put("Forest", ai, ZoneType.Library);
@@ -476,6 +505,7 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         bear.setCounters(CounterEnumType.P1P1, 1);
         bear.addSaddledByThisTurn(collection(giant));
         bear.addCrewedByThisTurn(collection(giant));
+        theirs = put("Grizzly Bears", opp, ZoneType.Battlefield);
         ai.setCounters(CounterEnumType.POISON, 1);
         two.get(0).setActivatingPlayer(ai);
     }
@@ -485,7 +515,8 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         return text.replace("{ai}", ai.getName()).replace("{opp}", opp.getName())
                 .replace("{forest}", told(forest)).replace("{island}", told(island)).replace("{mountain}", told(mountain))
                 .replace("{shock}", told(shock)).replace("{bolt}", told(bolt)).replace("{opt}", told(opt))
-                .replace("{ponder}", told(ponder)).replace("{bear}", told(bear)).replace("{giant}", told(giant));
+                .replace("{ponder}", told(ponder)).replace("{bear}", told(bear)).replace("{giant}", told(giant))
+                .replace("{theirs}", told(theirs));
     }
 
     private static String told(final Card c) {
@@ -512,16 +543,19 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         return expectThrows(RolloutWroteRealGame.class, () -> s.requireSame(game)).getMessage();
     }
 
-    /** The check in {@code body} fails with a {@code what}, and that ends the game as the Error: it says what the check
-     *  threw and at which line of its own, the innermost in the trace, and keeps it. */
+    /**
+     * The check in {@code body} fails with a {@code what}, and that ends the game as the Error: it says what the check
+     * threw and at which line of its own, the innermost in the trace, and keeps it. Compiled code may throw without a
+     * trace where it has thrown before, and then there is no line to say.
+     */
     private static void assertFailed(final Class<? extends RuntimeException> what, final Callable<?> body) {
         final Throwable thrown = Scoped.thrownBy(new SimScope(14L), body);
         assertTrue(thrown instanceof RolloutWroteRealGame, String.valueOf(thrown));
         final Throwable cause = thrown.getCause();
         assertEquals(cause.getClass(), what);
-        final StackTraceElement own = Stream.of(cause.getStackTrace())
-                .filter(f -> "RealGameSnapshot.java".equals(f.getFileName())).findFirst().orElseThrow();
-        assertEquals(thrown.getMessage(), "the real-game check failed: " + cause + " at " + own);
+        final String at = Stream.of(cause.getStackTrace()).filter(f -> "RealGameSnapshot.java".equals(f.getFileName()))
+                .findFirst().map(f -> " at " + f).orElse("");
+        assertEquals(thrown.getMessage(), "the real-game check failed: " + cause + at);
     }
 
     /** {@code message} names {@code field} as the first difference. */
