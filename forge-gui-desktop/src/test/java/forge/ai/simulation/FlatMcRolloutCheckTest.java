@@ -21,7 +21,10 @@ import forge.card.MagicColor;
 import forge.game.card.Card;
 import forge.game.mana.Mana;
 import forge.game.phase.PhaseType;
+import forge.game.player.Player;
+import forge.game.player.PlayerCollection;
 import forge.game.spellability.SpellAbility;
+import forge.game.zone.PlayerZone;
 import forge.game.zone.ZoneType;
 import forge.util.GameAbandoned;
 import forge.util.SimScope;
@@ -30,11 +33,11 @@ import forge.util.SimScope;
  * What runs around every rollout (MTG_DeckMaker's tools/combo-ai/flat-mc/SPEC.md, sections 4.5 to 4.7): the
  * real-game check, the search hash and the wall-clock figures. Under a bound scope {@link FlatMcGame#bracket}
  * snapshots the real game before each rollout and checks it on every return, a catch arm's null included, so a rollout
- * that writes the real game ends the game as an Error naming the field. The picker folds each rollout, with a last
- * draw from the rollout's own private stream, into its seat's hash, which the game's search lines carry into its
- * digest. The machine's clock times each rollout for the wall-clock diagnostic alone. The decisions compare
- * {@link #twoBears()}'s two lines at {@link #twoLineConfig()}, as FlatMcClockTest does, so "the 450 ms decision" makes
- * eight rollouts.
+ * that writes the real game ends the game as an Error that lists what it changed, and so does a check that fails. The
+ * picker folds each rollout, with a last draw from the rollout's own private stream, into its seat's hash, which the
+ * game's search lines carry into its digest. The machine's clock times each rollout for the wall-clock diagnostic
+ * alone. The decisions compare {@link #twoBears()}'s two lines at {@link #twoLineConfig()}, as FlatMcClockTest does, so
+ * "the 450 ms decision" makes eight rollouts.
  */
 public class FlatMcRolloutCheckTest extends FlatMcTestBase {
     /** What every message of the check starts with. */
@@ -72,6 +75,97 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         assertEquals(wrote(() -> game.getPhaseHandler().devModeSet(PhaseType.MAIN2, ai)),
                 WROTE + "phase MAIN1 -> MAIN2");
         assertNames(wrote(() -> setTurn(6)), "turn");
+    }
+
+    /**
+     * The message lists the changes in the fields' order, whatever the order they were written in: the registered
+     * players in theirs, the opponent first here. It lists five at most and counts the rest.
+     */
+    @Test
+    public void theMessageListsUpToFiveChangesAndCountsTheRest() {
+        final Card theirs = createCard("Grizzly Bears", opp);
+        final Card ours = createCard("Grizzly Bears", ai);
+        final Mana green = new Mana(MagicColor.GREEN, ai.getCardsIn(ZoneType.Battlefield).getFirst(), null, ai);
+        final long t = game.getTimestamp();
+        final int id = game.getCardIdCounter();
+        assertEquals(wrote(() -> {
+            setTurn(6);
+            game.getNextTimestamp();
+        }), WROTE + "timestamp " + t + " -> " + (t + 1) + "; turn 1 -> 6");
+        assertEquals(wrote(() -> {
+            setTurn(7);
+            ai.getZone(ZoneType.Hand).add(ours);
+            opp.getZone(ZoneType.Hand).add(theirs);
+            game.nextCardId();
+            game.getNextTimestamp();
+        }), WROTE + "timestamp " + (t + 1) + " -> " + (t + 2) + "; next card id " + id + " -> " + (id + 1) + "; "
+                + opp + "'s Hand zone 0 -> 1; " + ai + "'s Hand zone 2 -> 3; turn 6 -> 7", "five are all listed");
+        assertEquals(wrote(() -> {
+            game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai);
+            ai.getManaPool().addMana(green);
+            ai.getZone(ZoneType.Hand).remove(ours);
+            opp.getZone(ZoneType.Hand).remove(theirs);
+            game.nextCardId();
+            game.getNextTimestamp();
+        }), WROTE + "timestamp " + (t + 2) + " -> " + (t + 3) + "; next card id " + (id + 1) + " -> " + (id + 2) + "; "
+                + opp + "'s Hand zone 1 -> 0; " + ai + "'s Hand zone 3 -> 2; " + ai + "'s floating mana 0 -> 1; and 2 more",
+                "the phase and the turn are counted");
+    }
+
+    /**
+     * The check compares a field with the same field, not a place in a list with the same place: a permanent or a
+     * player more or fewer is one change, and the fields after it are compared as ever.
+     */
+    @Test
+    public void aPermanentOrAPlayerMoreOrFewerIsOneChange() {
+        final PlayerZone battlefield = ai.getZone(ZoneType.Battlefield);
+        final Card forest = battlefield.get(0);
+        assertEquals(wrote(() -> {
+            battlefield.remove(forest);
+            setTurn(6);
+        }), WROTE + ai + "'s Battlefield zone 4 -> 3; turn 1 -> 6");
+        assertEquals(wrote(() -> {
+            battlefield.add(forest);
+            setTurn(7);
+        }), WROTE + ai + "'s Battlefield zone 3 -> 4; turn 6 -> 7");
+        final Player third = new Player("p3", game, 2);
+        assertEquals(wrote(() -> {
+            game.getRegisteredPlayers().add(0, third);
+            setTurn(8);
+        }), WROTE + "registered players 2 -> 3; turn 7 -> 8");
+        assertEquals(wrote(() -> {
+            game.getRegisteredPlayers().remove(third);
+            setTurn(9);
+        }), WROTE + "registered players 3 -> 2; turn 8 -> 9");
+    }
+
+    /**
+     * A check that throws ends the game as the Error too, on its reading after the rollout as on the one before it, and
+     * then no rollout runs. Here the reading meets a player that is not there.
+     */
+    @Test
+    public void aCheckThatThrowsEndsTheGame() {
+        final PlayerCollection players = game.getRegisteredPlayers();
+        final int seat = players.indexOf(opp);
+        assertFailed(Scoped.thrownBy(new SimScope(14L), () -> FlatMcGame.bracket(ai, 0, () -> {
+            players.set(seat, null);
+            return 1L;
+        })));
+        assertFailed(Scoped.thrownBy(new SimScope(14L), () -> FlatMcGame.bracket(ai, 0, () -> {
+            throw new AssertionError("a rollout ran with no reading before it");
+        })));
+    }
+
+    /** The picker answers a RuntimeException with the heuristics' choice, and the game would play on unchecked: a check
+     *  that throws one gets out of the decision as the Error. */
+    @Test
+    public void aDecisionWhoseCheckThrowsEndsTheGame() {
+        final PlayerCollection players = game.getRegisteredPlayers();
+        players.set(players.indexOf(opp), null);
+        assertFailed(Scoped.thrownBy(new SimScope(14L), () -> {
+            final Result r = FlatMonteCarloPicker.choose(ai, two, cfg, null);
+            throw new AssertionError("the decision came back: " + r);
+        }));
     }
 
     /** A game that is only read passes: here a board with cards in a hand and on the battlefield. */
@@ -212,6 +306,14 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         final RealGameSnapshot s = RealGameSnapshot.of(game);
         write.run();
         return expectThrows(RolloutWroteRealGame.class, () -> s.requireSame(game)).getMessage();
+    }
+
+    /** {@code thrown} is the Error a failed check ends the game as: it says what the check threw, and keeps it. */
+    private static void assertFailed(final Throwable thrown) {
+        assertTrue(thrown instanceof RolloutWroteRealGame, String.valueOf(thrown));
+        assertTrue(thrown.getMessage().startsWith("the real-game check failed: java.lang.NullPointerException"),
+                thrown.getMessage());
+        assertTrue(thrown.getCause() instanceof NullPointerException, String.valueOf(thrown.getCause()));
     }
 
     /** {@code message} names {@code field} as the first difference. */
