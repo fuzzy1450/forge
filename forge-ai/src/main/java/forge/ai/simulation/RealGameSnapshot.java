@@ -8,35 +8,53 @@ import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import com.google.common.collect.ImmutableMultiset;
+
 import forge.game.Game;
+import forge.game.GameEntity;
+import forge.game.card.Card;
+import forge.game.phase.PhaseHandler;
 import forge.game.player.Player;
-import forge.game.player.PlayerCollection;
+import forge.game.player.PlayerOutcome;
 import forge.game.zone.PlayerZone;
+import forge.game.zone.Zone;
+import forge.game.zone.ZoneType;
 
 /**
  * What a rollout must leave as it found it in the real game it copies (MTG_DeckMaker's tools/combo-ai/flat-mc/SPEC.md,
- * section 4.6, and docs/superpowers/specs/2026-12-13-rollout-guards-design.md): the timestamp, the next card id, each
- * registered player's zone sizes over {@link Player#ALL_ZONES} and floating mana, the stack's size, the stack zone's
- * size, the phase and the turn. {@link FlatMcGame#bracket} takes one before every rollout and checks the real game
- * against it on every return, so a rollout that wrote one of these ends the game as an Error saying what it changed,
- * instead of the game playing on from a state the search changed.
+ * section 4.6, and docs/superpowers/specs/2026-12-13-rollout-guards-design.md):
+ * <ul>
+ * <li>the game's timestamp, next card id, stack size, phase, turn and active player, whether it is over, its monarch,
+ * its initiative, and day or night;
+ * <li>each registered player's floating mana, life, counters and outcome, and its lands played and spells cast this
+ * turn;
+ * <li>the cards, in order, of each player's zones over {@link Player#ALL_ZONES} and of the stack zone;
+ * <li>each permanent's state: tapped, damage, counters, controller, what it is attached to, face down, phased out, and
+ * how many cards have saddled and crewed it this turn.
+ * </ul>
+ * {@link FlatMcGame#bracket} takes one before every rollout and checks the real game against it on every return, so a
+ * rollout that wrote one of these ends the game as an Error saying what it changed, instead of the game playing on from
+ * a state the search changed.
  *
- * <p>It reads getters only: a few hundred calls, against the copy of the whole game that every rollout makes. Text is
- * put together for an Error alone.
+ * <p>A reading must not write to the game, and some getters do: {@link Game#getCardsIn} keeps the list it made, a
+ * zone's iterator and lookups write to its list, and a card makes its abilities and its face-down state when it is
+ * first asked for them. So the zones are read by place, and no card is asked for those. A reading is some hundreds of
+ * getters, against the copy of the whole game that every rollout makes; text is put together for an Error alone.
  */
 public final class RealGameSnapshot {
     /** The most changes a message lists: it counts the rest. */
     private static final int LISTED = 5;
 
-    /** The fields that hold the zones' sizes, in {@link Player#ALL_ZONES}' order: named once, not at every reading. */
-    private static final List<String> ZONES = Player.ALL_ZONES.stream().map(z -> z.name() + " zone")
-            .collect(Collectors.toList());
+    /** The fields of a player's zones, in {@link Player#ALL_ZONES}' order: named once, not at every reading. */
+    private static final List<String> ZONE_SIZES = zoneFields(" zone");
+    private static final List<String> ZONE_CARDS = zoneFields(" zone, card");
 
     /**
-     * A field of a registered player, or of the game itself when {@code of} is null. The player is told by the object:
-     * its own equals goes by id, which a copy of the game keeps. The record's hash, by id and name, agrees with that.
+     * A field of a player or of a permanent, or of the game itself when {@code of} is null. Two are one field only for
+     * the same object: a card's and a player's own equals go by id, and a copy of the game keeps the ids. The record's
+     * hash, by id and name, agrees with that.
      */
-    private record Field(Player of, String name) {
+    private record Field(GameEntity of, String name) {
         @Override
         public boolean equals(final Object o) {
             return o instanceof Field f && f.of == of && f.name.equals(name);
@@ -44,30 +62,69 @@ public final class RealGameSnapshot {
 
         @Override
         public String toString() {
-            return of == null ? name : of + "'s " + name;
+            return of == null ? name : nameOf(of) + (of instanceof Player ? "'s " : " ") + name;
         }
     }
 
-    /** Each field's value, in the order a message lists the changes. */
+    private final Game real;
+    /** Each field's value, in the order a message lists the changes: a copy where a getter hands out the live one. */
     private final Map<Field, Object> values = new LinkedHashMap<>();
 
     private RealGameSnapshot(final Game real) {
+        this.real = real;
+        final PhaseHandler ph = real.getPhaseHandler();
+        final Player[] players = real.getRegisteredPlayers().toArray(new Player[0]);
         read(null, "timestamp", real.getTimestamp());
         read(null, "next card id", real.getCardIdCounter());
-        final PlayerCollection players = real.getRegisteredPlayers();
-        read(null, "registered players", players.size());
-        for (int i = 0; i < players.size(); i++) {
-            final Player p = players.get(i);
-            for (int z = 0; z < ZONES.size(); z++) {
+        read(null, "registered players", players.length);
+        for (final Player p : players) {
+            for (int z = 0; z < ZONE_SIZES.size(); z++) {
                 final PlayerZone zone = p.getZone(Player.ALL_ZONES.get(z));
-                read(p, ZONES.get(z), zone == null ? 0 : zone.size());
+                read(p, ZONE_SIZES.get(z), zone == null ? 0 : zone.size());
             }
             read(p, "floating mana", p.getManaPool().totalMana());
         }
         read(null, "stack", real.getStack().size());
         read(null, "stack zone", real.getStackZone().size());
-        read(null, "phase", real.getPhaseHandler().getPhase());
-        read(null, "turn", real.getPhaseHandler().getTurn());
+        read(null, "phase", ph.getPhase());
+        read(null, "turn", ph.getTurn());
+
+        read(null, "game over", real.isGameOver());
+        read(null, "active player", ph.getPlayerTurn());
+        read(null, "monarch", real.getMonarch());
+        read(null, "initiative", real.getHasInitiative());
+        read(null, "day or night", real.isDay() ? "day" : real.isNight() ? "night" : "neither");
+        read(null, "registered player", players);
+        for (final Player p : players) {
+            read(p, "life", p.getLife());
+            read(p, "counters", ImmutableMultiset.copyOf(p.getCounters()));
+            read(p, "outcome", p.getOutcome());
+            read(p, "lands played this turn", p.getLandsPlayedThisTurn());
+            read(p, "spells cast this turn", p.getSpellsCastThisTurn());
+        }
+        for (final Player p : players) {
+            for (int z = 0; z < ZONE_CARDS.size(); z++) {
+                read(p, ZONE_CARDS.get(z), cardsOf(p.getZone(Player.ALL_ZONES.get(z))));
+            }
+        }
+        read(null, "stack zone, card", cardsOf(real.getStackZone()));
+        for (final Player p : players) {
+            for (final Card c : cardsOf(p.getZone(ZoneType.Battlefield))) {
+                readPermanent(c);
+            }
+        }
+    }
+
+    private void readPermanent(final Card c) {
+        read(c, "tapped", c.isTapped());
+        read(c, "damage", c.getDamage());
+        read(c, "counters", ImmutableMultiset.copyOf(c.getCounters()));
+        read(c, "controller", c.getController());
+        read(c, "attached to", c.getEntityAttachedTo());
+        read(c, "face down", c.isFaceDown());
+        read(c, "phased out", c.isPhasedOut());
+        read(c, "saddled this turn by", c.getSaddledByThisTurn() == null ? 0 : c.getSaddledByThisTurn().size());
+        read(c, "crewed this turn by", c.getCrewedByThisTurn().size());
     }
 
     /** {@code real}'s fields as they stand. A reading that fails throws {@link RolloutWroteRealGame}. */
@@ -90,17 +147,94 @@ public final class RealGameSnapshot {
                 + (changes.size() == listed ? "" : "; and " + (changes.size() - listed) + " more"));
     }
 
-    /** Every field of this reading with another value in {@code now}. A player that only one of the two readings holds
-     *  is told by the number of registered players: its fields have nothing to be compared with. */
+    /**
+     * Every field of this reading with another value in {@code now}. A permanent or a player that only one of the two
+     * readings holds has nothing to be compared with: its zone tells it, or the registered players do. A list tells its
+     * first place that differs, counted from 1, and nothing when its length changed, which its size has told.
+     */
     private List<String> changesTo(final RealGameSnapshot now) {
         final List<String> changes = new ArrayList<>();
         values.forEach((field, before) -> {
+            if (!now.values.containsKey(field)) {
+                return;
+            }
             final Object after = now.values.get(field);
-            if (now.values.containsKey(field) && !Objects.equals(before, after)) {
-                changes.add(field + " " + before + " -> " + after);
+            if (before instanceof GameEntity[] was) {
+                final GameEntity[] is = (GameEntity[]) after;
+                final int i = firstDifference(was, is);
+                if (i >= 0) {
+                    changes.add(field + " " + (i + 1) + ": " + change(was[i], is[i]));
+                }
+            } else if (!same(before, after)) {
+                changes.add(field + " " + change(before, after));
             }
         });
         return changes;
+    }
+
+    /** The first place at which two lists of one length hold different objects; -1 when there is none, or when their
+     *  lengths differ. */
+    private static int firstDifference(final GameEntity[] before, final GameEntity[] after) {
+        if (before.length == after.length) {
+            for (int i = 0; i < before.length; i++) {
+                if (before[i] != after[i]) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** A card or a player is the same only as the object it was (see {@link Field}); anything else by its value. */
+    private static boolean same(final Object before, final Object after) {
+        return before instanceof GameEntity ? before == after : Objects.equals(before, after);
+    }
+
+    /** {@code before -> after}. Two objects that read alike are two: a card that changes zones becomes a new one that
+     *  keeps its name and id. */
+    private String change(final Object before, final Object after) {
+        final String was = text(before);
+        final String is = text(after);
+        return was + " -> " + (is.equals(was) ? "another " : "") + is;
+    }
+
+    /** {@code value} as a message tells it. A card or a player of a copy has the real one's name and id, so the game it
+     *  is of is told too. */
+    private String text(final Object value) {
+        if (value instanceof GameEntity e) {
+            return nameOf(e) + (e.getGame() == real ? "" : " of another game");
+        }
+        if (value instanceof PlayerOutcome o) {
+            final String by = o.lossState == null ? o.altWinSourceName : o.loseConditionSpell;
+            return (o.lossState == null ? "won" : o.lossState.name()) + (by == null ? "" : " (" + by + ")");
+        }
+        return value == null ? "none" : value.toString();
+    }
+
+    /** A player by its name, a card by its name and id: its own toString leaves the id out for a face-down card. That
+     *  one has no name, nor has a token copy of it, so the paper card's is told, where there is one. */
+    private static String nameOf(final GameEntity e) {
+        if (!(e instanceof Card c)) {
+            return e.getName();
+        }
+        String name = c.getName();
+        if (name.isEmpty()) {
+            name = c.getPaperCard() == null ? "nameless card" : "face-down " + c.getPaperCard().getName();
+        }
+        return name + " (" + c.getId() + ")";
+    }
+
+    /** {@code zone}'s own list as it stands, phased-out permanents included. */
+    private static Card[] cardsOf(final Zone zone) {
+        final Card[] cards = new Card[zone == null ? 0 : zone.size()];
+        for (int i = 0; i < cards.length; i++) {
+            cards[i] = zone.get(i);
+        }
+        return cards;
+    }
+
+    private static List<String> zoneFields(final String what) {
+        return Player.ALL_ZONES.stream().map(z -> z.name() + what).collect(Collectors.toList());
     }
 
     /** What {@code step} answers. A RuntimeException of it becomes the Error: the picker answers one with the
@@ -113,7 +247,7 @@ public final class RealGameSnapshot {
         }
     }
 
-    private void read(final Player of, final String name, final Object value) {
+    private void read(final GameEntity of, final String name, final Object value) {
         values.put(new Field(of, name), value);
     }
 }

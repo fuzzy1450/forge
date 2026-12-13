@@ -12,17 +12,23 @@ import java.util.List;
 import java.util.Map;
 
 import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import forge.ai.simulation.FlatMcGame.Tally;
 import forge.ai.simulation.FlatMonteCarloPicker.Config;
 import forge.ai.simulation.FlatMonteCarloPicker.Result;
 import forge.card.MagicColor;
+import forge.game.GameStage;
 import forge.game.card.Card;
+import forge.game.card.CardCopyService;
+import forge.game.card.CounterEnumType;
 import forge.game.mana.Mana;
 import forge.game.phase.PhaseType;
+import forge.game.player.GameLossReason;
 import forge.game.player.Player;
 import forge.game.player.PlayerCollection;
+import forge.game.player.PlayerOutcome;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.PlayerZone;
 import forge.game.zone.ZoneType;
@@ -47,6 +53,8 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
 
     private List<SpellAbility> two;
     private Config cfg;
+    /** {@link #board}'s cards. */
+    private Card forest, island, mountain, shock, bolt, opt, ponder, bear, giant;
 
     @BeforeMethod
     public void twoLines() {
@@ -119,15 +127,18 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
     @Test
     public void aPermanentOrAPlayerMoreOrFewerIsOneChange() {
         final PlayerZone battlefield = ai.getZone(ZoneType.Battlefield);
-        final Card forest = battlefield.get(0);
+        final Card first = battlefield.get(0);
+        final Card last = battlefield.get(3);
         assertEquals(wrote(() -> {
-            battlefield.remove(forest);
+            battlefield.remove(first);
             setTurn(6);
-        }), WROTE + ai + "'s Battlefield zone 4 -> 3; turn 1 -> 6");
+            last.setTapped(true);
+        }), WROTE + ai + "'s Battlefield zone 4 -> 3; turn 1 -> 6; Forest (" + last.getId() + ") tapped false -> true");
         assertEquals(wrote(() -> {
-            battlefield.add(forest);
+            battlefield.add(first, 0);
             setTurn(7);
-        }), WROTE + ai + "'s Battlefield zone 3 -> 4; turn 6 -> 7");
+            last.setTapped(false);
+        }), WROTE + ai + "'s Battlefield zone 3 -> 4; turn 6 -> 7; Forest (" + last.getId() + ") tapped true -> false");
         final Player third = new Player("p3", game, 2);
         assertEquals(wrote(() -> {
             game.getRegisteredPlayers().add(0, third);
@@ -166,6 +177,134 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
             final Result r = FlatMonteCarloPicker.choose(ai, two, cfg, null);
             throw new AssertionError("the decision came back: " + r);
         }));
+    }
+
+    /**
+     * The check's other fields, beside the counts and the numbers of {@link #theCheckNamesTheFieldARolloutWrote}, each
+     * with a write to it alone and the one change the message tells: of the game, of a player, of a zone's order (its
+     * first card that differs, counted from 1) and of a permanent. {@link #told} puts the names in for the braces.
+     */
+    @DataProvider(name = "writes")
+    public Object[][] writes() {
+        return new Object[][] {
+                write("game over false -> true", () -> game.setAge(GameStage.GameOver)),
+                write("active player {ai} -> {opp}", () -> game.getPhaseHandler().setPlayerTurn(opp)),
+                write("monarch none -> {ai}", () -> game.setMonarch(ai)),
+                write("initiative none -> {opp}", () -> game.setHasInitiative(opp)),
+                write("day or night neither -> day", () -> game.setDayTime(false)),
+                write("day or night neither -> night", () -> game.setDayTime(true)),
+
+                write("{opp}'s life 20 -> 13", () -> opp.setStartingLife(13)),
+                write("{opp}'s counters [] -> [POISON x 2]", () -> opp.setCounters(CounterEnumType.POISON, 2)),
+                write("{ai}'s counters [POISON] -> [POISON, ENERGY x 3]",
+                        () -> ai.setCounters(CounterEnumType.ENERGY, 3)),
+                write("{opp}'s outcome none -> LifeReachedZero", () -> opp.getStats().setOutcome(
+                        PlayerOutcome.loss(GameLossReason.LifeReachedZero, null))),
+                write("{opp}'s outcome none -> SpellEffect (Door to Nothingness)", () -> opp.getStats().setOutcome(
+                        PlayerOutcome.loss(GameLossReason.SpellEffect, "Door to Nothingness"))),
+                write("{opp}'s outcome none -> IntentionalDraw", () -> opp.intentionalDraw()),
+                write("{ai}'s outcome none -> won", () -> ai.onGameOver()),
+                write("{ai}'s outcome none -> won (Thassa's Oracle)", () -> ai.altWinBySpellEffect("Thassa's Oracle")),
+                write("{ai}'s lands played this turn 0 -> 1", () -> ai.addLandPlayedThisTurn()),
+                write("{ai}'s spells cast this turn 0 -> 1", () -> game.getStack().getSpellsCastThisTurn().add(two.get(0))),
+
+                write("{ai}'s Library zone, card 1: {forest} -> {mountain}",
+                        () -> ai.getZone(ZoneType.Library).reorder(mountain, 0)),
+                write("{ai}'s Library zone, card 2: {island} -> {mountain}",
+                        () -> ai.getZone(ZoneType.Library).reorder(mountain, 1)),
+                write("{opp}'s Graveyard zone, card 1: {shock} -> {bolt}",
+                        () -> opp.getZone(ZoneType.Graveyard).reorder(bolt, 0)),
+                write("{ai}'s Battlefield zone, card 5: {bear} -> {giant}",
+                        () -> ai.getZone(ZoneType.Battlefield).reorder(giant, 4)),
+                write("stack zone, card 1: {opt} -> {ponder}", () -> game.getStackZone().reorder(ponder, 0)),
+
+                write("{bear} tapped false -> true", () -> bear.setTapped(true)),
+                write("{bear} damage 0 -> 1", () -> bear.setDamage(1)),
+                write("{bear} counters [P1P1] -> [P1P1 x 3]", () -> bear.setCounters(CounterEnumType.P1P1, 3)),
+                write("{bear} controller {ai} -> {opp}", () -> bear.setController(opp, 0)),
+                write("{bear} attached to none -> {giant}", () -> bear.setEntityAttachedTo(giant)),
+                write("{bear} attached to none -> {opp}", () -> bear.setEntityAttachedTo(opp)),
+                write("face-down {bear} face down false -> true", () -> bear.turnFaceDownNoUpdate()),
+                write("{bear} phased out false -> true", () -> bear.setPhasedOut(ai)),
+                write("{bear} saddled this turn by 1 -> 2", () -> bear.addSaddledByThisTurn(collection(bolt))),
+                write("{bear} crewed this turn by 1 -> 2", () -> bear.addCrewedByThisTurn(collection(bolt))),
+        };
+    }
+
+    @Test(dataProvider = "writes")
+    public void aWriteToAnyFieldIsTold(final String told, final Runnable write) {
+        board();
+        assertEquals(wrote(write), WROTE + told(told));
+    }
+
+    /** The counts and the numbers come first, then the game's other fields, the players', the zones' orders and the
+     *  permanents', whatever the order they were written in. */
+    @Test
+    public void theMessageKeepsTheFieldsOrder() {
+        board();
+        final long t = game.getTimestamp();
+        assertEquals(wrote(() -> {
+            bear.setTapped(true);
+            ai.getZone(ZoneType.Library).reorder(mountain, 0);
+            opp.setStartingLife(13);
+            game.setMonarch(ai);
+            game.getNextTimestamp();
+        }), WROTE + told("timestamp " + t + " -> " + (t + 1) + "; monarch none -> {ai}; {opp}'s life 20 -> 13; "
+                + "{ai}'s Library zone, card 1: {forest} -> {mountain}; {bear} tapped false -> true"));
+    }
+
+    /**
+     * A card or a player of a copy passes for the real one everywhere else, equal by the id a copy keeps: here it is
+     * told, though both sides have the same name and id.
+     */
+    @Test
+    public void anObjectOfACopyIsTold() {
+        board();
+        game.setMonarch(ai);
+        bear.setEntityAttachedTo(giant);
+        final GameCopier copier = new GameCopier(game);
+        copier.makeCopy();
+        final Player copyAi = copier.find(ai);
+        final Card copyGiant = copier.find(giant);
+        assertTrue(copyAi.equals(ai) && copyGiant.equals(giant), "equal to the real ones");
+
+        assertEquals(wrote(() -> game.setMonarch(copyAi)), WROTE + told("monarch {ai} -> {ai} of another game"));
+        assertEquals(wrote(() -> bear.setController(copyAi, 0)),
+                WROTE + told("{bear} controller {ai} -> {ai} of another game"));
+        assertEquals(wrote(() -> bear.setEntityAttachedTo(copyGiant)),
+                WROTE + told("{bear} attached to {giant} -> {giant} of another game"));
+        assertEquals(wrote(() -> replace(ai.getZone(ZoneType.Battlefield), giant, copyGiant)),
+                WROTE + told("{ai}'s Battlefield zone, card 6: {giant} -> {giant} of another game"));
+        final PlayerCollection players = game.getRegisteredPlayers();
+        assertEquals(wrote(() -> players.set(players.indexOf(ai), copyAi)),
+                WROTE + told("registered player 2: {ai} -> {ai} of another game"));
+    }
+
+    /** A card that left its zone and came back is another object with the name and the id it had, as Forge makes one at
+     *  every change of zone: the zone tells it, and the message does not take it for a copy's. */
+    @Test
+    public void aCardThatLeftAndCameBackIsTold() {
+        board();
+        final Card back = new CardCopyService(forest).copyCard(false);
+        assertTrue(back != forest && back.equals(forest) && back.getGame() == game, "the same game's card of that id");
+        assertEquals(wrote(() -> replace(ai.getZone(ZoneType.Library), forest, back)),
+                WROTE + told("{ai}'s Library zone, card 1: {forest} -> another {forest}"));
+    }
+
+    /** A zone gives one entry, whatever happened in it: its size when that changed, else its first card that differs. A
+     *  permanent that came for another is in one reading only, so its zone tells it alone. */
+    @Test
+    public void aZoneGivesOneEntry() {
+        board();
+        final PlayerZone library = ai.getZone(ZoneType.Library);
+        assertEquals(wrote(() -> library.setCards(List.of(mountain, island, forest))),
+                WROTE + told("{ai}'s Library zone, card 1: {forest} -> {mountain}"), "two cards changed places");
+        assertEquals(wrote(() -> library.setCards(List.of(forest, mountain))),
+                WROTE + told("{ai}'s Library zone 3 -> 2"), "fewer cards, in another order");
+        bolt.setTapped(true);
+        bolt.setDamage(2);
+        assertEquals(wrote(() -> replace(ai.getZone(ZoneType.Battlefield), bear, bolt)),
+                WROTE + told("{ai}'s Battlefield zone, card 5: {bear} -> {bolt}"));
     }
 
     /** A game that is only read passes: here a board with cards in a hand and on the battlefield. */
@@ -299,6 +438,55 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
             assertTrue(FlatMcGame.peek(s).slowestRolloutNanos() > 0);
             assertEquals(FlatMcGame.peek(s).rolloutsOver5s(), 0);
         }
+    }
+
+    /**
+     * What the writes above need, made before the snapshot: three cards in the seat's library, two in the opponent's
+     * graveyard and two in the stack zone; a Grizzly Bears and a Hill Giant behind the seat's four Forests, the Bears
+     * with a +1/+1 counter and saddled and crewed by the Giant this turn; a poison counter on the seat.
+     */
+    private void board() {
+        forest = put("Forest", ai, ZoneType.Library);
+        island = put("Island", ai, ZoneType.Library);
+        mountain = put("Mountain", ai, ZoneType.Library);
+        shock = put("Shock", opp, ZoneType.Graveyard);
+        bolt = put("Lightning Bolt", opp, ZoneType.Graveyard);
+        opt = createCard("Opt", ai);
+        ponder = createCard("Ponder", ai);
+        game.getStackZone().add(opt);
+        game.getStackZone().add(ponder);
+        bear = put("Grizzly Bears", ai, ZoneType.Battlefield);
+        giant = put("Hill Giant", ai, ZoneType.Battlefield);
+        bear.setCounters(CounterEnumType.P1P1, 1);
+        bear.addSaddledByThisTurn(collection(giant));
+        bear.addCrewedByThisTurn(collection(giant));
+        ai.setCounters(CounterEnumType.POISON, 1);
+        two.get(0).setActivatingPlayer(ai);
+    }
+
+    /** {@code text} with the players' names and {@link #board}'s cards, each by name and id, for the words in braces. */
+    private String told(final String text) {
+        return text.replace("{ai}", ai.getName()).replace("{opp}", opp.getName())
+                .replace("{forest}", told(forest)).replace("{island}", told(island)).replace("{mountain}", told(mountain))
+                .replace("{shock}", told(shock)).replace("{bolt}", told(bolt)).replace("{opt}", told(opt))
+                .replace("{ponder}", told(ponder)).replace("{bear}", told(bear)).replace("{giant}", told(giant));
+    }
+
+    private static String told(final Card c) {
+        return c.getPaperCard().getName() + " (" + c.getId() + ")";
+    }
+
+    private static Object[] write(final String told, final Runnable write) {
+        return new Object[] {told, write};
+    }
+
+    /** {@code zone} with {@code to} in {@code from}'s place. */
+    private static void replace(final PlayerZone zone, final Card from, final Card to) {
+        final List<Card> cards = new ArrayList<>();
+        for (final Card c : zone) {
+            cards.add(c == from ? to : c);
+        }
+        zone.setCards(cards);
     }
 
     /** The check's message after {@code write} on a fresh snapshot of the game. */
