@@ -27,8 +27,8 @@ import forge.game.zone.ZoneType;
  * <ul>
  * <li>the game's timestamp, next card id, stack size, phase, turn and active player, whether it is over, its monarch,
  * its initiative, and day or night;
- * <li>each registered player's floating mana, life, counters and outcome, and its lands played and spells cast this
- * turn;
+ * <li>each registered player's floating mana, life, counters and outcome, how often it was damaged this turn, and its
+ * lands played and spells cast this turn;
  * <li>the cards, in order, of each player's zones over {@link Player#ALL_ZONES} and of the stack zone;
  * <li>each permanent's state: tapped, damage, counters, controller, what it is attached to, face down, phased out, and
  * how many cards have saddled and crewed it this turn.
@@ -98,6 +98,8 @@ public final class RealGameSnapshot {
         read(null, "registered player", players);
         for (final Player p : players) {
             read(p, "life", p.getLife());
+            // damage comes off the life only when the player's own game next deals any, but is counted here at once
+            read(p, "times damaged this turn", p.getDamageReceivedThisTurn().size());
             read(p, "counters", ImmutableMultiset.copyOf(p.getCounters()));
             read(p, "outcome", p.getOutcome());
             read(p, "lands played this turn", p.getLandsPlayedThisTurn());

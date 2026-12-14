@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.stream.Stream;
 
+import org.apache.commons.lang3.tuple.Pair;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -223,6 +224,7 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
                 write("day or night neither -> night", () -> game.setDayTime(true)),
 
                 write("{opp}'s life 20 -> 13", () -> opp.setStartingLife(13)),
+                write("{ai}'s times damaged this turn 0 -> 1", () -> ai.receiveDamage(Pair.of(3, false))),
                 write("{opp}'s counters [] -> [POISON x 2]", () -> opp.setCounters(CounterEnumType.POISON, 2)),
                 write("{ai}'s counters [POISON] -> [POISON, ENERGY x 3]",
                         () -> ai.setCounters(CounterEnumType.ENERGY, 3)),

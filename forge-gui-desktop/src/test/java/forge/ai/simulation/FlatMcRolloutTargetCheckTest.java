@@ -18,6 +18,7 @@ import org.testng.annotations.Test;
 
 import forge.game.Game;
 import forge.game.GameObject;
+import forge.game.ability.AbilityUtils;
 import forge.game.ability.effects.CharmEffect;
 import forge.game.ability.effects.CopyPermanentEffect;
 import forge.game.card.Card;
@@ -38,9 +39,9 @@ import forge.util.SimScope;
  * real game ends the game as an Error that names the ability and what it found, and so does a check that fails.
  *
  * <p>Most tests put the seat's ping, a Prodigal Sorcerer's, on the stack of a rollout's copy, aimed at the copy's
- * opponent, and swap one part of it for the real game's. FlatMcRolloutCheckTest has the check around a rollout, which
- * reads the real game before and after it and does not see a ping at the real opponent: the damage waits on that player
- * until its own game next deals damage (Player.processDamage, which the tests ask for it).
+ * opponent, and swap one part of it for the real game's. A ping at the real opponent leaves its life alone at first:
+ * the damage waits on that player until its own game next deals damage (Player.processDamage, which the tests ask for
+ * it). FlatMcRolloutCheckTest has the check around a rollout, which reads the real game before and after it.
  */
 public class FlatMcRolloutTargetCheckTest extends FlatMcTestBase {
     /** GameSimulator's three ways to resolve a copy's stack, for {@link #resolve}. */
@@ -211,6 +212,24 @@ public class FlatMcRolloutTargetCheckTest extends FlatMcTestBase {
         assertEquals(opp.processDamage(), 1, "with no scope bound");
         assertEnds(pinger, told("targets the player {opp}"), pingTheRealOpponent);
         assertEquals(opp.processDamage(), 0, "in a rollout");
+    }
+
+    /**
+     * What resolves without the stack, as an effect's own inner abilities do, is not checked: what it wrote is left to
+     * the check around the rollout, which tells damage at the real opponent though its life is still what it was.
+     */
+    @Test
+    public void damageDealtWithoutTheStackIsToldAfterTheRollout() {
+        final Throwable thrown = thrownInARollout(copy -> {
+            final SpellAbility ping = abilityOf(copy.findById(pinger.getId()));
+            ping.setActivatingPlayer(copy.getPlayer(ai.getId()));
+            ping.getTargets().add(opp);
+            AbilityUtils.resolve(ping);
+        });
+        assertTrue(thrown instanceof RolloutWroteRealGame, String.valueOf(thrown));
+        assertEquals(thrown.getMessage(),
+                "a rollout wrote the real game: " + opp + "'s times damaged this turn 0 -> 1");
+        assertEquals(opp.processDamage(), 1, "the damage waits on the real opponent");
     }
 
     /** The check only reads, whether it passes the ability or ends the rollout: no id or timestamp of either game is
