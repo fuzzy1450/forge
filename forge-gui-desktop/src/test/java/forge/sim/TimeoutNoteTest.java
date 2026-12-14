@@ -59,10 +59,10 @@ public class TimeoutNoteTest {
     // ------------------------------------------------------------------ games
 
     /** A runner of one slot that plays with {@code also} as a further observer, keeps when it looked and how often it
-     *  made a note, and takes {@code slowMs} more for a look than it has to. Its {@link #stalled} and
-     *  {@link #awaitLooks} park a game's thread. */
+     *  made a note, and takes {@code slowMs} more for a look than it has to, a figure for each look and the last one
+     *  for all after it. Its {@link #stalled} and {@link #awaitLooks} park a game's thread. */
     private static class Watched extends GameRunner {
-        final long slowMs;
+        final long[] slowMs;
         Consumer<Game> also = g -> { };
         GameResult result;
         final List<Long> lookedAt = new ArrayList<>();
@@ -75,7 +75,7 @@ public class TimeoutNoteTest {
         SimScope scope;
         int notes;
 
-        Watched(long slowMs) {
+        Watched(long... slowMs) {
             super(1);
             this.slowMs = slowMs;
         }
@@ -100,7 +100,7 @@ public class TimeoutNoteTest {
             lookedAt.add(System.nanoTime());
             late |= scope.isCancelled();
             Look seen = super.look(game, scope, search);
-            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(slowMs));
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(slowMs[Math.min(looks, slowMs.length - 1)]));
             looks++;
             return seen;
         }
@@ -205,19 +205,22 @@ public class TimeoutNoteTest {
      * another, as one in a rollout does. The note names the turn, whose it is, the phase and the method of the
      * evaluation that waits for no other, and the job's record carries it as its error.
      *
-     * <p>Its looks are five, two seconds apart, all before the cancel, and they take 0.9 s each here, which must not
-     * move the limit: were each wait counted from the look before it, the last look would come 3.6 s late.
+     * <p>Its looks are five, two seconds apart, all before the cancel and over the last eight seconds before its limit,
+     * which at twelve are not the game's first eight. They take 0.9 s here, and the fourth 2.1 s, which must not move
+     * the limit: were each wait counted from the look before it, the last look would come nearly five seconds late. The
+     * fourth outlasts the moment of the last, which then comes at once, where Thread.join(0) would wait for ever.
      */
     @Test(timeOut = 180_000)
     public void aParkedGameIsToldByItsNote() throws Exception {
-        Watched runner = new Watched(900);
+        Watched runner = new Watched(900, 900, 900, 2_100, 900);
         AtomicReference<GameRunnerTest.ProgressCheck> check = new AtomicReference<>();
         runner.also = g -> {
             check.set(new GameRunnerTest.ProgressCheck(g));
             new AtPhase(g, PhaseType.MAIN1, () -> evaluated(() -> evaluated(runner::stalled)));
         };
         List<Map<String, Object>> out = new ArrayList<>();
-        new JobRunner(runner).run(JobRunnerTest.job(1, 7_000_003L, 10, 2), out::add);
+        long start = System.nanoTime();
+        new JobRunner(runner).run(JobRunnerTest.job(1, 7_000_003L, 12, 2), out::add);
         GameResult r = runner.result;
         Map<String, String> note = pairs(r.error());
         Assert.assertEquals(new ArrayList<>(note.keySet()).subList(0, 10), List.of("turn", "seat", "phase", "turn_s",
@@ -225,7 +228,7 @@ public class TimeoutNoteTest {
         Assert.assertEquals(note.get("turn"), "1");
         Assert.assertEquals(note.get("seat"), String.valueOf(r.firstSeat()));
         Assert.assertEquals(note.get("phase"), "MAIN1");
-        Assert.assertTrue(Integer.parseInt(note.get("turn_s")) <= 11, r.error());
+        Assert.assertTrue(Integer.parseInt(note.get("turn_s")) <= 14, r.error());
         List<Integer> permanents = check.get().permanents;
         Assert.assertEquals(note.get("permanents"), permanents.get(0) + "," + permanents.get(1));
         Assert.assertEquals(note.get("in_rollout"), "0/5");
@@ -238,9 +241,11 @@ public class TimeoutNoteTest {
 
         Assert.assertEquals(runner.lookedAt.size(), 5);
         Assert.assertFalse(runner.late, "everything was read before the cancel");
+        long first = TimeUnit.NANOSECONDS.toMillis(runner.lookedAt.get(0) - start);
+        Assert.assertTrue(first >= 3_900, "the first look is no more than eight s before the limit: " + first);
         long span = TimeUnit.NANOSECONDS.toMillis(runner.lookedAt.get(4) - runner.lookedAt.get(0));
         Assert.assertTrue(span > 7_000 && span < 9_800, "from the first look to the last, four times two s: " + span);
-        Assert.assertTrue(r.ms() >= 10_000 && r.ms() < 13_000, "the limit is where it was: " + r.ms());
+        Assert.assertTrue(r.ms() >= 12_000 && r.ms() < 15_000, "the limit is where it was: " + r.ms());
         assertTimeout(runner, r);
     }
 

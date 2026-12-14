@@ -96,11 +96,9 @@ public class GameRunnerTest {
      */
     @Test
     public void theBootCallbackCallsPinPreferences() throws java.io.IOException {
-        final Path source = Paths.get("src", "main", "java", "forge", "sim", "GameRunner.java");
-        final String text = new String(java.nio.file.Files.readAllBytes(source), StandardCharsets.UTF_8)
-                .replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\\n]*", "");
+        final String text = code("GameRunner.java");
         final int boot = text.indexOf("public static synchronized void boot()");
-        Assert.assertTrue(boot >= 0, "GameRunner.boot() is in " + source.toAbsolutePath());
+        Assert.assertTrue(boot >= 0, "GameRunner.boot() is in its source");
         final int end = text.indexOf("booted = true;", boot);
         Assert.assertTrue(end > boot, "boot() sets booted");
         final String body = text.substring(boot, end);
@@ -108,6 +106,34 @@ public class GameRunnerTest {
                         "FModel\\.initialize\\(\\s*null\\s*,\\s*(\\w+)\\s*->\\s*\\{\\s*pinPreferences\\(\\s*\\1\\s*\\)\\s*;")
                         .matcher(body).find(),
                 "the boot's FModel.initialize callback calls pinPreferences on the preferences it is handed:\n" + body);
+    }
+
+    /** A source of this package, its comments stripped. */
+    private static String code(String file) throws java.io.IOException {
+        return new String(java.nio.file.Files.readAllBytes(Paths.get("src", "main", "java", "forge", "sim", file)),
+                StandardCharsets.UTF_8).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\\n]*", "");
+    }
+
+    /**
+     * Until it has cancelled a game, the thread that waits for it touches nothing the game's thread owns: a lookup in
+     * the scope's maps or in a tally can resize them under a game that may still finish, and no run would show it for
+     * certain. A source check too, then: of play() from the game's start to its cancel, of what it calls there for a
+     * timeout's note, and of TimeoutNote.
+     */
+    @Test
+    public void theWaitingThreadTouchesNothingTheGamesThreadOwns() throws java.io.IOException {
+        final String runner = code("GameRunner.java");
+        final StringBuilder waiting = new StringBuilder(code("TimeoutNote.java"));
+        for (final String[] part : new String[][] {{" t.start();", " scope.cancel();"}, {" look(Thread ", "\n    }"},
+                {" timeoutNote(Stats", "\n    }"}, {" searchProgress() {", "\n        }"}}) {
+            final int from = runner.indexOf(part[0]);
+            final int to = runner.indexOf(part[1], from);
+            Assert.assertTrue(from >= 0 && to > from, "GameRunner has" + part[0]);
+            waiting.append(runner, from, to);
+        }
+        final List<String> owned = waiting.toString().lines()
+                .filter(line -> line.matches(".*(\\b(peek|scratch|tally|Game)\\b|\\.game\\b).*")).toList();
+        Assert.assertTrue(owned.isEmpty(), "the waiting thread reads what the game's thread owns: " + owned);
     }
 
     static GameSpec spec(long seed, int timeoutSeconds) {
@@ -446,15 +472,16 @@ public class GameRunnerTest {
         Assert.assertEquals(observed.digest(), plain.digest(), "an observer that only listens changes no digest");
     }
 
-    /** Holds what a {@link GameRunner.Stats} publishes at each event it follows against the game itself. It subscribes
-     *  after that Stats, so the bus calls it second. Public for the bus, which only logs what a handler throws: so a
-     *  difference is kept, for the test to read. */
+    /** Holds the turn, the phase and the last play that a {@link GameRunner.Stats} publishes against the game itself,
+     *  all three at each event it follows. It subscribes after that Stats, so the bus calls it second. Public for the
+     *  bus, which only logs what a handler throws: so a difference is kept, for the test to read. */
     public static final class ProgressCheck {
         final Game game;
         final GameRunner.Stats stats = new GameRunner.Stats();
         final Set<String> kinds = new TreeSet<>();
         final List<String> wrong = new ArrayList<>();
         List<Integer> permanents;
+        GameRunner.Stats.Play last;
 
         ProgressCheck(Game game) {
             this.game = game;
@@ -470,6 +497,7 @@ public class GameRunnerTest {
         }
 
         private void where(PhaseType phase) {
+            same("last play", stats.progress.last(), last);
             GameRunner.Stats.Turn turn = stats.progress.turn();
             if (turn == null) {
                 same("turn", null, game.getPhaseHandler().getTurn());
@@ -483,7 +511,8 @@ public class GameRunnerTest {
 
         private void played(String kind, int seat, String card) {
             kinds.add(kind);
-            same("last play", stats.progress.last(), new GameRunner.Stats.Play(kind, seat, card));
+            last = new GameRunner.Stats.Play(kind, seat, card);
+            where(game.getPhaseHandler().getPhase());
         }
 
         @Subscribe
@@ -522,7 +551,8 @@ public class GameRunnerTest {
      * Where the game stands is published at every event that moves it, for the thread that waits for the game and must
      * not read it: the turn, whose it is and each seat's permanents when it began, the phase, and the last spell,
      * ability or trigger put on the stack or land played, by whom. Held against the game itself over a whole duel, in
-     * which all four kinds come up.
+     * which all four kinds come up. All of it at each event, since a timeout's note reads it long after the events that
+     * wrote its parts: a play has to keep the turn and the phase, and a new phase or turn the last play.
      */
     @Test(timeOut = 300_000)
     public void theStatsPublishWhereTheGameStands() throws Exception {
