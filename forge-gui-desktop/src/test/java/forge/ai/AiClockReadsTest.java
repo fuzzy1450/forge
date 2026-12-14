@@ -52,7 +52,8 @@ public class AiClockReadsTest {
             "forge/ai/AiController.java", 1,
             // the GUI's actions sweep: only a human seat's controller runs it, and a harness game seats none
             "forge/ai/AvailableActions.java", 2,
-            // the counted clock itself: the machine's clock only unbound, and wall figures that only stderr reads
+            // the counted clock itself: the machine's clock only unbound, and wall figures that only stderr and the
+            // thread that waits for the game read
             "forge/ai/simulation/FlatMcGame.java", 3,
             // the picker's heap, on its GUI path: under a scope nothing is constrained (FlatMcHeapTest)
             "forge/ai/simulation/FlatMonteCarloPicker.java", 2,

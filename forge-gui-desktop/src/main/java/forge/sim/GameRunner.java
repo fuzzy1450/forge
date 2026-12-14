@@ -42,8 +42,13 @@ import forge.game.GameRules;
 import forge.game.GameType;
 import forge.game.Match;
 import forge.game.card.Card;
+import forge.game.card.CardView;
 import forge.game.event.GameEventGameStarted;
+import forge.game.event.GameEventLandPlayed;
+import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.event.GameEventTurnBegan;
+import forge.game.event.GameEventTurnPhase;
+import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.player.PlayerView;
 import forge.game.player.RegisteredPlayer;
@@ -528,11 +533,28 @@ public class GameRunner {
 
     // ------------------------------------------------------------------ one game
 
-    /** First seat and turn count from the game's own events, delivered on the game's own thread
-     *  (the event bus is synchronous). Public because Guava's EventBus needs to see the methods. */
+    /** First seat, turn count and where the game stands, from the game's own events, delivered on the game's own
+     *  thread (the event bus is synchronous), which publishes them here for the thread that waits for the game and must
+     *  not read it. Public because Guava's EventBus needs to see the methods. */
     public static final class Stats {
+        /** A turn: its number, whose it is, when it began ({@link System#nanoTime()}) and each seat's permanents
+         *  then. */
+        record Turn(int number, Integer seat, long began, List<Integer> permanents) { }
+
+        /** What was put on the stack, a {@code spell}, an {@code ability} or a {@code trigger}, or a {@code land}
+         *  played: by which seat, and the name of its card, empty for a face-down one. */
+        record Play(String kind, Integer seat, String card) { }
+
+        /** Where a game stands: its turn, its phase and its last play. A part is null until there is one, the phase
+         *  from a turn's beginning until its first. */
+        record Progress(Turn turn, PhaseType phase, Play last) { }
+
         volatile Integer firstSeat;
         volatile int turn;
+        /** Replaced whole, so that a reader on another thread sees one moment of the game. */
+        volatile Progress progress = new Progress(null, null, null);
+        /** The game the events are of, for the handlers alone: only the game's thread runs them. */
+        Game game;
 
         @Subscribe
         public void onStarted(GameEventGameStarted ev) {
@@ -543,6 +565,37 @@ public class GameRunner {
         @Subscribe
         public void onTurn(GameEventTurnBegan ev) {
             turn = ev.turnNumber();
+            List<Integer> permanents = new ArrayList<>();                // in seat order, as the players registered
+            for (Player p : game.getRegisteredPlayers()) {
+                permanents.add(p.getZone(ZoneType.Battlefield).size());
+            }
+            Turn began = new Turn(turn, seat(ev.turnOwner()), System.nanoTime(), List.copyOf(permanents));
+            progress = new Progress(began, null, progress.last());
+        }
+
+        @Subscribe
+        public void onPhase(GameEventTurnPhase ev) {
+            progress = new Progress(progress.turn(), ev.phase(), progress.last());
+        }
+
+        @Subscribe
+        public void onCast(GameEventSpellAbilityCast ev) {
+            String kind = ev.sa().isSpell() ? "spell" : ev.si().isTrigger() ? "trigger" : "ability";
+            played(kind, ev.si().getActivatingPlayer(), ev.sa().getHostCard());
+        }
+
+        @Subscribe
+        public void onLand(GameEventLandPlayed ev) {
+            played("land", ev.player(), ev.land());
+        }
+
+        private void played(String kind, PlayerView by, CardView card) {
+            String name = card == null ? "" : card.getOracleName();      // getName would give a flavor name
+            progress = new Progress(progress.turn(), progress.phase(), new Play(kind, seat(by), name));
+        }
+
+        private static Integer seat(PlayerView p) {
+            return p == null ? null : seatOf(p.getName());
         }
     }
 
@@ -554,6 +607,9 @@ public class GameRunner {
         final Consumer<Game> atFirstTurn;
         final Stats stats = new Stats();
         volatile Game game;
+        /** The game's search state, for the thread that waits for the game to ask for its progress: to look it up in
+         *  the scope is the game's thread's alone. Null until the game is made, and where no seat searches. */
+        volatile FlatMcGame flatMc;
         volatile String error;
         volatile boolean finished;
         /** The searching seats' player ids in seat order, as {@link #applyFlatMcSeats} registered them. */
@@ -592,6 +648,8 @@ public class GameRunner {
                     g.AI_FLAT_MONTE_CARLO_MAX = false;
                     g.AI_FLAT_MONTE_CARLO_LITE = false;
                     searching = applyFlatMcSeats(g, spec.seats());    // per seat: each word naming a Flat MC seat
+                    flatMc = FlatMcGame.peek(scope);
+                    stats.game = g;
                     g.subscribeToEvents(stats);
                     game = g;
                     observer.accept(g);                               // the records' subscriber attaches here (harness-in-engine spec 3.2)

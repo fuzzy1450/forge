@@ -10,7 +10,9 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -27,14 +29,21 @@ import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
+import com.google.common.eventbus.Subscribe;
+
 import forge.ai.AiController;
 import forge.ai.PlayerControllerAi;
 import forge.ai.simulation.FlatMcGame;
 import forge.ai.simulation.FlatMcSeat;
 import forge.game.Game;
 import forge.game.GameStage;
+import forge.game.event.GameEventLandPlayed;
+import forge.game.event.GameEventSpellAbilityCast;
+import forge.game.event.GameEventTurnBegan;
+import forge.game.event.GameEventTurnPhase;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
+import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
 import forge.sim.GameRunner.GameResult;
 import forge.sim.GameRunner.GameSpec;
@@ -433,6 +442,97 @@ public class GameRunnerTest {
         Assert.assertNull(observed.error(), observed.toString());
         GameResult plain = runner.play(spec);
         Assert.assertEquals(observed.digest(), plain.digest(), "an observer that only listens changes no digest");
+    }
+
+    /** Holds what a {@link GameRunner.Stats} publishes at each event it follows against the game itself. It subscribes
+     *  after that Stats, so the bus calls it second. Public for the bus, which only logs what a handler throws: so a
+     *  difference is kept, for the test to read. */
+    public static final class ProgressCheck {
+        final Game game;
+        final GameRunner.Stats stats = new GameRunner.Stats();
+        final Set<String> kinds = new TreeSet<>();
+        final List<String> wrong = new ArrayList<>();
+        List<Integer> permanents;
+
+        ProgressCheck(Game game) {
+            this.game = game;
+            stats.game = game;
+            game.subscribeToEvents(stats);
+            game.subscribeToEvents(this);
+        }
+
+        private void same(String what, Object published, Object real) {
+            if (!Objects.equals(published, real)) {
+                wrong.add(what + " " + published + ", not " + real + ", in turn " + game.getPhaseHandler().getTurn());
+            }
+        }
+
+        private void where(PhaseType phase) {
+            GameRunner.Stats.Turn turn = stats.progress.turn();
+            if (turn == null) {
+                same("turn", null, game.getPhaseHandler().getTurn());
+                return;
+            }
+            same("turn", turn.number(), game.getPhaseHandler().getTurn());
+            same("seat", turn.seat(), seatOf(game.getPhaseHandler().getPlayerTurn()));
+            same("permanents", turn.permanents(), permanents);
+            same("phase", stats.progress.phase(), phase);
+        }
+
+        private void played(String kind, int seat, String card) {
+            kinds.add(kind);
+            same("last play", stats.progress.last(), new GameRunner.Stats.Play(kind, seat, card));
+        }
+
+        @Subscribe
+        public void onTurn(GameEventTurnBegan ev) {
+            Integer[] bySeat = new Integer[game.getRegisteredPlayers().size()];
+            for (Player p : game.getRegisteredPlayers()) {
+                bySeat[seatOf(p)] = p.getCardsIn(ZoneType.Battlefield, false).size();
+            }
+            permanents = List.of(bySeat);
+            where(null);                                              // the last turn's phase is over
+        }
+
+        @Subscribe
+        public void onPhase(GameEventTurnPhase ev) {
+            where(game.getPhaseHandler().getPhase());
+        }
+
+        @Subscribe
+        public void onCast(GameEventSpellAbilityCast ev) {
+            SpellAbility top = game.getStack().peekAbility();
+            played(top.isSpell() ? "spell" : top.isTrigger() ? "trigger" : "ability", seatOf(top.getActivatingPlayer()),
+                    top.getHostCard().getName());
+        }
+
+        @Subscribe
+        public void onLand(GameEventLandPlayed ev) {
+            played("land", GameRunner.seatOf(ev.player().getName()), ev.land().getOracleName());
+        }
+
+        static int seatOf(Player p) {
+            return GameRunner.seatOf(p.getName());
+        }
+    }
+
+    /**
+     * Where the game stands is published at every event that moves it, for the thread that waits for the game and must
+     * not read it: the turn, whose it is and each seat's permanents when it began, the phase, and the last spell,
+     * ability or trigger put on the stack or land played, by whom. Held against the game itself over a whole duel, in
+     * which all four kinds come up.
+     */
+    @Test(timeOut = 300_000)
+    public void theStatsPublishWhereTheGameStands() throws Exception {
+        AtomicReference<ProgressCheck> check = new AtomicReference<>();
+        long before = System.nanoTime();
+        GameResult r = new GameRunner(1).play(spec(7_000_000L, 300), g -> check.set(new ProgressCheck(g)));
+        Assert.assertTrue(DECIDED.contains(r.endReason()), r.toString());
+        Assert.assertTrue(check.get().wrong.isEmpty(), check.get().wrong.toString());
+        Assert.assertEquals(check.get().kinds, Set.of("ability", "land", "spell", "trigger"));
+        GameRunner.Stats.Turn last = check.get().stats.progress.turn();
+        Assert.assertEquals(last.number(), r.turns());
+        Assert.assertTrue(last.began() - before > 0 && System.nanoTime() - last.began() > 0, last.toString());
     }
 
     @Test(timeOut = 300_000)

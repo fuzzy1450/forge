@@ -18,6 +18,7 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
+import forge.ai.simulation.FlatMcGame.Progress;
 import forge.ai.simulation.FlatMcGame.Tally;
 import forge.ai.simulation.FlatMonteCarloPicker.Config;
 import forge.ai.simulation.FlatMonteCarloPicker.Result;
@@ -44,9 +45,9 @@ import forge.util.SimScope;
  * snapshots the real game before each rollout and checks it on every return, a catch arm's null included, so a rollout
  * that writes the real game ends the game as an Error that lists what it changed, and so does a check that fails. The
  * picker folds each rollout, with a last draw from the rollout's own private stream, into its seat's hash, which the
- * game's search lines carry into its digest. The machine's clock times each rollout for the wall-clock diagnostic
- * alone. The decisions compare {@link #twoBears()}'s two lines at {@link #twoLineConfig()}, as FlatMcClockTest does, so
- * "the 450 ms decision" makes eight rollouts.
+ * game's search lines carry into its digest. The machine's clock times each rollout for the wall-clock diagnostic and
+ * the published progress alone. The decisions compare {@link #twoBears()}'s two lines at {@link #twoLineConfig()}, as
+ * FlatMcClockTest does, so "the 450 ms decision" makes eight rollouts.
  */
 public class FlatMcRolloutCheckTest extends FlatMcTestBase {
     /** What every message of the check starts with. */
@@ -484,6 +485,47 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
             assertTrue(FlatMcGame.peek(s).slowestRolloutNanos() > 0);
             assertEquals(FlatMcGame.peek(s).rolloutsOver5s(), 0);
         }
+    }
+
+    /**
+     * How far the search has come is published in one value, for the thread that waits for the game: a rollout from the
+     * moment it opens, its time once it has ended, also when a throwable ends it, and a decision when it is noted,
+     * whichever seat's they are.
+     */
+    @Test
+    public void theSearchPublishesHowFarItHasCome() {
+        final SimScope scope = new SimScope(18L);
+        final List<Progress> seen = new ArrayList<>();
+        final Result kept = Result.keepHeuristic(null, "zero-rollout");
+        final long before = System.nanoTime();
+        final Throwable thrown = Scoped.thrownBy(scope, () -> {
+            final FlatMcGame st = FlatMcGame.current();
+            seen.add(st.progress());
+            FlatMcGame.bracket(ai, 0, () -> {
+                seen.add(st.progress());
+                sleep(5);
+                return 1L;
+            });
+            seen.add(st.progress());
+            st.noteDecision(ai.getId(), kept);
+            st.noteDecision(opp.getId(), kept);
+            seen.add(st.progress());
+            return FlatMcGame.bracket(opp, 0, () -> {
+                throw new IllegalStateException("escapes the rollout");
+            });
+        });
+        assertTrue(thrown instanceof IllegalStateException, String.valueOf(thrown));
+        assertEquals(seen.get(0), new Progress(0, 0, 0, null));
+        final Long openSince = seen.get(1).openSince();
+        assertEquals(seen.get(1), new Progress(0, 1, 0, openSince), "open, its time not yet counted");
+        assertTrue(openSince != null && openSince - before >= 0 && System.nanoTime() - openSince > 0, seen.toString());
+        final long nanos = seen.get(2).rolloutNanos();
+        assertEquals(seen.get(2), new Progress(0, 1, nanos, null));
+        assertTrue(nanos >= 5_000_000L, "its 5 ms are counted: " + nanos);
+        assertEquals(seen.get(3), new Progress(2, 1, nanos, null));
+        final Progress last = FlatMcGame.peek(scope).progress();
+        assertEquals(last, new Progress(2, 2, last.rolloutNanos(), null), "the one a throwable ended is not open");
+        assertTrue(last.rolloutNanos() > nanos, last.toString());
     }
 
     /**
