@@ -18,6 +18,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import com.google.common.eventbus.Subscribe;
 
@@ -78,7 +79,9 @@ public class GameRunner {
 
     public record GameSpec(long seed, int timeoutSeconds, List<SeatSpec> seats) { }
 
-    /** {@code violations}: the unbound accesses strict mode refused anywhere in this process while the game played
+    /** {@code error}: what ended an Error; for a Timeout its note ({@link TimeoutNote}), null when that could not be
+     *  made; null for any other game. The note tells the machine's time, so it is not in the digest lines.
+     *  <p>{@code violations}: the unbound accesses strict mode refused anywhere in this process while the game played
      *  ({@link SimScope#VIOLATIONS}), 0 normally. A refusal happens on a thread bound to no game, so a game that played
      *  beside another can carry that one's count too. Never part of the digest.
      *  <p>{@code flatMc}: for a finished game in which some seat's word names a Flat MC seat (the default word's full
@@ -306,14 +309,30 @@ public class GameRunner {
             long violationsAtStart = SimScope.VIOLATIONS.get();
             long t0 = System.currentTimeMillis();
             t.start();
+            // read once: the looks on the way to the limit do not move it
+            long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(spec.timeoutSeconds());
+            List<TimeoutNote.Look> looks = new ArrayList<>();
             boolean interrupted = false;
             try {
-                t.join(TimeUnit.SECONDS.toMillis(spec.timeoutSeconds()));
+                for (int left = TimeoutNote.looksBefore(spec.timeoutSeconds()); left >= 0; left--) {
+                    long next = limit - TimeUnit.SECONDS.toNanos(left * TimeoutNote.LOOK_EVERY_S);
+                    // when next is past this returns at once, where Thread.join(0) would wait for ever
+                    TimeUnit.NANOSECONDS.timedJoin(t, next - System.nanoTime());
+                    if (left > 0 && t.isAlive()) {
+                        looks.add(noteStep(spec, () -> look(t, scope, body.searchProgress())));
+                    }
+                }
             } catch (InterruptedException ie) {
                 interrupted = true;                                  // a cancellation request: cancel the game below, then report it
             }
             boolean timedOut = t.isAlive();
+            String note = null;
             if (timedOut) {
+                if (!interrupted) {                                  // before the cancel, which unwinds the game
+                    looks.add(noteStep(spec, () -> look(t, scope, body.searchProgress())));
+                    note = looks.contains(null) ? null
+                            : noteStep(spec, () -> timeoutNote(body.stats.progress, body.searchProgress(), looks));
+                }
                 scope.cancel();                                      // every draw, id request, AI check() and trigger run now throws GameAbandoned
                 Game g = body.game;
                 if (g != null) {
@@ -334,7 +353,8 @@ public class GameRunner {
                 Thread.currentThread().interrupt();
                 throw new InterruptedException("interrupted while waiting for the game with seed " + spec.seed());
             }
-            return body.result(timedOut, System.currentTimeMillis() - t0, SimScope.VIOLATIONS.get() - violationsAtStart);
+            return body.result(timedOut, note, System.currentTimeMillis() - t0,
+                    SimScope.VIOLATIONS.get() - violationsAtStart);
         } finally {
             freeSlots.add(slot);                                     // capacity is guaranteed; unlike put, add cannot throw on a pending interrupt
         }
@@ -343,6 +363,27 @@ public class GameRunner {
     /** Plays one game and returns its result: {@link #play(GameSpec, Consumer)} with no observer. */
     public GameResult play(GameSpec spec) throws InterruptedException {
         return play(spec, g -> { });
+    }
+
+    /** What {@code step} of a game's timeout note answers, or null when it throws, which costs the game its note and
+     *  nothing else: out of {@link #play}, the exception would give the slot back under a game nobody has cancelled. */
+    private static <T> T noteStep(GameSpec spec, Supplier<T> step) {
+        try {
+            return step.get();
+        } catch (RuntimeException e) {
+            System.err.println("GameRunner: no timeout note for the game with seed " + spec.seed() + ": " + e);
+            return null;
+        }
+    }
+
+    /** One look at a game near its limit: an instance method only for a test to slow it or make it throw. */
+    TimeoutNote.Look look(Thread game, SimScope scope, FlatMcGame.Progress search) {
+        return TimeoutNote.look(game, scope.adoptedThreads(), search);
+    }
+
+    /** The note on a game at its limit: an instance method only for a test to make it throw. */
+    String timeoutNote(Stats.Progress game, FlatMcGame.Progress search, List<TimeoutNote.Look> looks) {
+        return TimeoutNote.text(game, search, looks, System.nanoTime());
     }
 
     /** Joins for at most {@code ms} whatever the caller's interrupt status: an interrupt is remembered, not acted on,
@@ -696,7 +737,13 @@ public class GameRunner {
             }
         }
 
-        GameResult result(boolean timedOut, long ms, long violations) {
+        /** How far the game's search has come, null where no seat searches: any thread may ask. */
+        FlatMcGame.Progress searchProgress() {
+            FlatMcGame st = flatMc;
+            return st == null ? null : st.progress();
+        }
+
+        GameResult result(boolean timedOut, String note, long ms, long violations) {
             Game g = game;
             if (timedOut || !finished || g == null) {
                 // Live state may still be moving (a thread past its grace) or may never have existed:
@@ -704,8 +751,8 @@ public class GameRunner {
                 String reason = timedOut ? "Timeout" : "Error";
                 String err = timedOut ? null : (error != null ? error : "game ended without finishing");
                 List<String> lines = List.of(outcomeLine(null, reason, stats.turn, stats.firstSeat, err));
-                return new GameResult(spec.seed(), null, reason, stats.turn, stats.firstSeat, timedOut, err, ms,
-                        timedOut ? "TIMEOUT" : "ERROR", lines, violations);
+                return new GameResult(spec.seed(), null, reason, stats.turn, stats.firstSeat, timedOut,
+                        timedOut ? note : err, ms, timedOut ? "TIMEOUT" : "ERROR", lines, violations);
             }
             GameOutcome out = g.getOutcome();
             Integer winner = null;

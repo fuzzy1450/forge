@@ -399,11 +399,13 @@ public final class GameRecords {
      * grace ({@link GameRunner#GRACE_MS}). Reads no live engine state and no collection
      * this subscriber maintains, so the job always has a record to emit for the game. So
      * a seat here has no seen_not_kept: absent says not recorded, and [] would claim it.
+     * Its error is the runner's, cut to 200 characters so that a timeout's note
+     * ({@link TimeoutNote}) leaves room for what follows it: why the record failed.
      */
     public static Map<String, Object> fallbackRecord(Stats stats, int g, long seed, List<JobFile.Seat> specs,
                                                      boolean timedOut, String error, Throwable t, long ms) {
         String msg = "record failed: " + t.getClass().getName() + ": " + t.getMessage();
-        if (error != null) msg = error + " | " + msg;
+        if (error != null) msg = error.substring(0, Math.min(error.length(), 200)) + " | " + msg;
         if (msg.length() > 400) msg = msg.substring(0, 400);
         Map<String, Object> rec = new LinkedHashMap<>();
         rec.put("game", g);

@@ -207,6 +207,7 @@ public class GameRunnerTest {
         Assert.assertEquals(r.endReason(), "Timeout");
         Assert.assertNull(r.winnerSeat());
         Assert.assertEquals(r.digest(), "TIMEOUT");
+        Assert.assertTrue(r.error() != null && r.error().startsWith("timeout"), "its note: " + r);
         Assert.assertFalse(runner.isPoisoned(), "the game thread unwound inside the grace period");
         for (Thread t : Thread.getAllStackTraces().keySet()) {
             Assert.assertFalse(t.getName().startsWith("Game-sim-"), "game thread still alive: " + t.getName());
@@ -317,6 +318,7 @@ public class GameRunnerTest {
                 "with the frames it stalled in: " + report);
         Assert.assertTrue(report.contains("GameRunner: stall of seed 7000004: \"Game-sim-0\" WAITING at "),
                 "and a last line of innermost frames: " + report);
+        Assert.assertTrue(r.error().contains(" at=GameRunnerTest.awaitQuietly<-"), "its note names it too: " + r);
         evalThread.get().join(30_000);
         Assert.assertFalse(evalThread.get().isAlive(), "released, the evaluation thread ended");
         awaitNoGameThread();
