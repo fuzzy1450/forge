@@ -8,6 +8,7 @@ import static org.testng.Assert.expectThrows;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -89,16 +90,40 @@ public class FlatMcRolloutTargetCheckTest extends FlatMcTestBase {
         assertEquals(opp.processDamage(), 0, "no damage waits on the real opponent");
     }
 
-    /** A sub-ability's target is one of the ability's: the second of Arc Trail's, whose first is the copy's own. */
+    /**
+     * Each item that a resolver's loop resolves is checked, not its first alone: here the copy's own ping lies above
+     * one at the real opponent, and has resolved when that one ends the rollout. So is each target of a list: here the
+     * real Bears, behind the copy's opponent.
+     */
     @Test
-    public void aSubAbilitysTargetEndsTheRollout() {
+    public void everyItemAndEveryTargetIsChecked() {
+        for (final String by : List.of("resolveStack", "resolveOwnTop")) {
+            final AtomicReference<Player> them = new AtomicReference<>();
+            assertEnds(pinger, told("targets the player {opp}"), copy -> {
+                them.set(copy.getPlayer(opp.getId()));
+                aim(ping(copy), opp);
+                ping(copy);
+                resolve(by, copy);
+            });
+            assertEquals(them.get().getLife(), 19, by + " resolved the copy's own ping");
+        }
+        assertEnds(pinger, told("targets the card {bears}"), copy -> {
+            ping(copy).getTargets().add(bears);
+            resolve("resolveStack", copy);
+        });
+    }
+
+    /** What a sub-ability has is the ability's: the second target of Arc Trail, whose first is the copy's own, and a
+     *  sub-ability's own activating player. */
+    @Test
+    public void aPartOfASubAbilityEndsTheRollout() {
         final Card trail = put("Arc Trail", ai, ZoneType.Hand);
         assertEnds(trail, told("targets the card {bears}"), copy -> {
-            final SpellAbility cast = copy.findById(trail.getId()).getFirstSpellAbility();
-            cast.setActivatingPlayer(copy.getPlayer(ai.getId()));
-            cast.getTargets().add(copy.getPlayer(opp.getId()));
-            cast.getSubAbility().getTargets().add(bears);
-            copy.getStack().add(cast);
+            aim(arcTrail(copy, trail).getSubAbility(), bears);
+            resolve("resolveStack", copy);
+        });
+        assertEnds(trail, told("has the activating player {ai}"), copy -> {
+            arcTrail(copy, trail).getSubAbility().setActivatingPlayer(ai);
             resolve("resolveStack", copy);
         });
     }
@@ -258,6 +283,16 @@ public class FlatMcRolloutTargetCheckTest extends FlatMcTestBase {
         ping.setActivatingPlayer(copy.getPlayer(ai.getId()));
         ping.getTargets().add(copy.getPlayer(opp.getId()));
         copy.getStack().add(ping);
+        return copy.getStack().peekAbility();
+    }
+
+    /** The seat's Arc Trail on {@code copy}'s stack, aimed at {@code copy}'s opponent and at {@code copy}'s Bears. */
+    private SpellAbility arcTrail(final Game copy, final Card trail) {
+        final SpellAbility cast = copy.findById(trail.getId()).getFirstSpellAbility();
+        cast.setActivatingPlayer(copy.getPlayer(ai.getId()));
+        cast.getTargets().add(copy.getPlayer(opp.getId()));
+        cast.getSubAbility().getTargets().add(copy.findById(bears.getId()));
+        copy.getStack().add(cast);
         return copy.getStack().peekAbility();
     }
 
