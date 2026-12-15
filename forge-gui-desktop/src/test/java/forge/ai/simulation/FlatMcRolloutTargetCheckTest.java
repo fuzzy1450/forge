@@ -282,26 +282,24 @@ public class FlatMcRolloutTargetCheckTest extends FlatMcTestBase {
     }
 
     /**
-     * A token copy's ability comes into a rollout's copy with the target the heuristics gave it in the real game, and
-     * LifeExchangeVariantAi adds the copy's opponent behind it, so a rollout that activates a token copy of Tree of
-     * Perdition aims it at the real opponent (MTG_DeckMaker's game 4175585, Card-Forge/forge#13349). The check ends the
-     * decision and names the card, and the real opponent's life is not exchanged.
+     * The activation of a token copy of Tree of Perdition on a rollout's stack, aimed at the real opponent, as in
+     * MTG_DeckMaker's game 4175585 (upstream issue 13349): there the copied ability had kept the target the heuristics
+     * gave it in the real game, and the copy's opponent, which LifeExchangeVariantAi added, has the same id, so the
+     * list kept the real one. The test puts the activation there, whatever the AI would do: the check names the card,
+     * and the real opponent's life is not exchanged.
      */
     @Test
     public void theCheckNamesATokenCopyOfTreeOfPerdition() {
-        setUpGame();
-        noDeadline();
-        at(PhaseType.MAIN2, ai);
-        profile("Default");
-        brain().setFlatMonteCarloOverride(true);
-        put("Grizzly Bears", ai, ZoneType.Hand);
-        put("Forest", 2, ai, ZoneType.Battlefield);
-        fillLibrary(ai, 10);
-        fillLibrary(opp, 10);
         final Card tree = tokenCopyOf(createCard("Tree of Perdition", ai));
         game.getAction().checkStateEffects(true);
 
-        final Throwable thrown = Scoped.thrownBy(new SimScope(54L), () -> brain().chooseSpellAbilityToPlay());
+        final Throwable thrown = thrownInARollout(copy -> {
+            final SpellAbility exchange = abilityOf(copy.findById(tree.getId()));
+            exchange.setActivatingPlayer(copy.getPlayer(ai.getId()));
+            aim(exchange, opp);
+            copy.getStack().add(exchange);
+            resolve("resolveStack", copy);
+        });
 
         assertTrue(thrown instanceof RolloutWroteRealGame, String.valueOf(thrown));
         assertEquals(thrown.getMessage(), "a rollout aimed at the real game: " + named(tree) + ", " + ai
