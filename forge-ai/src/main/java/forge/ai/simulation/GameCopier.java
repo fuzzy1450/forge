@@ -353,6 +353,22 @@ public class GameCopier {
         return clone;
     }
 
+    /**
+     * The copies of cards of the original game, in their order, for a list a copied card keeps: one the copy does not
+     * hold (a token that has left the game) is left out. Asked once every zone has been copied, since a card can be
+     * copied before the cards in its lists.
+     */
+    private CardCollection copiesOf(final Iterable<Card> cards) {
+        final CardCollection copies = new CardCollection();
+        for (final Card c : cards) {
+            final Card copy = cardMap.get(c);
+            if (copy != null) {
+                copies.add(copy);
+            }
+        }
+        return copies;
+    }
+
     private void copyGameState(Game newGame, Player aiPlayer) {
         // Copied cards keep their original ids (id order is AI-visible via
         // Card.compareTo and id-keyed collections; renumbering makes forked
@@ -412,7 +428,7 @@ public class GameCopier {
                 }
             }
             if (card.getCrewedByThisTurn() != null) {
-                otherCard.setCrewedByThisTurn(card.getCrewedByThisTurn());
+                otherCard.setCrewedByThisTurn(copiesOf(card.getCrewedByThisTurn()));
             }
             if (card.getCloneOrigin() != null) {
                 otherCard.setCloneOrigin(cardMap.get(card.getCloneOrigin()));
@@ -421,7 +437,8 @@ public class GameCopier {
                 otherCard.setHaunting(cardMap.get(card.getHaunting()));
             }
             if (card.getSaddledByThisTurn() != null) {
-                otherCard.setSaddledByThisTurn(card.getSaddledByThisTurn());
+                // a list of its own: saddled again in the copy, a Mount holding the original's list would add to it
+                otherCard.setSaddledByThisTurn(copiesOf(card.getSaddledByThisTurn()));
             }
             if (card.isPaired()) {
                 otherCard.setPairedWith(cardMap.get(card.getPairedWith()));
