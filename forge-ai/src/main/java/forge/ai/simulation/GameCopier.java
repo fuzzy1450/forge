@@ -238,6 +238,12 @@ public class GameCopier {
                 if (activatingPlayer != null && activatingPlayer.getGame() != newGame) {
                     sa.setActivatingPlayer(gameObjectMap.map(activatingPlayer));
                 }
+                // the abilities of tokens and clones were copied with the targets they have in the original game
+                for (SpellAbility part = sa; part != null; part = part.getSubAbility()) {
+                    if (part.usesTargeting()) {
+                        part.resetTargets();
+                    }
+                }
             }
         }
 
