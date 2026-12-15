@@ -535,12 +535,12 @@ public final class FlatMcGame {
 
     /**
      * The top of {@code copy}'s stack is about to resolve in the open rollout (GameSimulator's resolvers call this
-     * right before each resolution): all of it must be of a copy (MTG_DeckMaker's
-     * docs/superpowers/specs/2026-12-13-rollout-guards-design.md, part 3). An effect acts on the very player it is
-     * aimed at, so one aimed at the real game's writes the real game, and the reading after the rollout tells what was
-     * written but not by which card. Anything of the real game ends the game as {@link RolloutWroteRealGame}, which
-     * names it, and so does a check that fails. Nothing outside a rollout, and nothing for an empty stack, which is the
-     * resolver's to refuse.
+     * right before each resolution): its source card, its activating player and its targets, and those of its
+     * sub-abilities, must be of a copy (MTG_DeckMaker's docs/superpowers/specs/2026-12-13-rollout-guards-design.md,
+     * part 3). An effect acts on the very player it is aimed at, so one aimed at the real game's writes the real game,
+     * and the reading after the rollout tells what was written but not by which card. One of the real game ends the
+     * game as {@link RolloutWroteRealGame}, which names it, and so does a check that fails. Nothing outside a rollout,
+     * and nothing for an empty stack, which is the resolver's to refuse.
      */
     static void checkResolution(final Game copy) {
         if (openRollout() == null || copy.getStack().isEmpty()) {

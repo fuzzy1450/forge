@@ -266,6 +266,21 @@ public class FlatMcRolloutTargetCheckTest extends FlatMcTestBase {
         assertEquals(thrown.getMessage(), "the real-game check failed: " + cause + at);
     }
 
+    /** A face-down card has no name: the ability's is told as the real-game check tells a permanent, by its paper
+     *  card's name and its own id. */
+    @Test
+    public void aFaceDownCardIsToldByItsPaperCardAndItsId() {
+        final Throwable thrown = thrownInARollout(copy -> {
+            final SpellAbility ping = ping(copy);
+            aim(ping, opp);
+            ping.getHostCard().turnFaceDownNoUpdate();
+            resolve("resolveStack", copy);
+        });
+        assertTrue(thrown instanceof RolloutWroteRealGame, String.valueOf(thrown));
+        assertEquals(thrown.getMessage(), "a rollout aimed at the real game: face-down " + named(pinger) + ", " + ai
+                + "'s, targets the player " + opp + " of the real game");
+    }
+
     /**
      * A token copy's ability comes into a rollout's copy with the target the heuristics gave it in the real game, and
      * LifeExchangeVariantAi adds the copy's opponent behind it, so a rollout that activates a token copy of Tree of
