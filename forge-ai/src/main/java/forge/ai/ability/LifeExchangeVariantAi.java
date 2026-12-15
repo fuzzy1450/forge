@@ -75,6 +75,7 @@ public class LifeExchangeVariantAi extends SpellAbilityAi {
                 }
 
                 if (shouldDo) {
+                    sa.resetTargets();
                     sa.getTargets().add(op);
                     break;
                 }
