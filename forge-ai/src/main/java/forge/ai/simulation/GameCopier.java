@@ -25,6 +25,7 @@ import forge.game.spellability.AbilityManaPart;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.staticability.StaticAbility;
+import forge.game.trigger.Trigger;
 import forge.game.trigger.TriggerType;
 import forge.game.zone.PlayerZoneBattlefield;
 import forge.game.zone.ZoneType;
@@ -238,11 +239,13 @@ public class GameCopier {
                 if (activatingPlayer != null && activatingPlayer.getGame() != newGame) {
                     sa.setActivatingPlayer(gameObjectMap.map(activatingPlayer));
                 }
-                // the abilities of tokens and clones were copied with the targets they have in the original game
-                for (SpellAbility part = sa; part != null; part = part.getSubAbility()) {
-                    if (part.usesTargeting()) {
-                        part.resetTargets();
-                    }
+                // the abilities of tokens and clones were copied with the targets and modes of the original game
+                resetChoices(sa);
+            }
+            for (Trigger trigger : c.getTriggers()) {
+                // and so was the ability a trigger holds, which the AI may have aimed
+                if (trigger.getOverridingAbility() != null) {
+                    resetChoices(trigger.getOverridingAbility());
                 }
             }
         }
@@ -278,6 +281,29 @@ public class GameCopier {
         }
 
         return newGame;
+    }
+
+    /**
+     * Clears what an ability was aimed at and chose in the original game: the targets of the ability, of its
+     * sub-abilities and of its other abilities (the modes of a modal ability among them), and the modes chosen for it,
+     * which are the original card's. An ability that does not target has none: its list is the original's own, and is
+     * left alone.
+     */
+    private static void resetChoices(final SpellAbility sa) {
+        for (SpellAbility part = sa; part != null; part = part.getSubAbility()) {
+            if (part.usesTargeting()) {
+                part.resetTargets();
+            }
+            part.setChosenList(null);
+            for (final SpellAbility other : part.getAdditionalAbilities().values()) {
+                resetChoices(other);
+            }
+            for (final List<? extends SpellAbility> modes : part.getAdditionalAbilityLists().values()) {
+                for (final SpellAbility mode : modes) {
+                    resetChoices(mode);
+                }
+            }
+        }
     }
 
     private void copyStack(Game origGame, Game newGame, IEntityMap map) {
