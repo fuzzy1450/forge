@@ -72,6 +72,8 @@ public class TimeoutNoteTest {
         volatile boolean over;
         /** Whether a look or the note came after the cancel. */
         boolean late;
+        /** Whether a look ended with its thread interrupted: the interrupt came during the look. */
+        boolean interruptedInALook;
         SimScope scope;
         int notes;
 
@@ -101,6 +103,7 @@ public class TimeoutNoteTest {
             late |= scope.isCancelled();
             Look seen = super.look(game, scope, search);
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(slowMs[Math.min(looks, slowMs.length - 1)]));
+            interruptedInALook |= Thread.currentThread().isInterrupted();
             looks++;
             return seen;
         }
@@ -282,8 +285,8 @@ public class TimeoutNoteTest {
 
     /**
      * Where the game stands is read at its limit, not at a look: here the game waits at turn 1's upkeep until the
-     * second look, then goes on to its first main phase and waits there until its limit. The note tells that phase,
-     * with the turn and the last play as the game's thread saw them there.
+     * first look has been taken, eight seconds before its limit, then goes on to its first main phase and waits there
+     * until its limit. The note tells that phase, with the turn and the last play as the game's thread saw them there.
      */
     @Test(timeOut = 180_000)
     public void theNoteTellsWhereTheGameStoodAtItsLimit() throws Exception {
@@ -292,7 +295,7 @@ public class TimeoutNoteTest {
         AtomicReference<Stats.Play> last = new AtomicReference<>();
         runner.also = g -> {
             check.set(new GameRunnerTest.ProgressCheck(g));
-            new AtPhase(g, PhaseType.UPKEEP, () -> runner.awaitLooks(2));
+            new AtPhase(g, PhaseType.UPKEEP, () -> runner.awaitLooks(1));
             new AtPhase(g, PhaseType.MAIN1, () -> {
                 last.set(check.get().last);
                 runner.stalled();
@@ -395,12 +398,13 @@ public class TimeoutNoteTest {
 
     @DataProvider(name = "interrupts")
     public Object[][] interrupts() {
-        return new Object[][] {{"between two looks", 0L}, {"during a look", 500L}};
+        return new Object[][] {{"between two looks", 0L}, {"during a look", 1_500L}};
     }
 
     /** An interrupt of the waiting thread ends the looks and goes the way it goes before them: the game is cancelled at
      *  once, play() throws, no note is made and the slot is back. One that comes during a look, which then ends at
-     *  once, is kept for the wait after it. */
+     *  once, is kept for the wait after it. The look tells whether the interrupt came during it, so that one that came
+     *  late fails the case instead of passing it. */
     @Test(timeOut = 180_000, dataProvider = "interrupts")
     public void anInterruptEndsTheLooksAndCancelsTheGame(String when, long lookMs) throws Exception {
         CountDownLatch looking = new CountDownLatch(1);
@@ -434,6 +438,7 @@ public class TimeoutNoteTest {
         long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
         Assert.assertFalse(caller.isAlive(), "an interrupted play() returns");
         Assert.assertTrue(thrown.get() instanceof InterruptedException, when + ": " + thrown.get());
+        Assert.assertEquals(runner.interruptedInALook, lookMs > 0, when + ": a look saw the interrupt");
         Assert.assertTrue(ms < 9_000, "at once, not at the limit: " + ms + " ms");
         Assert.assertTrue(runner.looks < 5, "looks: " + runner.looks);
         Assert.assertEquals(runner.notes, 0);
