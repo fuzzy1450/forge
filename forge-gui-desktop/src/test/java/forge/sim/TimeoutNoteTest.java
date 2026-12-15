@@ -206,13 +206,14 @@ public class TimeoutNoteTest {
      * evaluation that waits for no other, and the job's record carries it as its error.
      *
      * <p>Its looks are five, two seconds apart, all before the cancel and over the last eight seconds before its limit,
-     * which at twelve are not the game's first eight. They take 0.9 s here, and the fourth 2.1 s, which must not move
-     * the limit: were each wait counted from the look before it, the last look would come nearly five seconds late. The
-     * fourth outlasts the moment of the last, which then comes at once, where Thread.join(0) would wait for ever.
+     * which at twelve are not the game's first eight. The first takes 0.9 s here and the second 2.1 s, which must not
+     * move the limit: were each wait counted from the look before it, the last look would come three seconds late. The
+     * second outlasts the moment of the third, which then comes at once, where Thread.join(0) would wait for ever. The
+     * others take no time, so the wait for the last runs to the limit: the game is owed the whole of it.
      */
     @Test(timeOut = 180_000)
     public void aParkedGameIsToldByItsNote() throws Exception {
-        Watched runner = new Watched(900, 900, 900, 2_100, 900);
+        Watched runner = new Watched(900, 2_100, 0);
         AtomicReference<GameRunnerTest.ProgressCheck> check = new AtomicReference<>();
         runner.also = g -> {
             check.set(new GameRunnerTest.ProgressCheck(g));
@@ -279,13 +280,41 @@ public class TimeoutNoteTest {
         assertTimeout(runner, r);
     }
 
+    /**
+     * Where the game stands is read at its limit, not at a look: here the game waits at turn 1's upkeep until the
+     * second look, then goes on to its first main phase and waits there until its limit. The note tells that phase,
+     * with the turn and the last play as the game's thread saw them there.
+     */
+    @Test(timeOut = 180_000)
+    public void theNoteTellsWhereTheGameStoodAtItsLimit() throws Exception {
+        Watched runner = new Watched(0);
+        AtomicReference<GameRunnerTest.ProgressCheck> check = new AtomicReference<>();
+        AtomicReference<Stats.Play> last = new AtomicReference<>();
+        runner.also = g -> {
+            check.set(new GameRunnerTest.ProgressCheck(g));
+            new AtPhase(g, PhaseType.UPKEEP, () -> runner.awaitLooks(2));
+            new AtPhase(g, PhaseType.MAIN1, () -> {
+                last.set(check.get().last);
+                runner.stalled();
+            });
+        };
+        GameResult r = runner.play(GameRunnerTest.spec(7_000_003L, 10));
+        Map<String, String> note = pairs(r.error());
+        Assert.assertEquals(note.get("turn"), "1", r.error());
+        Assert.assertEquals(note.get("seat"), String.valueOf(r.firstSeat()), r.error());
+        Assert.assertEquals(note.get("phase"), "MAIN1", r.error());
+        Assert.assertEquals(note.get("last_kind"), last.get() == null ? null : last.get().kind(), r.error());
+        Assert.assertTrue(check.get().wrong.isEmpty(), check.get().wrong.toString());
+        assertTimeout(runner, r);
+    }
+
     @DataProvider(name = "failures")
     public Object[][] failures() {
         return new Object[][] {{"a look before the limit", 10}, {"the look at the limit", 1}, {"the note", 1}};
     }
 
-    /** A look or a note that throws costs the note alone: the Timeout is recorded as it always was, with a null error,
-     *  and the runner's log says why. */
+    /** A look or a note that throws costs the note alone: the Timeout is recorded as it always was, at its limit and
+     *  with a null error, and the runner's log says why in one line, for once a look has failed no note is tried. */
     @Test(timeOut = 180_000, dataProvider = "failures")
     public void aFailureLeavesTheNoteOutAndTheRecordAsItWas(String what, int limit) throws Exception {
         Watched runner = new Watched(0) {
@@ -323,8 +352,11 @@ public class TimeoutNoteTest {
         Assert.assertNull(rec.get("error"));
         Assert.assertEquals(rec.get("end_reason"), "Timeout");
         Assert.assertTrue(limit == 10 || runner.looks == 1, "one look under a ten second limit: " + runner.looks);
+        Assert.assertTrue(runner.result.ms() >= limit * 1_000L - 100, "the limit is waited out: " + runner.result.ms());
         Assert.assertTrue(log.contains("GameRunner: no timeout note for the game with seed 7000003: "
                 + "java.lang.IllegalStateException: thrown by " + what), log);
+        Assert.assertEquals(log.lines().filter(line -> line.startsWith("GameRunner: no timeout note")).count(), 1L,
+                "the log says why once: " + log);
         assertTimeout(runner, runner.result);
     }
 
@@ -361,11 +393,24 @@ public class TimeoutNoteTest {
         throw new AssertionError("no other player");
     }
 
-    /** An interrupt of the waiting thread between two looks ends them and goes the way it goes before them: the game is
-     *  cancelled at once, play() throws, no note is made and the slot is back. */
-    @Test(timeOut = 180_000)
-    public void anInterruptEndsTheLooksAndCancelsTheGame() throws Exception {
-        Watched runner = new Watched(0);
+    @DataProvider(name = "interrupts")
+    public Object[][] interrupts() {
+        return new Object[][] {{"between two looks", 0L}, {"during a look", 500L}};
+    }
+
+    /** An interrupt of the waiting thread ends the looks and goes the way it goes before them: the game is cancelled at
+     *  once, play() throws, no note is made and the slot is back. One that comes during a look, which then ends at
+     *  once, is kept for the wait after it. */
+    @Test(timeOut = 180_000, dataProvider = "interrupts")
+    public void anInterruptEndsTheLooksAndCancelsTheGame(String when, long lookMs) throws Exception {
+        CountDownLatch looking = new CountDownLatch(1);
+        Watched runner = new Watched(lookMs) {
+            @Override
+            Look look(Thread game, SimScope scope, FlatMcGame.Progress search) {
+                looking.countDown();
+                return super.look(game, scope, search);
+            }
+        };
         runner.also = g -> runner.stalled();
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         Thread caller = new Thread(() -> {
@@ -377,15 +422,18 @@ public class TimeoutNoteTest {
         }, "play-caller");
         long start = System.nanoTime();
         caller.start();
-        while (runner.looks < 1 && caller.isAlive()) {
-            Thread.sleep(5);
+        Assert.assertTrue(looking.await(60, TimeUnit.SECONDS), "a look began");
+        if (lookMs == 0) {
+            while (runner.looks < 1 && caller.isAlive()) {
+                Thread.sleep(5);
+            }
+            Thread.sleep(200);                                        // between two looks, two seconds apart
         }
-        Thread.sleep(200);                                            // between two looks, two seconds apart
         caller.interrupt();
         caller.join(60_000);
         long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
         Assert.assertFalse(caller.isAlive(), "an interrupted play() returns");
-        Assert.assertTrue(thrown.get() instanceof InterruptedException, String.valueOf(thrown.get()));
+        Assert.assertTrue(thrown.get() instanceof InterruptedException, when + ": " + thrown.get());
         Assert.assertTrue(ms < 9_000, "at once, not at the limit: " + ms + " ms");
         Assert.assertTrue(runner.looks < 5, "looks: " + runner.looks);
         Assert.assertEquals(runner.notes, 0);

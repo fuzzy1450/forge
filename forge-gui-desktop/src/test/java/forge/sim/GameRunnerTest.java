@@ -110,15 +110,30 @@ public class GameRunnerTest {
 
     /** A source of this package, its comments stripped. */
     private static String code(String file) throws java.io.IOException {
-        return new String(java.nio.file.Files.readAllBytes(Paths.get("src", "main", "java", "forge", "sim", file)),
-                StandardCharsets.UTF_8).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\\n]*", "");
+        return code(Paths.get("src", "main", "java", "forge", "sim", file));
+    }
+
+    /** A source file, its comments stripped. */
+    private static String code(Path file) throws java.io.IOException {
+        return new String(java.nio.file.Files.readAllBytes(file), StandardCharsets.UTF_8)
+                .replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\\n]*", "");
+    }
+
+    /** {@code text} from {@code from} to the first {@code to} after it. */
+    private static String part(String text, String from, String to) {
+        final int start = text.indexOf(from);
+        final int end = text.indexOf(to, start);
+        Assert.assertTrue(start >= 0 && end > start, "the source has" + from);
+        return text.substring(start, end);
     }
 
     /**
      * Until it has cancelled a game, the thread that waits for it touches nothing the game's thread owns: a lookup in
      * the scope's maps or in a tally can resize them under a game that may still finish, and no run would show it for
      * certain. A source check too, then: of play() from the game's start to its cancel, of what it calls there for a
-     * timeout's note, and of TimeoutNote.
+     * timeout's note, and of TimeoutNote. Of the game's search state it asks for the progress alone, through
+     * searchProgress(), and FlatMcGame hands out the value the game's thread published, not one it puts together from
+     * the fields that thread is writing.
      */
     @Test
     public void theWaitingThreadTouchesNothingTheGamesThreadOwns() throws java.io.IOException {
@@ -126,14 +141,22 @@ public class GameRunnerTest {
         final StringBuilder waiting = new StringBuilder(code("TimeoutNote.java"));
         for (final String[] part : new String[][] {{" t.start();", " scope.cancel();"}, {" look(Thread ", "\n    }"},
                 {" timeoutNote(Stats", "\n    }"}, {" searchProgress() {", "\n        }"}}) {
-            final int from = runner.indexOf(part[0]);
-            final int to = runner.indexOf(part[1], from);
-            Assert.assertTrue(from >= 0 && to > from, "GameRunner has" + part[0]);
-            waiting.append(runner, from, to);
+            waiting.append(part(runner, part[0], part[1]));
         }
         final List<String> owned = waiting.toString().lines()
-                .filter(line -> line.matches(".*(\\b(peek|scratch|tally|Game)\\b|\\.game\\b).*")).toList();
+                .filter(line -> line.matches(".*(\\b(peek|scratch|tally|Game)\\b|\\.(game|flatMc)\\b).*")).toList();
         Assert.assertTrue(owned.isEmpty(), "the waiting thread reads what the game's thread owns: " + owned);
+        final String search = part(runner, " searchProgress() {", "\n        }");
+        final java.util.regex.Matcher call = java.util.regex.Pattern.compile("\\.(\\w+)\\(").matcher(search);
+        final List<String> calls = new ArrayList<>();
+        while (call.find()) {
+            calls.add(call.group(1));
+        }
+        Assert.assertEquals(calls, List.of("progress"), search);
+        final String state = code(Paths.get("..", "forge-ai", "src", "main", "java", "forge", "ai", "simulation",
+                "FlatMcGame.java"));
+        Assert.assertEquals(part(state, " Progress progress() {", "\n    }").replaceAll("\\s+", " ").trim(),
+                "Progress progress() { return progress;");
     }
 
     static GameSpec spec(long seed, int timeoutSeconds) {
