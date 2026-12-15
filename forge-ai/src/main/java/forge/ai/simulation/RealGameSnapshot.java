@@ -25,8 +25,8 @@ import forge.game.zone.ZoneType;
  * What a rollout must leave as it found it in the real game it copies (MTG_DeckMaker's tools/combo-ai/flat-mc/SPEC.md,
  * section 4.6, and docs/superpowers/specs/2026-12-13-rollout-guards-design.md):
  * <ul>
- * <li>the game's timestamp, next card id, stack size, phase, turn and active player, whether it is over, its monarch,
- * its initiative, and day or night;
+ * <li>the game's registered players, timestamp, next card id, stack size, phase, turn and active player, whether it is
+ * over, its monarch, its initiative, and day or night;
  * <li>each registered player's floating mana, life, counters and outcome, how often it was damaged this turn, and its
  * lands played and spells cast this turn;
  * <li>the cards, in order, of each player's zones over {@link Player#ALL_ZONES} and of the stack zone;

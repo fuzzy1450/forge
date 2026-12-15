@@ -69,8 +69,10 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
     }
 
     /**
-     * Each field the check reads, written after a fresh snapshot, is the field its Error names first. A card or a mana
-     * that a write needs is made before the snapshot, so that the write alone is checked.
+     * Each field the check reads, written after a fresh snapshot, is the field its Error names first: here the counts
+     * and the numbers, but for the stack's size ({@link #theMessageKeepsTheFieldsOrder}), the other zones' sizes
+     * ({@link #everyZoneIsRead}) and the registered players' ({@link #aPermanentOrAPlayerMoreOrFewerIsOneChange}). A
+     * card or a mana that a write needs is made before the snapshot, so that the write alone is checked.
      */
     @Test
     public void theCheckNamesTheFieldARolloutWrote() {
@@ -283,6 +285,18 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
             game.getNextTimestamp();
         }), WROTE + told("timestamp " + t + " -> " + (t + 1) + "; monarch none -> {ai}; {opp}'s life 20 -> 13; "
                 + "{ai}'s Library zone, card 1: {forest} -> {mountain}; {bear} tapped false -> true"));
+        at(PhaseType.MAIN1, ai);
+        final SpellAbility ping = abilityOf(put("Prodigal Sorcerer", ai, ZoneType.Battlefield));
+        ping.getTargets().add(opp);
+        final Card third = createCard("Shock", ai);
+        assertEquals(wrote(() -> {
+            game.setAge(GameStage.GameOver);
+            game.getPhaseHandler().devModeSet(PhaseType.MAIN2, ai);
+            setTurn(6);
+            game.getStackZone().add(third);
+            game.getStack().add(ping);
+        }), WROTE + "stack 0 -> 1; stack zone 2 -> 3; phase MAIN1 -> MAIN2; turn 1 -> 6; game over false -> true",
+                "an ability on the stack is told by the stack's size alone");
     }
 
     /**
@@ -301,6 +315,8 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         assertTrue(copyAi.equals(ai) && copyGiant.equals(giant), "equal to the real ones");
 
         assertEquals(wrote(() -> game.setMonarch(copyAi)), WROTE + told("monarch {ai} -> {ai} of another game"));
+        assertEquals(wrote(() -> replace(ai.getZone(ZoneType.Library), forest, copyGiant)),
+                WROTE + told("{ai}'s Library zone, card 1: {forest} -> {giant} of another game"));
         assertEquals(wrote(() -> bear.setController(copyAi, 0)),
                 WROTE + told("{bear} controller {ai} -> {ai} of another game"));
         assertEquals(wrote(() -> bear.setEntityAttachedTo(copyGiant)),
@@ -339,9 +355,10 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
                 WROTE + told("{ai}'s Battlefield zone, card 5: {bear} -> {bolt}"));
     }
 
-    /** The order of every zone of each player is read, and told as that player's and that zone's. */
+    /** The order of every zone of each player is read, and told as that player's and that zone's, and so is its size,
+     *  which alone tells a card more or fewer. */
     @Test
-    public void everyZonesOrderIsRead() {
+    public void everyZoneIsRead() {
         for (final Player p : List.of(ai, opp)) {
             for (final ZoneType z : Player.ALL_ZONES) {
                 final PlayerZone zone = p.getZone(z);
@@ -350,6 +367,8 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
                 final int at = zone.size() - 2;
                 assertEquals(wrote(() -> zone.reorder(second, at)), WROTE + p + "'s " + z.name() + " zone, card "
                         + (at + 1) + ": " + told(first) + " -> " + told(second));
+                assertEquals(wrote(() -> zone.remove(first)), WROTE + p + "'s " + z.name() + " zone " + (at + 2) + " -> "
+                        + (at + 1));
             }
         }
     }
@@ -565,6 +584,17 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
 
     private static String told(final Card c) {
         return c.getPaperCard().getName() + " (" + c.getId() + ")";
+    }
+
+    /** {@code c}'s activated ability, the seat's. */
+    private SpellAbility abilityOf(final Card c) {
+        for (final SpellAbility sa : c.getSpellAbilities()) {
+            if (sa.isActivatedAbility()) {
+                sa.setActivatingPlayer(ai);
+                return sa;
+            }
+        }
+        throw new AssertionError(c + " has no activated ability");
     }
 
     private static Object[] write(final String told, final Runnable write) {
