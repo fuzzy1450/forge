@@ -69498,6 +69498,28 @@ public class SpecialCardAi {
         }
     }
 
+    // Turf War (dead-card batch 6, row 9): the name its canPlayAndPayForFace floor compares, and the ETB-disabled test
+    // checkETBEffectsPreparedCard makes before its dry run (a private copy of ThreefoldThunderhulk.triggerDisabled, so
+    // this row stands if that class changes or is reverted alone). Reads only.
+    public static class TurfWar {
+        public static final String NAME = "Turf War";
+
+        public static boolean triggerDisabled(final Card host) {
+            for (final Trigger tr : host.getTriggers()) {
+                if (tr.getMode() != TriggerType.ChangesZone
+                        || !ZoneType.Battlefield.toString().equals(tr.getParam("Destination"))) {
+                    continue;
+                }
+                final Map<forge.game.ability.AbilityKey, Object> runParams = forge.game.ability.AbilityKey.mapFromCard(tr.getHostCard());
+                runParams.put(forge.game.ability.AbilityKey.Destination, ZoneType.Battlefield.name());
+                if (forge.game.staticability.StaticAbilityDisableTriggers.disabled(host.getGame(), tr, runParams)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     // Time Lord Regeneration
     // "Until end of turn, target Time Lord you control gains 'When this creature
     // dies, reveal cards until you reveal a Time Lord creature card and put it onto
