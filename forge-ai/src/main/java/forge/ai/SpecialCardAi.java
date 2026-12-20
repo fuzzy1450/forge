@@ -54989,6 +54989,8 @@ public class SpecialCardAi {
                     return SokratesAthenianTeacher.readmit(ai, sa);
                 case NomadsEnKor.NAME:                   // batch 6, row 27
                     return NomadsEnKor.readmit(ai, sa);
+                case RoarOfChallenge.NAME:               // batch 6, row 18
+                    return RoarOfChallenge.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -56802,6 +56804,343 @@ public class SpecialCardAi {
                 }
             }
             return false;
+        }
+    }
+
+    // Roar of Challenge (dead-card batch 6, row 18; Fynn Is Fun 03c09389, Fynn, the Fangbearer)
+    // "All creatures able to block target creature this turn do so. Ferocious: that creature gains indestructible until
+    // end of turn if you control a creature with power 4 or greater." {2}{G} sorcery, AI:RemoveDeck:All (upstream's
+    // hint, kept). Under Flat MC the hint made it a play for the rollouts alone and discovery never offers a Pump
+    // sorcery; the stock PumpAi targeting has no branch for the lure keyword, and nothing in the stock attack
+    // declaration reads it. One window: our own Main 1, empty stack, one opponent (a pod refuses: picking a defender
+    // among several would draw a random number), a crack-back short of our life, no attack cap, and a creature of ours
+    // that may attack (no attack cost, no Breath of Fury on it) whose forced blocks favour it (outcome: every opposing
+    // creature able to block it blocks it, first strike, double strike, protection and prevention counted): it
+    // survives and kills a blocker or frees another attacker (rank 2), or it has deathtouch, dies, and kills
+    // MIN_DEATHTOUCH_KILLS blockers worth more than it beyond the cheapest (rank 1). Routes: RemoveDeckFilter.readmit
+    // (readmit), PumpAi.checkApiLogic for our hand cast (consider: the target), AiController.declareAttackers
+    // (steerAttack: the lured creature and the attackers the lure frees attack). Reads only, draws nothing;
+    // affordability is G1.
+    public static class RoarOfChallenge {
+        public static final String NAME = "Roar of Challenge";
+        public static final String LURE = "All creatures able to block CARDNAME do so.";
+        static final int FEROCIOUS_POWER = 4;      // the script's Creature.YouCtrl+powerGE4
+        static final int MIN_DEATHTOUCH_KILLS = 2;  // a deathtouch target that may die trades for two blockers or more
+
+        // what the forced blocks do to a target: rank 2, 1 or 0 (not a pick), its kills
+        static final class Outcome {
+            final int rank;
+            final int kills;
+
+            Outcome(final int rank, final int kills) {
+                this.rank = rank;
+                this.kills = kills;
+            }
+        }
+
+        static final Outcome NONE = new Outcome(0, 0);
+
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && sa.isSpell() && !sa.isCastFromPlayEffect() && NAME.equals(paperName(host))
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner());
+        }
+
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            return isOwnHandCast(ai, sa) && inWindow(ai) && CommanderCastCeiling.affordable(ai, sa) && pick(ai) != null;
+        }
+
+        // PumpAi.checkApiLogic's name gate (it has matched isOwnHandCast)
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            sa.resetTargets();
+            if (!inWindow(ai)) {
+                return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+            }
+            if (!CommanderCastCeiling.affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            final Card target = pick(ai);
+            if (target == null) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (!sa.canTarget(target)) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            sa.getTargets().add(target);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        static boolean inWindow(final Player ai) {
+            final Game game = ai.getGame();
+            return game.getPhaseHandler().is(PhaseType.MAIN1, ai) && game.getStack().isEmpty();
+        }
+
+        // the creature to lure with, or null. Rank 2: it survives the forced blocks and kills one or frees another
+        // attacker; rank 1: deathtouch, kills MIN_DEATHTOUCH_KILLS or more worth more than it, dies. Ties: more kills,
+        // then the better creature (evaluateCreature). Two-seat only: with several opponents it answers null (no
+        // defender chooser, which draws a random number in a pod: AiAttackController.choosePreferredDefenderPlayer)
+        public static Card pick(final Player ai) {
+            final PlayerCollection opps = ai.getOpponents();
+            if (opps.size() != 1) {
+                return null;
+            }
+            final Player opp = opps.getFirst();
+            final Game game = ai.getGame();
+            if (!crackBackSafe(ai) || attackCapped(game, opp)) {
+                return null;
+            }
+            boolean ferocious = false;
+            for (final Card c : ai.getCreaturesInPlay()) {
+                if (c.getNetPower() >= FEROCIOUS_POWER) {
+                    ferocious = true;
+                    break;
+                }
+            }
+            Card best = null;
+            int bestRank = 0;
+            int bestKills = -1;
+            int bestValue = Integer.MIN_VALUE;
+            for (final Card t : ai.getCreaturesInPlay()) {
+                if (!mayAttack(game, t, opp)) {
+                    continue;
+                }
+                final Outcome o = outcome(ai, opp, t, ferocious);
+                if (o.rank == 0) {
+                    continue;
+                }
+                final int value = ComputerUtilCard.evaluateCreature(t);
+                if (o.rank > bestRank
+                        || o.rank == bestRank && (o.kills > bestKills || o.kills == bestKills && value > bestValue)) {
+                    best = t;
+                    bestRank = o.rank;
+                    bestKills = o.kills;
+                    bestValue = value;
+                }
+            }
+            return best;
+        }
+
+        // Every opposing creature able to block t blocks it (the lure). First strike step, then the regular step.
+        // Conservative on our side: the regular damage counts every regular blocker, even one t's first-strike damage
+        // would kill first. Ferocious: the indestructible Roar grants at resolution, predicted at the cast; the
+        // declaration passes false (it reads the granted keyword instead).
+        static Outcome outcome(final Player ai, final Player opp, final Card t, final boolean ferocious) {
+            final List<Card> blockers = new ArrayList<>();
+            for (final Card b : opp.getCreaturesInPlay()) {
+                if (CombatUtil.canBlock(t, b)) {
+                    blockers.add(b);
+                }
+            }
+            // no blocker, or a number of blockers t may not be blocked by (menace, "can't be blocked by more than")
+            if (blockers.isEmpty() || !CombatUtil.canAttackerBeBlockedWithAmount(t, blockers.size(), opp)) {
+                return NONE;
+            }
+            final boolean indestructible = ferocious || t.hasKeyword(Keyword.INDESTRUCTIBLE);
+            final int toKill = ComputerUtilCombat.getDamageToKill(t, false);
+            final int toughness = t.getNetToughness();
+            int first = 0, firstWither = 0, total = 0, totalWither = 0;
+            boolean deathtouchFirst = false, deathtouchAny = false;
+            for (final Card b : blockers) {
+                final int hit = ComputerUtilCombat.predictDamageTo(t, Math.max(0, b.getNetCombatDamage()), b, true);
+                if (hit <= 0) {
+                    continue;
+                }
+                final boolean fs = b.hasFirstStrike() || b.hasDoubleStrike();
+                final int bStrikes = (fs ? 1 : 0) + (b.hasSecondStrike() ? 1 : 0);   // double strike: 2
+                final boolean dt = b.hasKeyword(Keyword.DEATHTOUCH);
+                final boolean wither = b.isWitherDamage();                           // wither or infect
+                if (fs) {
+                    first += hit;
+                    firstWither += wither ? hit : 0;
+                    deathtouchFirst |= dt;
+                }
+                total += hit * bStrikes;
+                totalWither += wither ? hit * bStrikes : 0;
+                deathtouchAny |= dt;
+            }
+            final boolean deadAfterFirst = indestructible ? firstWither >= toughness
+                    : first >= toKill || deathtouchFirst;
+            final boolean survives = indestructible ? totalWither < toughness : total < toKill && !deathtouchAny;
+            final boolean firstStriker = t.hasFirstStrike() || t.hasDoubleStrike();
+            // t's strikes: its first-strike damage is simultaneous with the blockers'; its regular damage needs it alive
+            final int strikes = (firstStriker ? 1 : 0) + (t.hasSecondStrike() && !deadAfterFirst ? 1 : 0);
+            final int power = t.getNetCombatDamage();
+            final boolean deathtouch = t.hasKeyword(Keyword.DEATHTOUCH);
+            final List<Card> killable = new ArrayList<>();
+            for (final Card b : blockers) {
+                if (b.hasKeyword(Keyword.INDESTRUCTIBLE) || b.getCounters(CounterEnumType.SHIELD) > 0
+                        || b.getShieldCount() > 0 && b.canBeShielded()) {
+                    continue;
+                }
+                if (ComputerUtilCombat.predictDamageTo(b, power, t, true) < need(b, deathtouch)) {
+                    continue;                       // protection, prevention: t cannot deal it lethal damage
+                }
+                killable.add(b);
+            }
+            // cheapest need first, then the least valuable (stable): the most kills, the least worth claimed
+            killable.sort(Comparator.<Card>comparingInt(b -> need(b, deathtouch))
+                    .thenComparingInt(ComputerUtilCard::evaluateCreature));
+            int budget = power * strikes;           // double strike: two strikes; marked damage stays for the turn
+            int kills = 0, killedValue = 0, cheapest = Integer.MAX_VALUE;
+            for (final Card b : killable) {
+                final int n = need(b, deathtouch);
+                if (n > budget) {
+                    break;
+                }
+                budget -= n;
+                kills++;
+                final int v = ComputerUtilCard.evaluateCreature(b);
+                killedValue += v;
+                cheapest = Math.min(cheapest, v);
+            }
+            if (survives && (kills >= 1 || otherAttacker(ai, opp, t))) {
+                return new Outcome(2, kills);
+            }
+            // rank 1, the worth rule (skeptic F3): t and the card for the kills; every kill but the cheapest must
+            // outweigh t (the cheapest pays for the card)
+            if (!survives && deathtouch && kills >= MIN_DEATHTOUCH_KILLS
+                    && killedValue - cheapest > ComputerUtilCard.evaluateCreature(t)) {
+                return new Outcome(1, kills);
+            }
+            return NONE;
+        }
+
+        // damage one blocker needs from t: deathtouch 1, else its toughness left (at least 1)
+        static int need(final Card b, final boolean deathtouch) {
+            return deathtouch ? 1 : Math.max(1, b.getNetToughness() - b.getDamage());
+        }
+
+        // another creature of ours the lure frees to attack
+        static boolean otherAttacker(final Player ai, final Player opp, final Card t) {
+            return !freed(ai, opp, t).isEmpty();
+        }
+
+        // the lure frees another attacker (S1): a creature of ours that mayAttack, that at least one opposing creature
+        // can block, and that every such creature must block t instead (it can block t and no second creature)
+        static List<Card> freed(final Player ai, final Player opp, final Card t) {
+            final Game game = ai.getGame();
+            final List<Card> out = new ArrayList<>();
+            for (final Card c : ai.getCreaturesInPlay()) {
+                if (c == t || !mayAttack(game, c, opp)) {
+                    continue;
+                }
+                boolean blockable = false;
+                boolean free = true;
+                for (final Card b : opp.getCreaturesInPlay()) {
+                    if (!CombatUtil.canBlock(c, b)) {
+                        continue;
+                    }
+                    blockable = true;
+                    if (!CombatUtil.canBlock(t, b) || b.canBlockAny() || b.canBlockAdditional() > 0) {
+                        free = false;
+                        break;
+                    }
+                }
+                if (blockable && free) {
+                    out.add(c);
+                }
+            }
+            return out;
+        }
+
+        // a creature the picker may count and the steer may send: combat damage, can attack, no attack cost, and no
+        // Breath of Fury on it (batch 3's steer may have held that host home; S6)
+        static boolean mayAttack(final Game game, final Card c, final Player opp) {
+            return c.getNetCombatDamage() > 0 && CombatUtil.canAttack(c, opp)
+                    && CombatUtil.getAttackCost(game, c, opp) == null && !c.isEnchantedBy(BreathOfFury.NAME);
+        }
+
+        // an attack cap (Silent Arbiter, Crawlspace) could refuse the added attackers; BreathOfFury.chainBlocked's reads
+        static boolean attackCapped(final Game game, final Player opp) {
+            return StaticAbilityAttackRestrict.globalAttackRestrict(game) != null
+                    || StaticAbilityAttackRestrict.attackRestrictNum(opp) != null;
+        }
+
+        // S2: the opposing creatures able to attack us next turn (and the stolen creatures we control) total less
+        // power than our life, even unblocked. A copy of batch 3's private BreathOfFury.crackBackSafe, which its
+        // consider reads in a canPlay path; board reads only
+        static boolean crackBackSafe(final Player ai) {
+            if (ai.cantLoseForZeroOrLessLife()) {
+                return true;
+            }
+            int power = 0;
+            for (final Player o : ai.getOpponents()) {
+                for (final Card c : o.getCreaturesInPlay()) {
+                    if (CombatUtil.canAttackNextTurn(c, ai)) {
+                        power += Math.max(0, c.getNetCombatDamage());
+                    }
+                }
+            }
+            for (final Card c : ai.getCreaturesInPlay()) {
+                if (!ai.equals(c.getOwner())) {
+                    power += Math.max(0, c.getNetCombatDamage());
+                }
+            }
+            return power < ai.getLife();
+        }
+
+        // AiController.declareAttackers, our own declaration (Dead-card batch 6, row 18). Inert unless a Roar of
+        // Challenge of ours reached our graveyard this turn (one graveyard scan). Sends each creature of ours carrying
+        // the lure that the forced blocks still favour (outcome rank 1 or 2, ferocious false: a resolved Ferocious is
+        // its real indestructible now), then the attackers the lure frees; the picker's own refusals (crack-back,
+        // attack cap, attack cost, Breath of Fury host) hold here too; every add is undone if the declaration breaks.
+        // Reads only and draws nothing.
+        public static void steerAttack(final Player ai, final Combat combat) {
+            if (combat == null || !castThisTurn(ai)) {
+                return;
+            }
+            final PlayerCollection opps = ai.getOpponents();
+            if (opps.size() != 1) {
+                return;
+            }
+            final Player opp = opps.getFirst();
+            final Game game = ai.getGame();
+            if (!crackBackSafe(ai) || attackCapped(game, opp)) {
+                return;
+            }
+            for (final Card t : ai.getCreaturesInPlay()) {
+                if (!t.hasStartOfKeyword(LURE) || t.isEnchantedBy(BreathOfFury.NAME)
+                        || outcome(ai, opp, t, false).rank == 0) {
+                    continue;
+                }
+                if (!combat.isAttacking(t)) {
+                    if (!mayAttack(game, t, opp)) {
+                        continue;
+                    }
+                    send(combat, t, opp);
+                }
+                if (combat.isAttacking(t)) {
+                    for (final Card c : freed(ai, opp, t)) {
+                        if (!combat.isAttacking(c)) {
+                            send(combat, c, opp);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void send(final Combat combat, final Card c, final Player opp) {
+            combat.addAttacker(c, opp);
+            if (!CombatUtil.validateAttackers(combat)) {
+                combat.removeFromCombat(c);
+            }
+        }
+
+        // a Roar of Challenge we own put into our graveyard this turn (a resolved cast); survives the game copier,
+        // which keeps turnInZone, where the stack's cast list is not copied
+        static boolean castThisTurn(final Player ai) {
+            final int turn = ai.getGame().getPhaseHandler().getTurn();
+            for (final Card c : ai.getCardsIn(ZoneType.Graveyard)) {
+                if (NAME.equals(paperName(c)) && ai.equals(c.getOwner()) && c.getTurnInZone() == turn) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static String paperName(final Card host) {
+            final forge.card.CardRules rules = host.getRules();
+            return rules == null ? null : rules.getName();
         }
     }
 

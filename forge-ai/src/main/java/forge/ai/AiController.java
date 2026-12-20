@@ -2933,6 +2933,13 @@ public class AiController {
             SpecialCardAi.BreathOfFury.steerAttack(attacker, combat);
         }
 
+        // Roar of Challenge (dead-card batch 6, row 18): the creature it lured attacks, with the attackers the lure
+        // frees, when the forced blocks still favour it (SpecialCardAi.RoarOfChallenge.steerAttack). Inert unless our
+        // Roar reached our graveyard this turn. After Breath of Fury's steer; it never sends a Breath of Fury host.
+        if (attacker.equals(player)) {
+            SpecialCardAi.RoarOfChallenge.steerAttack(attacker, combat);
+        }
+
         // Per CR 508.1d, the decision to pay attack costs (e.g. Propaganda)
         // is made at declaration time. Remove attackers the AI can't pay for.
         // Correctness-critical and cheap, so it also runs when the deadline fired (outside the armed region).
