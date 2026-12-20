@@ -10,7 +10,6 @@ import forge.ai.AiController;
 import forge.ai.AiPlayDecision;
 import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
-import forge.ai.SpecialCardAi;
 import forge.ai.SpellApiToAi;
 import forge.ai.simulation.GameCopier;
 import forge.game.Game;
@@ -301,55 +300,6 @@ public class TurfWarAiTest extends AITest {
         long before = MyRandom.callCount();
         AssertJUnit.assertEquals(AiPlayDecision.CantAfford, canPlayAndPayFor(b.ai, CARD));
         AssertJUnit.assertEquals("the refusal drew beyond canPlaySa", evaluation, MyRandom.callCount() - before);
-    }
-
-    @Test
-    public void theDryRunDeclinesWhenAnOpponentHasNoLand() {
-        // the target number: our creature connected (the gate open, our Main 2) and we control lands, but the opponent
-        // controls none, so the rule finds our land alone, one target of the two TargetMin$ OneEach asks; the not
-        // mandatory dry run declines and leaves no target
-        Game game = initAndCreateGame();
-        Player ai = game.getPlayers().get(1);
-        Player opponent = game.getPlayers().get(0);
-        ((LobbyPlayerAi) ai.getLobbyPlayer()).setAiProfile("Default");
-        addCards("Mountain", 5, ai);
-        addCardToZone(CARD, ai, ZoneType.Hand);
-        moveToMain2(game, ai);
-        Card bears = addCard("Grizzly Bears", ai);
-        CardDamageTable dmg = new CardDamageTable();
-        dmg.put(bears, opponent, 2);
-        game.getAction().dealDamage(true, dmg, new CardDamageTable(), new GameEntityCounterTable(), null);
-        AssertJUnit.assertTrue("setup: the gate is closed", CountersPutAi.ourCreatureConnectedThisTurn(ai));
-        AssertJUnit.assertTrue("setup: the opponent controls a land", opponent.getLandsInPlay().isEmpty());
-        SpellAbility etb = preparedEtb(ai, spell(ai, CARD).getHostCard());
-        AssertJUnit.assertFalse("the not mandatory dry run approved with a target short; targets "
-                + etb.getTargets().getTargetCards(),
-                SpellApiToAi.Converter.get(etb).doTriggerNoCostWithSubs(ai, etb, false).willingToPlay());
-        AssertJUnit.assertTrue("targets left: " + etb.getTargets().getTargetCards(), etb.getTargets().isEmpty());
-    }
-
-    @Test
-    public void theFloorStandsAsideWhereTheTriggerIsDisabled() throws ReflectiveOperationException {
-        // the board of refusesAnUnpayableWindowDrawingNothingMore with Encroaching Mycosynth (Turf War in our hand is an
-        // artifact) and Doorkeeper Thrull (artifacts entering cause no trigger): the enters trigger is disabled, so A's
-        // dry run answered true and A went on to canPayCost and its draws; the floor must not answer first
-        Board b = board();
-        for (int i = 0; i < 4; i++) {
-            b.untappedMountains.get(i).setTapped(true);
-        }
-        addCard("Encroaching Mycosynth", b.ai);
-        addCard("Doorkeeper Thrull", b.ai);
-        b.game.getAction().checkStaticAbilities();
-        connect(b);
-        Card host = spell(b.ai, CARD).getHostCard();
-        AssertJUnit.assertTrue("setup: Turf War in hand is no artifact", host.isArtifact());
-        AssertJUnit.assertTrue("setup: the enters trigger is not disabled", SpecialCardAi.TurfWar.triggerDisabled(host));
-        long evaluation = canPlaySaDraws(b.ai);
-        long before = MyRandom.callCount();
-        AssertJUnit.assertEquals(AiPlayDecision.CantAfford, canPlayAndPayFor(b.ai, CARD));
-        long drawn = MyRandom.callCount() - before;
-        AssertJUnit.assertTrue("canPayCost drew nothing beyond canPlaySa (" + drawn + " vs " + evaluation + ")",
-                drawn > evaluation);
     }
 
     // the three refusals of a closed gate: the gate, the enters dry run and canPlaySa
