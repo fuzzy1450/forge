@@ -104,11 +104,14 @@ public class SurePickFailedCastTest extends AITest {
         final List<SpellAbility> after = brains(ai).chooseSpellAbilityToPlay();
         AssertJUnit.assertFalse("an untap the stack refused this turn is the AI's choice again: " + after,
                 picks(after, key, ApiType.Untap));
-        // upstream's filter took the failed untap out of the candidates before the vault path was asked, so the path's
-        // refusal was not reached for it; asked directly, the refusal refuses the failed pick and clears its aim
-        AssertJUnit.assertTrue("the failed untap is no candidate", brains(ai).isFailedCast(untap));
+        // In the game flow upstream's filter took the failed untap out of the candidates before the vault path was
+        // asked, so the path's refusal was not reached for it and the untap keeps the aim of its failed cast for the
+        // rest of the turn: no list holds it while it is remembered as failed, and VaultLoop.sureCast resets the
+        // targets before it aims again.
+        AssertJUnit.assertTrue("the untap is remembered as failed", brains(ai).isFailedCast(untap));
+        // The refusal itself, called directly here: it refuses a failed pick and clears its aim.
         AssertJUnit.assertTrue("the refusal refuses the failed untap", refusedSurePick(ai, untap));
-        AssertJUnit.assertTrue("the refused untap is still aimed: " + untap.getTargets(), untap.getTargets().isEmpty());
+        AssertJUnit.assertTrue("the refusal left the untap aimed: " + untap.getTargets(), untap.getTargets().isEmpty());
     }
 
     private static boolean assemblyApproved(final Player ai, final SpellAbility sa)
