@@ -18,6 +18,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import com.google.common.eventbus.Subscribe;
 
@@ -42,8 +43,13 @@ import forge.game.GameRules;
 import forge.game.GameType;
 import forge.game.Match;
 import forge.game.card.Card;
+import forge.game.card.CardView;
 import forge.game.event.GameEventGameStarted;
+import forge.game.event.GameEventLandPlayed;
+import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.event.GameEventTurnBegan;
+import forge.game.event.GameEventTurnPhase;
+import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.player.PlayerView;
 import forge.game.player.RegisteredPlayer;
@@ -73,7 +79,9 @@ public class GameRunner {
 
     public record GameSpec(long seed, int timeoutSeconds, List<SeatSpec> seats) { }
 
-    /** {@code violations}: the unbound accesses strict mode refused anywhere in this process while the game played
+    /** {@code error}: what ended an Error; for a Timeout its note ({@link TimeoutNote}), null when that could not be
+     *  made; null for any other game. The note tells the machine's time, so it is not in the digest lines.
+     *  <p>{@code violations}: the unbound accesses strict mode refused anywhere in this process while the game played
      *  ({@link SimScope#VIOLATIONS}), 0 normally. A refusal happens on a thread bound to no game, so a game that played
      *  beside another can carry that one's count too. Never part of the digest.
      *  <p>{@code flatMc}: for a finished game in which some seat's word names a Flat MC seat (the default word's full
@@ -301,14 +309,30 @@ public class GameRunner {
             long violationsAtStart = SimScope.VIOLATIONS.get();
             long t0 = System.currentTimeMillis();
             t.start();
+            // read once: the looks on the way to the limit do not move it
+            long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(spec.timeoutSeconds());
+            List<TimeoutNote.Look> looks = new ArrayList<>();
             boolean interrupted = false;
             try {
-                t.join(TimeUnit.SECONDS.toMillis(spec.timeoutSeconds()));
+                for (int left = TimeoutNote.looksBefore(spec.timeoutSeconds()); left >= 0; left--) {
+                    long next = limit - TimeUnit.SECONDS.toNanos(left * TimeoutNote.LOOK_EVERY_S);
+                    // when next is past this returns at once, where Thread.join(0) would wait for ever
+                    TimeUnit.NANOSECONDS.timedJoin(t, next - System.nanoTime());
+                    if (left > 0 && t.isAlive()) {
+                        looks.add(noteStep(spec, () -> look(t, scope, body.searchProgress())));
+                    }
+                }
             } catch (InterruptedException ie) {
                 interrupted = true;                                  // a cancellation request: cancel the game below, then report it
             }
             boolean timedOut = t.isAlive();
+            String note = null;
             if (timedOut) {
+                if (!interrupted) {                                  // before the cancel, which unwinds the game
+                    looks.add(noteStep(spec, () -> look(t, scope, body.searchProgress())));
+                    note = looks.contains(null) ? null
+                            : noteStep(spec, () -> timeoutNote(body.stats.progress, body.searchProgress(), looks));
+                }
                 scope.cancel();                                      // every draw, id request, AI check() and trigger run now throws GameAbandoned
                 Game g = body.game;
                 if (g != null) {
@@ -329,7 +353,8 @@ public class GameRunner {
                 Thread.currentThread().interrupt();
                 throw new InterruptedException("interrupted while waiting for the game with seed " + spec.seed());
             }
-            return body.result(timedOut, System.currentTimeMillis() - t0, SimScope.VIOLATIONS.get() - violationsAtStart);
+            return body.result(timedOut, note, System.currentTimeMillis() - t0,
+                    SimScope.VIOLATIONS.get() - violationsAtStart);
         } finally {
             freeSlots.add(slot);                                     // capacity is guaranteed; unlike put, add cannot throw on a pending interrupt
         }
@@ -338,6 +363,27 @@ public class GameRunner {
     /** Plays one game and returns its result: {@link #play(GameSpec, Consumer)} with no observer. */
     public GameResult play(GameSpec spec) throws InterruptedException {
         return play(spec, g -> { });
+    }
+
+    /** What {@code step} of a game's timeout note answers, or null when it throws, which costs the game its note and
+     *  nothing else: out of {@link #play}, the exception would give the slot back under a game nobody has cancelled. */
+    private static <T> T noteStep(GameSpec spec, Supplier<T> step) {
+        try {
+            return step.get();
+        } catch (RuntimeException e) {
+            System.err.println("GameRunner: no timeout note for the game with seed " + spec.seed() + ": " + e);
+            return null;
+        }
+    }
+
+    /** One look at a game near its limit: an instance method only for a test to slow it or make it throw. */
+    TimeoutNote.Look look(Thread game, SimScope scope, FlatMcGame.Progress search) {
+        return TimeoutNote.look(game, scope.adoptedThreads(), search);
+    }
+
+    /** The note on a game at its limit: an instance method only for a test to make it throw. */
+    String timeoutNote(Stats.Progress game, FlatMcGame.Progress search, List<TimeoutNote.Look> looks) {
+        return TimeoutNote.text(game, search, looks, System.nanoTime());
     }
 
     /** Joins for at most {@code ms} whatever the caller's interrupt status: an interrupt is remembered, not acted on,
@@ -528,11 +574,28 @@ public class GameRunner {
 
     // ------------------------------------------------------------------ one game
 
-    /** First seat and turn count from the game's own events, delivered on the game's own thread
-     *  (the event bus is synchronous). Public because Guava's EventBus needs to see the methods. */
+    /** First seat, turn count and where the game stands, from the game's own events, delivered on the game's own
+     *  thread (the event bus is synchronous), which publishes them here for the thread that waits for the game and must
+     *  not read it. Public because Guava's EventBus needs to see the methods. */
     public static final class Stats {
+        /** A turn: its number, whose it is, when it began ({@link System#nanoTime()}) and each seat's permanents
+         *  then. */
+        record Turn(int number, Integer seat, long began, List<Integer> permanents) { }
+
+        /** What was put on the stack, a {@code spell}, an {@code ability} or a {@code trigger}, or a {@code land}
+         *  played: by which seat, and the name of its card, empty for a face-down one. */
+        record Play(String kind, Integer seat, String card) { }
+
+        /** Where a game stands: its turn, its phase and its last play. A part is null until there is one, the phase
+         *  from a turn's beginning until its first. */
+        record Progress(Turn turn, PhaseType phase, Play last) { }
+
         volatile Integer firstSeat;
         volatile int turn;
+        /** Replaced whole, so that a reader on another thread sees one moment of the game. */
+        volatile Progress progress = new Progress(null, null, null);
+        /** The game the events are of, for the handlers alone: only the game's thread runs them. */
+        Game game;
 
         @Subscribe
         public void onStarted(GameEventGameStarted ev) {
@@ -543,6 +606,37 @@ public class GameRunner {
         @Subscribe
         public void onTurn(GameEventTurnBegan ev) {
             turn = ev.turnNumber();
+            List<Integer> permanents = new ArrayList<>();                // in seat order, as the players registered
+            for (Player p : game.getRegisteredPlayers()) {
+                permanents.add(p.getZone(ZoneType.Battlefield).size());
+            }
+            Turn began = new Turn(turn, seat(ev.turnOwner()), System.nanoTime(), List.copyOf(permanents));
+            progress = new Progress(began, null, progress.last());
+        }
+
+        @Subscribe
+        public void onPhase(GameEventTurnPhase ev) {
+            progress = new Progress(progress.turn(), ev.phase(), progress.last());
+        }
+
+        @Subscribe
+        public void onCast(GameEventSpellAbilityCast ev) {
+            String kind = ev.sa().isSpell() ? "spell" : ev.si().isTrigger() ? "trigger" : "ability";
+            played(kind, ev.si().getActivatingPlayer(), ev.sa().getHostCard());
+        }
+
+        @Subscribe
+        public void onLand(GameEventLandPlayed ev) {
+            played("land", ev.player(), ev.land());
+        }
+
+        private void played(String kind, PlayerView by, CardView card) {
+            String name = card == null ? "" : card.getOracleName();      // getName would give a flavor name
+            progress = new Progress(progress.turn(), progress.phase(), new Play(kind, seat(by), name));
+        }
+
+        private static Integer seat(PlayerView p) {
+            return p == null ? null : seatOf(p.getName());
         }
     }
 
@@ -554,6 +648,9 @@ public class GameRunner {
         final Consumer<Game> atFirstTurn;
         final Stats stats = new Stats();
         volatile Game game;
+        /** The game's search state, for the thread that waits for the game to ask for its progress: to look it up in
+         *  the scope is the game's thread's alone. Null until the game is made, and where no seat searches. */
+        volatile FlatMcGame flatMc;
         volatile String error;
         volatile boolean finished;
         /** The searching seats' player ids in seat order, as {@link #applyFlatMcSeats} registered them. */
@@ -592,6 +689,8 @@ public class GameRunner {
                     g.AI_FLAT_MONTE_CARLO_MAX = false;
                     g.AI_FLAT_MONTE_CARLO_LITE = false;
                     searching = applyFlatMcSeats(g, spec.seats());    // per seat: each word naming a Flat MC seat
+                    flatMc = FlatMcGame.peek(scope);
+                    stats.game = g;
                     g.subscribeToEvents(stats);
                     game = g;
                     observer.accept(g);                               // the records' subscriber attaches here (harness-in-engine spec 3.2)
@@ -638,7 +737,13 @@ public class GameRunner {
             }
         }
 
-        GameResult result(boolean timedOut, long ms, long violations) {
+        /** How far the game's search has come, null where no seat searches: any thread may ask. */
+        FlatMcGame.Progress searchProgress() {
+            FlatMcGame st = flatMc;
+            return st == null ? null : st.progress();
+        }
+
+        GameResult result(boolean timedOut, String note, long ms, long violations) {
             Game g = game;
             if (timedOut || !finished || g == null) {
                 // Live state may still be moving (a thread past its grace) or may never have existed:
@@ -646,8 +751,8 @@ public class GameRunner {
                 String reason = timedOut ? "Timeout" : "Error";
                 String err = timedOut ? null : (error != null ? error : "game ended without finishing");
                 List<String> lines = List.of(outcomeLine(null, reason, stats.turn, stats.firstSeat, err));
-                return new GameResult(spec.seed(), null, reason, stats.turn, stats.firstSeat, timedOut, err, ms,
-                        timedOut ? "TIMEOUT" : "ERROR", lines, violations);
+                return new GameResult(spec.seed(), null, reason, stats.turn, stats.firstSeat, timedOut,
+                        timedOut ? note : err, ms, timedOut ? "TIMEOUT" : "ERROR", lines, violations);
             }
             GameOutcome out = g.getOutcome();
             Integer winner = null;

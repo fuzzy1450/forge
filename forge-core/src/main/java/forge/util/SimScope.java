@@ -21,7 +21,7 @@ import java.util.function.Supplier;
  * <p>Thread confinement: a scope is used by one game thread and, through {@link #adopting}, by a
  * child thread that runs while the game thread blocks on it, so nothing here is synchronized. The one
  * exception is the record of those child threads ({@link #adoptedThreads}), which the runner reads from
- * its own thread when a game outlives its grace.
+ * its own thread when a game nears its limit and when it outlives its grace.
  */
 public final class SimScope {
     public enum Counter { GAME, SPELL_ABILITY, STACK_INSTANCE, STATIC_ABILITY, TRIGGER, REPLACEMENT, COMBAT_VIEW }
@@ -95,8 +95,8 @@ public final class SimScope {
     }
 
     /** The threads running a task adopted from this scope right now ({@link #adopting}): a game's AI evaluation
-     *  threads, which the game thread waits on. A snapshot, safe to read from any thread. The runner names them
-     *  when a game outlives its grace. */
+     *  threads, which the game thread waits on. A snapshot, safe to read from any thread. The runner looks at them
+     *  when a game nears its limit and names them when it outlives its grace. */
     public List<Thread> adoptedThreads() {
         return List.copyOf(adopted);
     }

@@ -25,6 +25,7 @@ import forge.game.spellability.AbilityManaPart;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.staticability.StaticAbility;
+import forge.game.trigger.Trigger;
 import forge.game.trigger.TriggerType;
 import forge.game.zone.PlayerZoneBattlefield;
 import forge.game.zone.ZoneType;
@@ -237,7 +238,13 @@ public class GameCopier {
                 }
                 // The abilities of a token or a Clone are copied from the originals, targets included, and those are
                 // objects of the original game: resolving with one of them changes the real game.
-                clearTargets(sa);
+                resetChoices(sa);
+            }
+            for (Trigger trigger : c.getTriggers()) {
+                // and so was the ability a trigger holds, which the AI may have aimed
+                if (trigger.getOverridingAbility() != null) {
+                    resetChoices(trigger.getOverridingAbility());
+                }
             }
         }
 
@@ -277,6 +284,29 @@ public class GameCopier {
         }
 
         return newGame;
+    }
+
+    /**
+     * Clears what an ability was aimed at and chose in the original game: the targets of the ability, of its
+     * sub-abilities and of its other abilities (the modes of a modal ability among them), and the modes chosen for it,
+     * which are the original card's. An ability that does not target has none: its list is the original's own, and is
+     * left alone.
+     */
+    private static void resetChoices(final SpellAbility sa) {
+        for (SpellAbility part = sa; part != null; part = part.getSubAbility()) {
+            if (part.usesTargeting()) {
+                part.resetTargets();
+            }
+            part.setChosenList(null);
+            for (final SpellAbility other : part.getAdditionalAbilities().values()) {
+                resetChoices(other);
+            }
+            for (final List<? extends SpellAbility> modes : part.getAdditionalAbilityLists().values()) {
+                for (final SpellAbility mode : modes) {
+                    resetChoices(mode);
+                }
+            }
+        }
     }
 
     private void copyStack(Game origGame, Game newGame, IEntityMap map) {
@@ -360,6 +390,22 @@ public class GameCopier {
         return clone;
     }
 
+    /**
+     * The copies of cards of the original game, in their order, for a list a copied card keeps: one the copy does not
+     * hold (a token that has left the game) is left out. Asked once every zone has been copied, since a card can be
+     * copied before the cards in its lists.
+     */
+    private CardCollection copiesOf(final Iterable<Card> cards) {
+        final CardCollection copies = new CardCollection();
+        for (final Card c : cards) {
+            final Card copy = cardMap.get(c);
+            if (copy != null) {
+                copies.add(copy);
+            }
+        }
+        return copies;
+    }
+
     private void copyGameState(Game newGame, Player aiPlayer) {
         // Copied cards keep their original ids (id order is AI-visible via
         // Card.compareTo and id-keyed collections; renumbering makes forked
@@ -419,7 +465,7 @@ public class GameCopier {
                 }
             }
             if (card.getCrewedByThisTurn() != null) {
-                otherCard.setCrewedByThisTurn(card.getCrewedByThisTurn());
+                otherCard.setCrewedByThisTurn(copiesOf(card.getCrewedByThisTurn()));
             }
             if (card.getCloneOrigin() != null) {
                 otherCard.setCloneOrigin(cardMap.get(card.getCloneOrigin()));
@@ -428,7 +474,8 @@ public class GameCopier {
                 otherCard.setHaunting(cardMap.get(card.getHaunting()));
             }
             if (card.getSaddledByThisTurn() != null) {
-                otherCard.setSaddledByThisTurn(card.getSaddledByThisTurn());
+                // a list of its own: saddled again in the copy, a Mount holding the original's list would add to it
+                otherCard.setSaddledByThisTurn(copiesOf(card.getSaddledByThisTurn()));
             }
             if (card.isPaired()) {
                 otherCard.setPairedWith(cardMap.get(card.getPairedWith()));

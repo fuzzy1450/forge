@@ -36,6 +36,16 @@ public final class Reflect {
         }
     }
 
+    /** {@code target}'s field {@code field}. */
+    public static Object get(final Object target, final String field) {
+        final Field f = field(target.getClass(), field);
+        try {
+            return f.get(target);
+        } catch (final IllegalAccessException e) {
+            throw new AssertionError("cannot read " + f + ": " + e, e);
+        }
+    }
+
     /** Sets {@code target}'s field {@code field}. */
     public static void set(final Object target, final String field, final Object value) {
         put(field(target.getClass(), field), target, value);

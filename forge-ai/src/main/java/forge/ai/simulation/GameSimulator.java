@@ -435,6 +435,7 @@ public class GameSimulator {
                     && owner.equals(game.getStack().peekAbility().getActivatingPlayer())) {
                 AITimeoutTracker.check();
                 FlatMcGame.countResolution();
+                FlatMcGame.checkResolution(game); // what resolves in a Flat MC rollout must be of a copy
                 game.getStack().resolveStack();
                 game.getAction().checkStateEffects(false, allAffectedCards);
                 game.getStack().addAllTriggeredAbilitiesToStack();
@@ -465,6 +466,7 @@ public class GameSimulator {
             AITimeoutTracker.check();
             FlatMcGame.countResolution(); // inside a Flat MC rollout under a scope, it counts toward the rollout's cap
             opponent.runWithController(() -> {
+                FlatMcGame.checkResolution(game);
                 game.getStack().resolveStack();
                 game.getAction().checkStateEffects(false, allAffectedCards);
                 game.getStack().addAllTriggeredAbilitiesToStack();
@@ -491,6 +493,7 @@ public class GameSimulator {
                 AITimeoutTracker.check();
                 FlatMcGame.countResolution();
                 debugPrint("Resolving:" + game.getStack().peekAbility());
+                FlatMcGame.checkResolution(game);
 
                 // Resolve the top effect on the stack.
                 game.getStack().resolveStack();

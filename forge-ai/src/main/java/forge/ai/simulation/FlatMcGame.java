@@ -14,26 +14,34 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import forge.game.Game;
+import forge.game.GameEntity;
+import forge.game.GameObject;
+import forge.game.card.Card;
 import forge.game.player.Player;
+import forge.game.spellability.SpellAbility;
+import forge.game.spellability.TargetChoices;
 import forge.util.SimScope;
 
 /**
  * One game's Flat Monte Carlo state, kept in the scratch of the game's {@link SimScope} (MTG_DeckMaker's
  * tools/combo-ai/flat-mc/SPEC.md, sections 4.3, 4.4, 4.6 and 4.7): the counted clock, the bracket around every rollout
- * with its cap on stack resolutions and its check of the real game, one {@link Tally} per searching seat for the
- * game's record with the hash of the seat's rollouts for the game's digest, and the game's wall-clock figures.
+ * with its cap on stack resolutions and its checks of what resolves and of the real game, one {@link Tally} per
+ * searching seat for the game's record with the hash of the seat's rollouts for the game's digest, and the game's
+ * wall-clock figures.
  *
  * <p>Every clock read in {@link FlatMonteCarloPicker} goes through {@link #nanoTime()}. Under a bound scope it reads
  * this clock, which moves only when a rollout starts, by {@link #CHARGE_NANOS} each time, so the profile's decision and
  * turn budgets count rollouts, whatever the machine's speed. With no scope bound, as in the GUI, it reads the machine's
  * clock, and nothing is counted, capped, checked or hashed.
  *
- * <p>The wall-clock figures, {@link #slowestRolloutNanos()} and {@link #rolloutsOver5s()}, are the one thing here read
- * from the machine's clock, and only the game's stderr line reads them: never the tally, the hash or a decision, so a
- * machine's speed cannot reach a comparison.
+ * <p>The wall-clock figures, {@link #slowestRolloutNanos()} and {@link #rolloutsOver5s()}, and the times of
+ * {@link #progress()} are the one thing here read from the machine's clock. Only the game's stderr line and the thread
+ * that waits for the game read them: never the tally, the hash or a decision, so a machine's speed cannot reach a
+ * comparison.
  *
  * <p>Like the scope, this is used by one game thread at a time (an AI eval thread adopts the scope while the game
- * thread waits for it), so nothing here is synchronized.
+ * thread waits for it), so nothing here is synchronized. While the game plays, any other thread may read
+ * {@link #progress()} and nothing else.
  */
 public final class FlatMcGame {
     /** What one rollout costs on the counted clock: one virtual millisecond. */
@@ -184,6 +192,13 @@ public final class FlatMcGame {
         }
     }
 
+    /**
+     * How far the game's search has come: the decisions and the rollouts of every seat so far, the machine's time in
+     * the rollouts that have ended, and when the open one began, by {@link System#nanoTime()}; null while none is open.
+     */
+    public record Progress(long decisions, long rollouts, long rolloutNanos, Long openSince) {
+    }
+
     /** A rollout passed the resolution cap of its seat's word: its line is invalid (spec 4.4). */
     static final class ResolutionCapReached extends RuntimeException {
         private static final long serialVersionUID = 1L;
@@ -194,20 +209,22 @@ public final class FlatMcGame {
     }
 
     /**
-     * One rollout: whose it is, its stack resolutions against its cap (0 for none), its plays, and the last draw of its
-     * private stream. Its figures are counted while it is open, and the picker's {@link #fold} reads them once the
-     * bracket has closed it.
+     * One rollout: whose it is, its stack resolutions against its cap (0 for none), when it began on the machine's
+     * clock, its plays, and the last draw of its private stream. Its figures are counted while it is open, and the
+     * picker's {@link #fold} reads them once the bracket has closed it.
      */
     private static final class Rollout {
         final Tally tally;
         final int resolutionCap;
+        final long start;
         long resolutions;
         long plays;
         long finalDraw;
 
-        Rollout(final Tally tally, final int resolutionCap) {
+        Rollout(final Tally tally, final int resolutionCap, final long start) {
             this.tally = tally;
             this.resolutionCap = resolutionCap;
+            this.start = start;
         }
     }
 
@@ -223,11 +240,16 @@ public final class FlatMcGame {
     private Rollout open;
     /** The rollout {@link #bracket} closed last, whose figures the picker's {@link #fold} reads; an empty one before
      *  the first. */
-    private Rollout closed = new Rollout(null, 0);
+    private Rollout closed = new Rollout(null, 0, 0);
     /** The slowest rollout of the game on the machine's clock, in nanoseconds: for the wall-clock figures alone. */
     private long slowestRolloutNanos;
     /** The game's rollouts that took more than 5 s on the machine's clock: for the wall-clock figures alone. */
     private int rolloutsOver5s;
+    /** Every seat's decisions, and the machine's time in the rollouts that have ended: for {@link #progress} alone. */
+    private long decisions;
+    private long rolloutNanos;
+    /** Replaced whole, so that a reader on another thread sees one moment of the search. */
+    private volatile Progress progress = new Progress(0, 0, 0, null);
 
     private FlatMcGame(final SimScope scope) {
         this.scope = scope;
@@ -254,6 +276,16 @@ public final class FlatMcGame {
     /** The counted clock in virtual nanoseconds: {@link #CHARGE_NANOS} for every rollout charged so far. */
     public long clock() {
         return clock;
+    }
+
+    /** How far the search has come, as the game's thread last published it: the one thing here that another thread may
+     *  read while the game plays. */
+    public Progress progress() {
+        return progress;
+    }
+
+    private void publish() {
+        progress = new Progress(decisions, clock / CHARGE_NANOS, rolloutNanos, open == null ? null : open.start);
     }
 
     /** Player {@code playerId}'s tally, made on first use. */
@@ -288,6 +320,8 @@ public final class FlatMcGame {
         t.maxDecisionRollouts = Math.max(t.maxDecisionRollouts, t.rollouts - t.rolloutsAtLastDecision);
         t.rolloutsAtLastDecision = t.rollouts;
         t.maxDecisionLines = Math.max(t.maxDecisionLines, r.candidatesEvaluated);
+        decisions++;
+        publish();
     }
 
     /** Player {@code playerId}'s main-phase decision at turn {@code turn} got no configuration for {@code cause}: the
@@ -363,7 +397,9 @@ public final class FlatMcGame {
      * One rollout of {@code player}'s search: {@code body}'s value, null for a line that cannot be simulated. With no
      * scope bound, {@code body} alone. Under a bound scope the rollout is charged first, the real game is snapshotted
      * and the machine's clock read, and {@code body} then runs with the rollout open, so its playouts, plays, copied
-     * cards and stack resolutions are counted and its resolutions capped at {@code resolutionCap} (0: no cap).
+     * cards and stack resolutions are counted, its resolutions capped at {@code resolutionCap} (0: no cap) and what
+     * resolves in it checked ({@link #checkResolution}). Until {@code body} ends, however it ends, {@link #progress()}
+     * tells the rollout as the open one.
      *
      * <p>On every return from {@code body}, a catch arm's null included, the real game is checked against the snapshot
      * ({@link RealGameSnapshot#requireSame}, which throws {@link RolloutWroteRealGame}), then the rollout's real time
@@ -379,17 +415,22 @@ public final class FlatMcGame {
         st.charge(player.getId());
         final Game real = player.getGame();
         final RealGameSnapshot before = RealGameSnapshot.of(real);
-        final long start = System.nanoTime(); // the machine's clock, outside the seam: for the wall-clock figures alone
-        final Rollout rollout = new Rollout(st.tally(player.getId()), resolutionCap);
+        // the machine's clock, outside the seam: for the wall-clock figures and the progress alone
+        final long start = System.nanoTime();
+        final Rollout rollout = new Rollout(st.tally(player.getId()), resolutionCap, start);
         final Rollout outer = st.open;
         st.open = rollout;
+        st.publish();
         final Long value;
+        final long nanos;
         try {
             value = body.get();
         } finally {
+            nanos = System.nanoTime() - start;
             st.open = outer;
+            st.rolloutNanos += nanos;
+            st.publish();
         }
-        final long nanos = System.nanoTime() - start;
         before.requireSame(real);
         st.slowestRolloutNanos = Math.max(st.slowestRolloutNanos, nanos);
         if (nanos > SLOW_ROLLOUT_NANOS) {
@@ -490,6 +531,67 @@ public final class FlatMcGame {
         }
         r.resolutions++;
         r.tally.resolutions++;
+    }
+
+    /**
+     * The top of {@code copy}'s stack is about to resolve in the open rollout (GameSimulator's resolvers call this
+     * right before each resolution): its source card, its activating player and its targets, and those of its
+     * sub-abilities, must be of a copy (MTG_DeckMaker's docs/superpowers/specs/2026-12-13-rollout-guards-design.md,
+     * part 3). An effect acts on the very player it is aimed at, so one aimed at the real game's writes the real game,
+     * and the reading after the rollout tells what was written but not by which card. One of the real game ends the
+     * game as {@link RolloutWroteRealGame}, which names it, and so does a check that fails. Nothing outside a rollout,
+     * and nothing for an empty stack, which is the resolver's to refuse.
+     */
+    static void checkResolution(final Game copy) {
+        if (openRollout() == null || copy.getStack().isEmpty()) {
+            return;
+        }
+        final String aim = RealGameSnapshot.checked(FlatMcGame.class, () -> {
+            final SpellAbility item = copy.getStack().peekAbility();
+            final String found = partOfTheRealGame(item);
+            return found == null ? null : RealGameSnapshot.nameOf(item.getHostCard()) + ", "
+                    + item.getActivatingPlayer() + "'s, " + found + " of the real game";
+        });
+        if (aim != null) {
+            throw new RolloutWroteRealGame("a rollout aimed at the real game: " + aim);
+        }
+    }
+
+    /**
+     * The first part of {@code item}, an ability on the stack, that is of the real game, as the Error tells it; null
+     * for none. What the ability is comes before what it is aimed at: its source card and its activating player, then
+     * its targets, each with its sub-abilities', for a modal ability's chosen modes are sub-abilities that keep the
+     * source card they were defined on.
+     */
+    private static String partOfTheRealGame(final SpellAbility item) {
+        for (SpellAbility part = item; part != null; part = part.getSubAbility()) {
+            if (isReal(part.getHostCard())) {
+                return "has the source card " + RealGameSnapshot.nameOf(part.getHostCard());
+            }
+            if (isReal(part.getActivatingPlayer())) {
+                return "has the activating player " + RealGameSnapshot.nameOf(part.getActivatingPlayer());
+            }
+        }
+        for (final TargetChoices targets : item.getAllTargetChoices()) {
+            for (final GameObject target : targets) {
+                if (target instanceof Player p && isReal(p)) {
+                    return "targets the player " + RealGameSnapshot.nameOf(p);
+                }
+                if (target instanceof Card c && isReal(c)) {
+                    return "targets the card " + RealGameSnapshot.nameOf(c);
+                }
+                if (target instanceof SpellAbility sa && isReal(sa.getHostCard())) {
+                    return "targets the ability of " + RealGameSnapshot.nameOf(sa.getHostCard());
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Whether {@code e} is of a game that is no copy. One whose game cannot be told is not, nor is one of another
+     *  copy: a rollout may copy its own copy to score a combat. */
+    private static boolean isReal(final GameEntity e) {
+        return e != null && e.getGame() != null && !e.getGame().isSimulationCopy();
     }
 
     /** A playout starts in the open rollout; nothing outside a rollout. */

@@ -154,7 +154,8 @@ public class GameRecordsTest {
         Assert.assertEquals(fallback.get("error"), "boom | record failed: java.lang.IllegalStateException: x");
     }
 
-    /** Game-free: fallbackRecord's keys and its error text with the harness's 400-character cut, and Json's escapes. */
+    /** Game-free: fallbackRecord's keys and its error text with the harness's 400-character cut, the runner's part of
+     *  it cut to 200, and Json's escapes. */
     @Test
     public void fallbackRecordAndJsonKeepTheHarnessText() {
         List<JobFile.Seat> seats = List.of(new JobFile.Seat("a.dck", "hash-0", "Default", "default"),
@@ -175,6 +176,11 @@ public class GameRecordsTest {
                 new IllegalStateException("short"), 9L);
         Assert.assertEquals(alone.get("error"), "record failed: java.lang.IllegalStateException: short");
         Assert.assertEquals(alone.get("end_reason"), "Error");
+        String note = "timeout " + "n".repeat(TimeoutNote.MAX - 8);
+        Map<String, Object> noted = GameRecords.fallbackRecord(new GameRecords.Stats(2), 5, 12L, seats, true, note,
+                new IllegalStateException("short"), 9L);
+        Assert.assertEquals(noted.get("error"), note.substring(0, 200) + " | " + alone.get("error"),
+                "the longest note leaves room for why the record failed");
 
         Assert.assertEquals(GameRecords.Json.write("a\"b"), "\"a\\\"b\"");
         Assert.assertEquals(GameRecords.Json.write("a\\b"), "\"a\\\\b\"");
