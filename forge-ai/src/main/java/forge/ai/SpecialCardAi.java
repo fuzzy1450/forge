@@ -68943,6 +68943,32 @@ public class SpecialCardAi {
         }
     }
 
+    // Equipment token on entry (dead-card batch 6, row 33: Gwyndala, the Progeny, commander of bab9757582ee, never cast
+    // in 368 games; U.S.Agent, John Walker has the same script shape). Gate: AiController.checkETBEffectsPreparedCard
+    // dry-runs the enters trigger: TokenAi approves the token, and its sub, DB$ Attach | Object$ Remembered |
+    // Defined$ Self, fell through every AttachAi.chkDrawback branch (the Living Weapon one needs Defined$ Remembered)
+    // to CantPlayAi, so saSideEffects vetoed every cast BadEtbEffects. AttachAi.chkDrawback's new general branch
+    // approves the shape. Floor, in AiController.canPlayAndPayForFace after canPlaySa and before upstream's guards and
+    // canPayCost, only where A vetoed (a seat on neither simulation, the trigger not disabled): G1
+    // (CommanderCastCeiling.affordable, called, never edited; the commander tax included), CantAfford. RNG-free for
+    // both cards: plain mana costs ({1}{U}; {3}{W/B}, the hybrid shard checked through the total), no Announce$, no
+    // cost feature that asks a controller.
+    // RNG: A declined inside canPlaySa and drew nothing after it; B makes the same evaluation (TokenAi's spawnToken
+    // included), the new branch draws nothing, and the floor only reads, so a held unaffordable window keeps A's
+    // stream. B's first new draw is canPayCost's, in a window A vetoed that G1 passes: divergent by design.
+    // Reads only, draws nothing, holds nothing.
+    public static class EquipmentTokenOnEntry {
+        public static final Set<String> NAMES = Set.of("Gwyndala, the Progeny", "U.S.Agent, John Walker");
+
+        public static boolean handles(final Card host) {
+            return host != null && NAMES.contains(host.getName());
+        }
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa);
+        }
+    }
+
     // Time Lord Regeneration
     // "Until end of turn, target Time Lord you control gains 'When this creature
     // dies, reveal cards until you reveal a Time Lord creature card and put it onto

@@ -1734,6 +1734,20 @@ public class AiController {
             }
         }
 
+        // Dead-card batch 6, row 33: Gwyndala, the Progeny (and U.S.Agent, John Walker, the same script shape). canPlaySa
+        // approves the cast now that AttachAi.chkDrawback approves its enters trigger's "attach the token just made to
+        // this creature"; A declined it inside canPlaySa (BadEtbEffects at saSideEffects), so canPayCost never ran for it,
+        // and an unpayable window B now approves must not reach canPayCost's isManaSourceReserved rolls. Binds only where
+        // A vetoed: a seat on neither simulation, the trigger not disabled. G1 refuses a window real mana cannot pay
+        // (CantAfford), drawing nothing. Own paid casts, from hand or the command zone; a Play-effect cast never comes
+        // here. A name compare: inert for every other SA. See the class comment.
+        if (sa.isSpell() && SpecialCardAi.EquipmentTokenOnEntry.handles(host)
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)
+                && !SpecialCardAi.EquipmentTokenOnEntry.castAffordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {

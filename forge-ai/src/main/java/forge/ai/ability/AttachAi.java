@@ -1365,6 +1365,15 @@ public class AttachAi extends SpellAbilityAi {
             && !sa.usesTargeting()) {
             // Sword of the Meek: comes back from the graveyard, then attaches itself to the 1/1 that entered
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        } else if ("Remembered".equals(sa.getParam("Object")) && "Self".equals(sa.getParam("Defined"))
+            && !sa.usesTargeting() && sa.getParent() != null
+            && sa.getParent().getApi() == ApiType.Token && sa.getParent().hasParam("RememberTokens")) {
+            // Gwyndala, the Progeny and U.S.Agent, John Walker (the only scripts of this shape; dead-card batch 6,
+            // row 33): "create an Equipment token, then attach it to this creature". Living Weapon the other way round:
+            // the Token parent creates the attached object itself, so refusing for lack of one vetoed the whole
+            // permanent at AiController.checkETBEffects (BadEtbEffects). The attach has no choice and only adds the
+            // token's bonus to the creature entering. Draws no random numbers, like the CantPlayAi return it replaces.
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
         return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
     }
