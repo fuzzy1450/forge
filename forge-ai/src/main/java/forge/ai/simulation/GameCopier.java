@@ -172,17 +172,6 @@ public class GameCopier {
             playerMap.put(origPlayer, newPlayer);
         }
 
-        // Every registered player is in the new game, but only the players still in the game had their life and
-        // state copied above: one the game has lost would come back as a live opponent, at the default starting
-        // life and with no cards, count in the score and keep the copy from ending when the last real opponent
-        // dies. It is out of the copy's game too, with the outcome it lost with.
-        for (Player origLost : origGame.getLostPlayers()) {
-            Player newLost = newGame.getPlayer(origLost.getId());
-            newGame.getPlayers().remove(newLost);
-            newGame.getLostPlayers().add(newLost);
-            newLost.getStats().setOutcome(origLost.getOutcome());
-        }
-
         PhaseHandler origPhaseHandler = origGame.getPhaseHandler();
         Player newPlayerTurn = playerMap.get(origPhaseHandler.getPlayerTurn());
         newGame.getPhaseHandler().devModeSet(origPhaseHandler.getPhase(), newPlayerTurn, origPhaseHandler.getTurn());
