@@ -93,7 +93,9 @@ public final class ParadoxOutcome {
             }
             if (sa.getTargets().size() >= MIN_TARGETS && game.getStack().hasLegalTargeting(sa) && sa.canPlay()
                     && ComputerUtilCost.canPayCost(sa, ai, false)) {
-                // the gate, after the same calls as before so that a cast it lets through is judged exactly as it was
+                // the gate, after upstream's conditions (2e249914d01: the card's name in the candidate filter above, the
+                // target count and their legality here), which now take every other card before it: its NAME refusal is
+                // kept as a second guard and its census count of that refusal stays at zero
                 final RefusedPlayCensus.Sure refused = refusal(ai, host, sa);
                 if (RefusedPlayCensus.ON) {
                     RefusedPlayCensus.sureCast(ai, refused == null ? RefusedPlayCensus.Sure.RETURNED : refused,
