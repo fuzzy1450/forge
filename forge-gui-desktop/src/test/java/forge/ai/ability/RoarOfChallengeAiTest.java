@@ -535,6 +535,104 @@ public class RoarOfChallengeAiTest extends AITest {
         }
     }
 
+    @Test
+    public void refusesUnderAGlobalAttackCap() {
+        // the attack cap: the board of luresWithAFourPowerVanillaUnderFerocious with Silent Arbiter (no more than one
+        // creature can attack each combat) on the opponent's side; the Baloth still survives and kills two, but the
+        // cap could refuse the attackers the lure is for
+        Player ai = setup();
+        Player opp = opponent(ai);
+        addCards("Forest", 3, ai);
+        addCardToZone(CARD, ai, ZoneType.Hand);
+        creature("Rumbling Baloth", ai);
+        creature(BEARS, ai);
+        creature(BEARS, opp);
+        creature(BEARS, opp);
+        creature("Silent Arbiter", opp);
+        atMainOne(ai);
+        SpellAbility roar = spell(ai, CARD);
+        AssertJUnit.assertNull(SpecialCardAi.RoarOfChallenge.pick(ai));
+        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(ai, roar));
+    }
+
+    @Test
+    public void refusesAMenaceTargetWithOneBlocker() {
+        // menace: our Boggart Brute (3/2 menace) alone against Llanowar Elves; it would survive the Elves and kill
+        // them, but one creature cannot block a menace attacker, so the lure forces no block
+        Player ai = setup();
+        Player opp = opponent(ai);
+        addCards("Forest", 3, ai);
+        addCardToZone(CARD, ai, ZoneType.Hand);
+        creature("Boggart Brute", ai);
+        creature("Llanowar Elves", opp);
+        atMainOne(ai);
+        SpellAbility roar = spell(ai, CARD);
+        AssertJUnit.assertNull(SpecialCardAi.RoarOfChallenge.pick(ai));
+        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(ai, roar));
+    }
+
+    @Test
+    public void steerKeepsAnAttackerABlockerCanStillMeet() {
+        // the board of steerSendsTheFreedAttacker with Brave the Sands on the opponent's side: the Hill Giant can block
+        // an additional creature, so forced onto the Mastodon it can still block our Bears; the steer sends the
+        // Mastodon and not the Bears
+        Player ai = setup();
+        Player opp = opponent(ai);
+        Card mastodon = creature(MASTODON, ai);
+        Card bears = creature(BEARS, ai);
+        Card giant = creature("Hill Giant", opp);
+        addCard("Brave the Sands", opp);
+        ai.getGame().getAction().checkStateEffects(true);
+        AssertJUnit.assertTrue("setup: the Giant can block no additional creature", giant.canBlockAdditional() > 0);
+        atDeclareAttackers(ai);
+        lure(mastodon);
+        roarResolved(ai);
+        Combat combat = new Combat(ai);
+        SpecialCardAi.RoarOfChallenge.steerAttack(ai, combat);
+        AssertJUnit.assertTrue("the steer did not send the Mastodon; attackers " + combat.getAttackers(),
+                combat.isAttacking(mastodon, opp));
+        AssertJUnit.assertFalse("the steer sent our Bears", combat.isAttacking(bears));
+    }
+
+    @Test
+    public void refusesWithTheStackNotEmpty() {
+        // the window: the board of luresWithFerociousTarget in our Main 1 with an opponent's Lightning Bolt on the stack
+        Player ai = setup();
+        Player opp = opponent(ai);
+        Game game = ai.getGame();
+        ferociousBoard(ai);
+        Card bolt = createCard("Lightning Bolt", opp);
+        bolt.setGameTimestamp(game.getNextTimestamp());
+        game.getStackZone().add(bolt);
+        SpellAbility spell = bolt.getFirstSpellAbility();
+        spell.setActivatingPlayer(opp);
+        spell.getTargets().add(ai);
+        game.getStack().add(spell);
+        AssertJUnit.assertFalse("setup: the stack is empty", game.getStack().isEmpty());
+        SpellAbility roar = spell(ai, CARD);
+        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(ai, roar));
+        AssertJUnit.assertEquals(AiPlayDecision.AnotherTime, SpecialCardAi.RoarOfChallenge.consider(ai, roar).decision());
+        AssertJUnit.assertTrue("targets " + roar.getTargets().getTargetCards(), roar.getTargets().isEmpty());
+    }
+
+    @Test
+    public void refusesWhenTheOnlyKillRegenerates() {
+        // regeneration: our Hill Giant (3/3) alone against Drudge Skeletons (1/1) with a regeneration shield; the Giant
+        // survives but kills nothing and frees no one
+        Player ai = setup();
+        Player opp = opponent(ai);
+        addCards("Forest", 3, ai);
+        addCardToZone(CARD, ai, ZoneType.Hand);
+        creature("Hill Giant", ai);
+        Card skeletons = creature("Drudge Skeletons", opp);
+        skeletons.incShieldCount();
+        atMainOne(ai);
+        AssertJUnit.assertEquals(1, skeletons.getShieldCount());
+        SpellAbility roar = spell(ai, CARD);
+        AssertJUnit.assertNull(SpecialCardAi.RoarOfChallenge.pick(ai));
+        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(ai, roar));
+    }
+
     // ai: player 1 on the Default profile, Flat MC on
     private Player setup() {
         Game game = initAndCreateGame();
