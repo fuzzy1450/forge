@@ -54623,6 +54623,8 @@ public class SpecialCardAi {
                     return QuestingPhelddagrif.readmit(ai, sa);
                 case AbundantHarvest.NAME:               // batch 6, row 8
                     return AbundantHarvest.readmit(ai, sa);
+                case WirewoodSymbiote.NAME:              // batch 6, row 19
+                    return WirewoodSymbiote.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -76778,6 +76780,34 @@ public class SpecialCardAi {
                 }
             }
             return pick;
+        }
+    }
+
+    // Wirewood Symbiote (dead-card batch 6, row 19; Mono-Green Self-Mill and Permanent Recursion (1d46f096), Naya
+    // Re-Cast Toolbox and Enter-the-Battlefield Pings (8060e8bd)). {G} Creature - Insect 1/1: "Return an Elf you control
+    // to its owner's hand: Untap target creature. Activate only once each turn." AI:RemoveDeck:All, kept, and the
+    // ability's AILogic$ Never, kept. Under Flat MC a hinted card no readmit row names is a rollouts-only play
+    // (AiController.isFlatMcOnlyPlay), and a creature spell is never discovered with broad discovery off
+    // (FlatMonteCarloPicker.isDiscoverable: PlayKind.CREATURE), so the owner never cast the 1/1 (0 of 340 holds).
+    // readmit (RemoveDeckFilter's case): the owner's own regular cast of the creature spell from its own hand, nothing
+    // else. The stock creature judgement (PermanentCreatureAi, its Main 2 wait included) then decides the window and the
+    // rollouts weigh the approved cast against passing. The activated ability stays a rollouts-only play that discovery
+    // refuses (GuardedAbilities.isNeverLogic). A Play-effect cast, a copy, a face-down cast and another player's cast
+    // keep the filter. No noManaHeld test: the walk already test-pays this hinted cast (canPlayAndPayFor before
+    // isFlatMcOnlyPlay), and the payment skips reserved sources. Reads only: no random number, nothing held or remembered.
+    public static class WirewoodSymbiote {
+        public static final String NAME = "Wirewood Symbiote";
+
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            if (ai == null || sa == null || !sa.isSpell() || sa.getApi() != ApiType.PermanentCreature
+                    || sa.isCastFromPlayEffect() || sa.isCopied() || sa.isCastFaceDown()) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            final Player activator = sa.getActivatingPlayer();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner())
+                    && (activator == null || ai.equals(activator));
         }
     }
 
