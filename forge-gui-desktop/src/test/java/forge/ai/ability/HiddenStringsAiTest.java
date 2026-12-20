@@ -100,6 +100,14 @@ public class HiddenStringsAiTest extends AITest {
     }
 
     @Test
+    public void refusesTwoTappedBasicsThatWouldEnableACard() {
+        // a guard on MIN_MANA alone: two untapped Islands pay {1}{U} (nothing left), the two tapped Islands make 1 + 1,
+        // and Grizzly Bears (mana value 2) fits the window (0 < 2 <= 2), so only the floor of 3 refuses
+        Player ai = setup(2, List.of("Island", "Island"), "Grizzly Bears");
+        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(ai, spell(ai, CARD)));
+    }
+
+    @Test
     public void refusesInTheOpponentsTurn() {
         // a guard: the same board in the opponent's Main 1
         Player ai = setup(2, List.of("Mana Vault", "Sol Ring"), "Air Elemental");
