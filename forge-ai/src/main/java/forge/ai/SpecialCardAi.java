@@ -37392,6 +37392,131 @@ public class SpecialCardAi {
         }
     }
 
+    // Subterfuge (dead-card batch 6, row 12; held 385 times in Dance of the Elements (ECC), never cast on 819d8d70e2b)
+    // {4}{U} 3/5 Elemental Incarnation, encore. "When this creature enters, target creature gains flying and 'Whenever
+    // this creature deals combat damage to a player, draw that many cards' until end of turn." TrigAnimate (Keywords$
+    // Flying, Triggers$ DealsDamage; no Types$, no Power$/Toughness$, no AITgts) had no branch in
+    // AnimateAi.animateTgtAI, which ended at CantPlayAi:
+    // - the cast-time dry run (AiController.checkETBEffectsPreparedCard, doTrigger(exSA, false)) vetoed every hand cast
+    //   at saSideEffects' BadEtbEffects; the creature rescue there needs !isFullyTargetable, false with any creature in
+    //   play;
+    // - the mandatory stack-time ask fell to AnimateAi's fallback, our own getWorstAI creature (often a sick one).
+    // chooseEtbTarget (AILogic Subterfuge, AnimateAi.doTriggerNoCost, after the Kitesail Larcenist branch) answers both:
+    // - target: our best attacker (bestAttacker: our own turn before attackers are declared; untapped, not summoning
+    //   sick, no defender; combat damage above 0 and below our library size, since the granted draw is mandatory; the
+    //   most damage, ties to the first in battlefield order); else our own getWorstAI creature (the stock fallback's
+    //   pick); else, on the stack only, an opposing creature, a tapped one first (it cannot block our fliers this turn),
+    //   then getWorstCreatureAI (on our turn it cannot deal combat damage to a player); else TargetingFailed.
+    // - the dry run (mandatory false) is willing for a regular cast whatever the target: the 3/5 body is the value and
+    //   the rollouts weigh it. An evoked cast is willing with an attacker target now, or with a sacrifice-copy payoff
+    //   of ours (sacrificeMakesACopy). In the one deck that holds the card the only evoke granter is Ashling, the
+    //   Limitless, who also carries the Sacrificed -> CopyPermanent trigger, so with her in play every evoke is approved
+    //   (her hasty token copy is the attacker its own trigger picks) and its value against the hard cast is left to the
+    //   rollouts. The CantPlayAi branch below binds only for an evoke granted by a card that makes no copy (none in the
+    //   evidence deck); kept so such an evoke never throws the card away.
+    // castAffordable is the cast's ceiling in AiController.canPlayAndPayForFace (G1, CommanderCastCeiling.affordable,
+    // called not edited), before canPayCost.
+    // Draws nothing, holds nothing, remembers nothing; it writes targets only on the SpellAbility it was handed (the dry
+    // run's copy, or the trigger on the stack), as the stock fallback did. ensureAbility in sacrificeMakesACopy is the
+    // engine's own idempotent lazy init of a trigger's ability.
+    public static class Subterfuge {
+        public static final String NAME = "Subterfuge";
+        public static final String LOGIC = "Subterfuge";
+
+        // both asks: the cast-time dry run (mandatory false) and the trigger going on the stack (mandatory true)
+        public static AiAbilityDecision chooseEtbTarget(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            if (!sa.usesTargeting()) {
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay); // a copy whose text lost the target
+            }
+            sa.resetTargets();
+            final CardCollection ours = CardLists.getTargetableCards(ai.getCreaturesInPlay(), sa);
+            final Card attacker = bestAttacker(ai, ours);
+            if (attacker != null) {
+                sa.getTargets().add(attacker);
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            if (!mandatory && isEvoked(sa) && !sacrificeMakesACopy(ai, sa.getHostCard())) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (!ours.isEmpty()) {
+                sa.getTargets().add(ComputerUtilCard.getWorstAI(ours));
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            if (!mandatory) {
+                // nothing of ours in play yet: on the stack the 3/5 itself is a legal target of ours
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            final CardCollection theirs = CardLists.filter(
+                    CardLists.getTargetableCards(ai.getGame().getCardsIn(ZoneType.Battlefield), sa),
+                    c -> c.isCreature() && !ai.equals(c.getController()));
+            if (theirs.isEmpty()) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            final CardCollection tapped = CardLists.filter(theirs, Card::isTapped);
+            sa.getTargets().add(ComputerUtilCard.getWorstCreatureAI(tapped.isEmpty() ? theirs : tapped));
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // our creature that attacks this turn and draws the most, never as many cards as our library holds
+        static Card bestAttacker(final Player ai, final CardCollection ours) {
+            final PhaseHandler ph = ai.getGame().getPhaseHandler();
+            if (!ph.isPlayerTurn(ai) || !ph.getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS)) {
+                return null;
+            }
+            final int library = ai.getCardsIn(ZoneType.Library).size();
+            Card best = null;
+            int bestDamage = 0;
+            for (final Card c : ours) {
+                if (c.isTapped() || c.isSick() || c.hasKeyword(Keyword.DEFENDER)) {
+                    continue;
+                }
+                final int damage = c.getNetCombatDamage();
+                if (damage <= 0 || damage >= library) {
+                    continue;
+                }
+                if (damage > bestDamage) {
+                    best = c;
+                    bestDamage = damage;
+                }
+            }
+            return best;
+        }
+
+        // the cast being judged is the evoke cost (canPlayAndPayFor set the host's castSA to it at 1255, or
+        // AiController.checkETBEffects did at 410-412 when it was null; canPlaySa's LKI copy carries it)
+        static boolean isEvoked(final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && host.getCastSA() != null && host.getCastSA().isEvoke();
+        }
+
+        // a permanent of ours whose "whenever you sacrifice" trigger copies the sacrificed card (Ashling, the Limitless)
+        static boolean sacrificeMakesACopy(final Player ai, final Card host) {
+            if (host == null) {
+                return false;
+            }
+            for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+                for (final Trigger t : c.getTriggers()) {
+                    if (t.getMode() != TriggerType.Sacrificed) {
+                        continue;
+                    }
+                    final SpellAbility ex = t.ensureAbility();
+                    if (ex == null || ex.getApi() != ApiType.CopyPermanent) {
+                        continue;
+                    }
+                    final String valid = t.getParam("ValidCard");
+                    if (valid == null || host.isValid(valid.split(","), ai, c, null)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa);
+        }
+    }
+
     // Knollspine Dragon
     // "When it enters, you may discard your hand and draw cards equal to the damage dealt to target
     // opponent this turn." The target lives on the Draw sub; the "may" is asked at resolution

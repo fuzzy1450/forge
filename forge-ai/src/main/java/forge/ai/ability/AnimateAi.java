@@ -608,6 +608,15 @@ public class AnimateAi extends SpellAbilityAi {
         if (SpecialCardAi.KitesailLarcenist.LOGIC.equals(sa.getParam("AILogic"))) {
             return SpecialCardAi.KitesailLarcenist.chooseEtbTargets(aiPlayer, sa);
         }
+        // Dead-card batch 6, row 12 (Subterfuge; subterfuge.txt is the only script with this logic): its "target creature
+        // gains flying and 'whenever this creature deals combat damage to a player, draw that many cards'" (Keywords$ and
+        // Triggers$ only: no Types$, no Power$/Toughness$, no AITgts) had no branch in animateTgtAI below (CantPlayAi), so
+        // the cast-time dry run vetoed every hand cast (BadEtbEffects), and the trigger going on the stack fell to the
+        // fallback below, our own getWorstAI creature. The chooser answers both asks, RNG-free. Draws nothing. See the
+        // class comment.
+        if (SpecialCardAi.Subterfuge.LOGIC.equals(sa.getParam("AILogic"))) {
+            return SpecialCardAi.Subterfuge.chooseEtbTarget(aiPlayer, sa, mandatory);
+        }
         AiAbilityDecision decision;
         if (!mandatory && !sa.usesTargeting() && !worthAnimating(aiPlayer, sa)) {
             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);

@@ -1651,6 +1651,24 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 6, row 12: Subterfuge. canPlaySa approves the cast now that the script's AILogic$ Subterfuge
+        // sends its enters trigger's dry run to SpecialCardAi.Subterfuge.chooseEtbTarget; A declined it inside canPlaySa
+        // (BadEtbEffects at saSideEffects, after the same draws and the same LKI and exSA copies), so canPayCost never ran
+        // for it, and every window B now declines must draw nothing either. The block binds only in those windows: a seat
+        // on neither simulation (saSideEffects answered before the dry run on a full_sim seat and on a hybrid seat whose
+        // safety check answers, and A went on to canPayCost) with the trigger not disabled (an ETB-disabling static made
+        // checkETBEffectsPreparedCard answer true in A). There it refuses a window real mana cannot pay (G1, CantAfford),
+        // before canPayCost's isManaSourceReserved rolls; the regular {4}{U} and the evoke {4} alike (G1 prices the SA
+        // it is handed). Placed after canPlaySa (B3x-3's rule for new rows), after the Cyberdrive Awakener block and the
+        // blocks that follow it. Own paid casts; a Play-effect cast never comes here. G1 under G4's contract, called not
+        // edited. A name compare: inert for every other SA.
+        if (sa.isSpell() && host != null && SpecialCardAi.Subterfuge.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)
+                && !SpecialCardAi.Subterfuge.castAffordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // Dead-card batch 5, row 35: Phyrexian Reclamation. ChangeZoneAi's full-hand wait for a Graveyard-to-Hand
         // return reads our own turn only (ChangeZoneAi.checkPhaseRestrictions, ph.isPlayerTurn(ai) && handSize >=
         // max); on the opponent's turn a return plus our next draw can be discarded at our cleanup. Wait there while
