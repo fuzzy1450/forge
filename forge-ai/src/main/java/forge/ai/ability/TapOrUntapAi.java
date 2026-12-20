@@ -2,6 +2,7 @@ package forge.ai.ability;
 
 import forge.ai.AiAbilityDecision;
 import forge.ai.AiPlayDecision;
+import forge.ai.SpecialCardAi;
 import forge.ai.simulation.FlickerLoopPlan;
 import forge.game.ability.AbilityUtils;
 import forge.game.card.Card;
@@ -16,6 +17,12 @@ public class TapOrUntapAi extends TapAiBase {
      */
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        if (SpecialCardAi.HiddenStrings.isOwnHandCast(ai, sa)) {
+            // Dead-card batch 6, row 7: Hidden Strings' own hand cast untaps our two best tapped mana sources when that
+            // mana casts a card in hand (SpecialCardAi.HiddenStrings); the code below aims it at opponents only. Every
+            // other TapOrUntap ability, and this card's copies and cipher casts, take the path below as before.
+            return SpecialCardAi.HiddenStrings.consider(ai, sa);
+        }
         final Card source = sa.getHostCard();
 
         if (!sa.usesTargeting()) {
@@ -75,6 +82,18 @@ public class TapOrUntapAi extends TapAiBase {
             }
         }
         return decision;
+    }
+
+    /** Dead-card batch 6, row 7: Hidden Strings' second target, chosen a moment ago in this canPlayWithSubs chain by
+     *  SpecialCardAi.HiddenStrings.consider (an identity mark); TapAiBase.chkDrawback would reset it and pick an
+     *  opponent's permanent. Every other sub finds no mark and takes the base path unchanged. */
+    @Override
+    public AiAbilityDecision chkDrawback(final Player ai, final SpellAbility sa) {
+        if (SpecialCardAi.HiddenStrings.takeJudged(sa)) {
+            return sa.isTargetNumberValid() ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                    : new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+        return super.chkDrawback(ai, sa);
     }
 
     /** A "{T}: create a hasty copy" ability: Splinter Twin on a creature (it grants one), Kiki-Jiki, Zealous Conscripts' like. */

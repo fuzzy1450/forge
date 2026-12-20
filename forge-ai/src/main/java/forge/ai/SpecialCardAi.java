@@ -54688,6 +54688,8 @@ public class SpecialCardAi {
                     return SokratesAthenianTeacher.readmit(ai, sa);
                 case NomadsEnKor.NAME:                   // batch 6, row 27
                     return NomadsEnKor.readmit(ai, sa);
+                case HiddenStrings.NAME:                 // batch 6, row 7
+                    return HiddenStrings.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -54740,6 +54742,168 @@ public class SpecialCardAi {
             if (host == null) {
                 return null;
             }
+            final forge.card.CardRules rules = host.getRules();
+            return rules == null ? null : rules.getName();
+        }
+    }
+
+    // Hidden Strings (dead-card batch 6, row 7; Temur Pittsburgh July 2026 Champion 840a1b68)
+    // "You may tap or untap target permanent, then you may tap or untap another target permanent." {1}{U} sorcery,
+    // Cipher, AI:RemoveDeck:All (upstream's hint, kept). Under Flat MC the hint made it a play for the rollouts alone
+    // (AiController.isFlatMcOnlyPlay), and discovery never offers it (playKind OTHER), so it was never cast. Even
+    // readmitted, TapOrUntapAi aims it at opponents only (TapAiBase.tapPrefTargeting). One window: a ritual. In our
+    // own main phase on an empty stack, untap the two tapped permanents of ours that make the most mana for a tap
+    // alone, when together they make MIN_MANA or more and that mana lets us cast a nonland card in hand we cannot
+    // cast now. Routes: RemoveDeckFilter.readmit (readmit), TapOrUntapAi.checkApiLogic for our hand cast (consider:
+    // both targets) and TapOrUntapAi.chkDrawback for the sub (takeJudged, an identity mark set by consider on the same
+    // thread). At resolution PlayerControllerAi.chooseBinary untaps our own permanents. Reads only, draws nothing:
+    // affordability is G1 (CommanderCastCeiling), the mana count G2's worth rule (HonestMana) in a private copy for
+    // tapped sources, restricted mana not counted.
+    public static class HiddenStrings {
+        public static final String NAME = "Hidden Strings";
+        static final int MIN_MANA = 3; // the two untaps give back more than the {1}{U} the spell costs
+        private static final ThreadLocal<SpellAbility> JUDGED = new ThreadLocal<>();
+
+        // our own regular cast of the paper card from our own hand; a Play-effect cast (the cipher copy) or a copy
+        // keeps the stock path
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && sa.isSpell() && !sa.isCastFromPlayEffect() && NAME.equals(paperName(host))
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner());
+        }
+
+        // RemoveDeckFilter.readmit's case: the hand cast, in the window, payable, with two targets worth it
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            return isOwnHandCast(ai, sa) && inWindow(ai) && CommanderCastCeiling.affordable(ai, sa)
+                    && pick(ai, sa) != null;
+        }
+
+        // TapOrUntapAi.checkApiLogic's name gate (it has matched isOwnHandCast): both targets, or a refusal
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            JUDGED.remove();
+            sa.resetTargets();
+            final SpellAbility second = sa.getSubAbility();
+            if (second != null) {
+                second.resetTargets();
+            }
+            if (!inWindow(ai)) {
+                return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+            }
+            if (!CommanderCastCeiling.affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            final Card[] two = pick(ai, sa);
+            if (two == null || second == null || second.getApi() != ApiType.TapOrUntap) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (!sa.canTarget(two[0])) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            sa.getTargets().add(two[0]);
+            if (!second.canTarget(two[1])) {
+                sa.resetTargets();
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            second.getTargets().add(two[1]);
+            JUDGED.set(second);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // consumed by TapOrUntapAi.chkDrawback in the same canPlayWithSubs chain. If a later check of that chain refuses
+        // first (willPayCosts, checkConditions), the mark stays until the next consider() clears it: a retained
+        // reference, never a wrong answer, because no other SpellAbility object is the same sub
+        public static boolean takeJudged(final SpellAbility sub) {
+            if (sub == null || JUDGED.get() != sub) {
+                return false;
+            }
+            JUDGED.remove();
+            return true;
+        }
+
+        static boolean inWindow(final Player ai) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            return ph.isPlayerTurn(ai) && ph.getPhase() != null && ph.getPhase().isMain() && game.getStack().isEmpty();
+        }
+
+        // the two tapped permanents of ours that make the most mana for a tap alone (first the larger), or null: they
+        // must make MIN_MANA together, and their mana must let us cast a nonland card in hand we cannot cast now
+        static Card[] pick(final Player ai, final SpellAbility sa) {
+            Card first = null;
+            Card second = null;
+            int a = 0;
+            int b = 0;
+            for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+                if (!c.isTapped() || !ai.equals(c.getController())) {
+                    continue;
+                }
+                final int m = tapMana(ai, c);
+                if (m > a) {
+                    second = first;
+                    b = a;
+                    first = c;
+                    a = m;
+                } else if (m > b) {
+                    second = c;
+                    b = m;
+                }
+            }
+            if (first == null || second == null || a + b < MIN_MANA) {
+                return null;
+            }
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final int now = HonestMana.of(ai, sa, true).total() - cost.getConvertedManaCost();
+            final int after = now + a + b;
+            for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+                if (c == sa.getHostCard() || c.isLand()) {
+                    continue;
+                }
+                final int mv = c.getCMC();
+                if (mv > now && mv <= after) {
+                    return new Card[] { first, second };
+                }
+            }
+            return null;
+        }
+
+        // what one activation of the permanent's best mana ability makes when its whole cost is {T} and it does nothing
+        // else (Ancient Tomb's damage, a sacrifice, a mana cost: not counted); 0 for a summoning-sick creature and for
+        // mana with a spending restriction (we do not know which spell it would pay for). G2's worth rule (HonestMana),
+        // a private copy: HonestMana counts only abilities that can be played now, and these sources are tapped
+        static int tapMana(final Player ai, final Card c) {
+            if (c.isSick()) {
+                return 0;
+            }
+            int best = 0;
+            for (final SpellAbility ma : c.getManaAbilities()) {
+                final forge.game.spellability.AbilityManaPart mp = ma.getManaPart();
+                final Cost cost = ma.getPayCosts();
+                if (mp == null || cost == null || !cost.hasTapCost() || cost.hasManaCost()
+                        || cost.getCostParts().size() != 1 || ma.getSubAbility() != null) {
+                    continue;
+                }
+                final String restrict = mp.getManaRestrictions();
+                final String extra = mp.getExtraManaRestriction();
+                if ((restrict != null && !restrict.isEmpty()) || (extra != null && !extra.isEmpty())) {
+                    continue;
+                }
+                ma.setActivatingPlayer(ai);
+                if (!ma.metConditions()) {
+                    continue;
+                }
+                final int amount = AbilityUtils.calculateAmount(c, ma.getParamOrDefault("Amount", "1"), ma);
+                if (amount <= 0) {
+                    continue;
+                }
+                final String produced = mp.getOrigProduced().trim();
+                final boolean choice = ma.getApi() == ApiType.ManaReflected || mp.isSpecialMana() || produced.isEmpty()
+                        || mp.isComboMana() || mp.isAnyMana() || produced.contains("Chosen");
+                best = Math.max(best, choice ? amount : amount * produced.split(" ").length);
+            }
+            return best;
+        }
+
+        private static String paperName(final Card host) {
             final forge.card.CardRules rules = host.getRules();
             return rules == null ? null : rules.getName();
         }
