@@ -23,6 +23,11 @@ import forge.game.zone.ZoneType;
  * path is asked, where before the same path picked it again at every priority, up to PhaseHandler's 999 plays. The
  * sure path here is Time Vault's: Manifold Key untaps the tapped vault (FlatMonteCarloVintageScenarioTest's board).
  * The first assertions of each test are the board's preconditions: the pick is made before it fails.
+ * <p>
+ * Since the merge of upstream 2e249914d01 (2026-12-20) a failed cast also leaves the candidates before the sure paths
+ * are asked (AiController's saList.removeIf(this::isFailedCast)), so a path that draws its pick from that list, the
+ * vault's among them, no longer meets it; the fork's refusal is still what a path makes whose pick is not drawn from
+ * the list (Oath of Druids' Orchard), and the vault test asks it directly for the aim it clears.
  */
 public class SurePickFailedCastTest extends AITest {
 
@@ -68,8 +73,15 @@ public class SurePickFailedCastTest extends AITest {
         return false;
     }
 
+    private static boolean refusedSurePick(final Player ai, final SpellAbility sa)
+            throws ReflectiveOperationException {
+        final Method m = AiController.class.getDeclaredMethod("refusedSurePick", SpellAbility.class, String.class);
+        m.setAccessible(true);
+        return (Boolean) m.invoke(brains(ai), sa, "vault");
+    }
+
     @Test
-    public void aVaultUntapThatFailedThisTurnIsNotPickedAgain() {
+    public void aVaultUntapThatFailedThisTurnIsNotPickedAgain() throws ReflectiveOperationException {
         final Game game = initAndCreateGame();
         final Player ai = vaultBoard(game);
         final Card vault = addCard("Time Vault", ai);
@@ -92,6 +104,10 @@ public class SurePickFailedCastTest extends AITest {
         final List<SpellAbility> after = brains(ai).chooseSpellAbilityToPlay();
         AssertJUnit.assertFalse("an untap the stack refused this turn is the AI's choice again: " + after,
                 picks(after, key, ApiType.Untap));
+        // upstream's filter took the failed untap out of the candidates before the vault path was asked, so the path's
+        // refusal was not reached for it; asked directly, the refusal refuses the failed pick and clears its aim
+        AssertJUnit.assertTrue("the failed untap is no candidate", brains(ai).isFailedCast(untap));
+        AssertJUnit.assertTrue("the refusal refuses the failed untap", refusedSurePick(ai, untap));
         AssertJUnit.assertTrue("the refused untap is still aimed: " + untap.getTargets(), untap.getTargets().isEmpty());
     }
 
