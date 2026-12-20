@@ -1638,11 +1638,14 @@ public class AiController {
 
         // Dead-card batch 6, row 24: Contagious Vorrac. canPlaySa approves the cast now that the script's AILogic$ Always on
         // its Proliferate sub lets the enters dig through checkETBEffectsPreparedCard's dry run (CountersProliferateAi's
-        // free-sub rating, the raw value, sat under AiAbilityDecision's 30); A declined it inside canPlaySa (BadEtbEffects
-        // at saSideEffects, after the same draws and copies), so canPayCost never ran for it, and every window B now
-        // declines must draw nothing either. Binds only where A vetoed: a seat on neither simulation, the trigger not
-        // disabled (the Cyberdrive conditions). There G1 refuses a window real mana cannot pay (CantAfford), before
-        // canPayCost's isManaSourceReserved rolls. After canPlaySa (B3x-3's rule for new rows); own paid casts; a
+        // free-sub rating is the raw value, which has to pass AiAbilityDecision's 30); where it did not, A declined the cast
+        // inside canPlaySa (BadEtbEffects at saSideEffects, after the same draws and copies), so canPayCost never ran for it
+        // there, and every such window B now declines must draw nothing either. Binds on a seat on neither simulation with
+        // the trigger not disabled (the Cyberdrive conditions), in every window: it does not ask whether A's dry run
+        // declined, and A's passed where CountersProliferateAi rated the proliferate above 30 (an opponent at 9 or more
+        // poison who can still lose to it, or a board covered in counters) and went on to canPayCost; there HonestMana's
+        // under-count can cost a cast A made, never make a wrong one. G1 refuses a window real mana cannot pay (CantAfford),
+        // before canPayCost's isManaSourceReserved rolls. After canPlaySa (B3x-3's rule for new rows); own paid casts; a
         // Play-effect cast never comes here. G1 under G4's contract, called not edited. A name compare: inert for every
         // other SA.
         if (sa.isSpell() && host != null && "Contagious Vorrac".equals(host.getName())
@@ -1718,14 +1721,14 @@ public class AiController {
             }
         }
 
-        // Dead-card batch 6, row 11: Nylea's Colossus. canPlaySa approves the Main 2 cast now that the script's AILogic$
-        // Always lets its constellation pump through checkETBEffectsPreparedCard's dry run; A declined it inside canPlaySa
-        // (BadEtbEffects at saSideEffects, after the same draws), so canPayCost never ran for it, and every window B now
-        // declines must draw nothing either. Binds only where A vetoed: outside NyleasColossus.stockMayApprove (our turn
-        // before blockers with a creature that can attack, or no creature on the battlefield, where A's dry run could
-        // approve and A went on to canPayCost: those keep A's path), a seat on neither simulation, the trigger not
-        // disabled. G1, CantAfford. Own paid casts; a Play-effect cast never comes here. A name compare: inert for every
-        // other SA.
+        // Dead-card batch 6, row 11: Nylea's Colossus. canPlaySa approves the cast now that the script's AILogic$ Always
+        // lets its constellation pump through checkETBEffectsPreparedCard's dry run; outside the dry run's rescue A declined
+        // it inside canPlaySa (BadEtbEffects at saSideEffects, after the same draws), so canPayCost never ran for it there,
+        // and every such window B now declines must draw nothing either. Binds outside NyleasColossus.stockMayApprove (no
+        // creature on the battlefield, where A's dry run could approve and A went on to canPayCost; and our turn before
+        // blockers with a creature that can attack, which A vetoed too, this floor standing aside all the same), so also on
+        // a board the pump cannot target, where A could approve too (see the class); on a seat on neither simulation, the
+        // trigger not disabled. G1, CantAfford. Own paid casts, never a Play-effect cast. A name compare: inert elsewhere.
         if (sa.isSpell() && host != null && SpecialCardAi.NyleasColossus.NAME.equals(host.getName())
                 && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
                 && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)

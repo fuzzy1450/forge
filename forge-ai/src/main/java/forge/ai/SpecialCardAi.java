@@ -54762,8 +54762,9 @@ public class SpecialCardAi {
     // 8, 10, 11, 16, 17, 19, 21, 23, 25, 27, 28, 30, 32, 33, 35, 36, 38, 39, 41, 48, 49, 50, 52,
     // 57, 58, 59, 60, 61, 63, 68, 69, 71, 73, 75, 76, 79, 80, 82, 83 and 84 and the extension's
     // rows 93, 101 and 111 and batch 4's rows 23, 51, 65, 15, 16, 28, 47, 58, 74, 53, 19, 40, 46, 24,
-    // 25, 31, 30, 42, 49, 52, 66, 67, 20, 21, 35, 50, 34, 41, 45, 55, 56 and 12 and batch 5's row 14, keepOff for batch 2's row 68 (Trench
-    // Gorger; batch 3's row 68 is Sunbird Standard, a readmit).
+    // 25, 31, 30, 42, 49, 52, 66, 67, 20, 21, 35, 50, 34, 41, 45, 55, 56 and 12 and batch 5's rows 14, 19, 39, 18, 1,
+    // 13, 29, 40, 46, 5, 36, 28, 26, 53 and 16 and batch 6's rows 6, 8, 19, 22, 30, 35, 27 and 18, keepOff for batch
+    // 2's row 68 (Trench Gorger; batch 3's row 68 is Sunbird Standard, a readmit).
     // A case must draw no random number and hold nothing, so that its false is exactly the old
     // filter.
     // Frozen once accepted: a row that needs other semantics keeps a private copy.
@@ -69657,13 +69658,16 @@ public class SpecialCardAi {
 
     // Nylea's Colossus (dead-card batch 6, row 11; carrier precon:Adaptive Enchantment (C18) 4aa920c9, an anchor; held 385
     // times on 2.0.15+819d8d70e2b, owner-cast once). Gate: checkETBEffectsPreparedCard's dry run of its constellation pump
-    // reached PumpAi.doTriggerNoCost, which reads NumAtt$ Double as 0 and approves a 0/0 pump only before blockers on our
-    // turn with a creature that can attack, so every Main 2 cast was BadEtbEffects (Main 1 casts were held for Main 2 by
-    // PermanentAi unless castPermanentInMain1). The script's AILogic$ Always lets the dry run through
-    // (SpellAbilityAi.doTriggerNoCostWithSubs); at the stack the trigger is mandatory and pumpMandatoryTarget takes our
-    // own best creature. castAffordable is the floor AiController.canPlayAndPayForFace asks after canPlaySa and before
-    // canPayCost (G1); stockMayApprove names the windows where A's own dry run could approve, which the floor skips so
-    // that no cast A made is lost to HonestMana's under-count. Reads only, draws nothing.
+    // reached PumpAi.doTriggerNoCost, which reads NumAtt$ Double as 0 and offers only our own creatures (getPumpCreatures),
+    // and ComputerUtilCard.shouldPumpCard refuses a 0/0 pump with no keyword at its keyword-only check, before its
+    // before-blockers branch, so every cast with a creature the pump could target was BadEtbEffects, in Main 1 as in Main 2
+    // (PermanentAi also held Main 1 casts for Main 2 unless a lift of its own applied). AILogic$ Always lets the dry run
+    // through (SpellAbilityAi.doTriggerNoCostWithSubs); at the stack the trigger is mandatory and pumpMandatoryTarget takes
+    // our own best creature. castAffordable is the floor AiController.canPlayAndPayForFace asks after canPlaySa and before
+    // canPayCost (G1); stockMayApprove names the windows the floor skips: the one where A's own dry run could approve (no
+    // creature on the battlefield), so that no cast A made there is lost to HonestMana's under-count, and our turn before
+    // blockers with an attacker, which the design took for one and which A vetoed as well (see the method). A could approve
+    // on a board of creatures the pump cannot target too: not modelled, the floor binds there. Reads only, draws nothing.
     public static class NyleasColossus {
         public static final String NAME = "Nylea's Colossus";
 
@@ -69671,11 +69675,13 @@ public class SpecialCardAi {
             return CommanderCastCeiling.affordable(ai, sa); // G1, called not edited
         }
 
-        // where the stock dry run may have approved: our Main 1 with a creature of ours that can attack
-        // (ComputerUtilCard.shouldPumpCard's before-blockers branch, the only yes for a 0/0 pump), or no creature on the
-        // battlefield at all (AiController.checkETBEffectsPreparedCard's rescue needs the trigger without a target; its
-        // life-in-danger test is not repeated here, so as to draw nothing). A necessary condition only: the floor binds
-        // outside it, where A always vetoed.
+        // the windows the floor skips. No creature on the battlefield at all: there the stock dry run may have approved
+        // (AiController.checkETBEffectsPreparedCard's rescue needs the trigger without a target; its life-in-danger test is
+        // not repeated here, so as to draw nothing). And our turn before blockers with a creature of ours that can attack:
+        // the design read ComputerUtilCard.shouldPumpCard's before-blockers branch as a yes for a 0/0 pump there, but its
+        // keyword-only check refuses the pump first, so A vetoed that window too; the floor still skips it, and a cast there
+        // (in Main 1 where PermanentAi's Main 2 hold is lifted, elsewhere in the window under a flash grant) reaches
+        // canPayCost unfloored. The floor binds outside both, where A vetoed but for the class comment's untargetable board.
         public static boolean stockMayApprove(final Player ai) {
             final Game game = ai.getGame();
             if (!game.getCardsIn(ZoneType.Battlefield).anyMatch(CardPredicates.CREATURES)) {
