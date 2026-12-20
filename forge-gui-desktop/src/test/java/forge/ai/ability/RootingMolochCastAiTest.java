@@ -105,6 +105,21 @@ public class RootingMolochCastAiTest extends AITest {
     }
 
     @Test
+    public void rescueWithoutACandidateReachesCanPayCost() throws ReflectiveOperationException {
+        // a guard on the floor's candidate gate: an empty graveyard, life 2 against three Grizzly Bears, so the
+        // life-in-danger rescue approves the cast as it did before the fix; four Mountains and a Boros Signet pay {4}{R}
+        // though G1 under-counts the Signet, and with no cycling card in our graveyard the floor stays out of the way
+        Player ai = setup("Mountain", 4);
+        addCard("Boros Signet", ai);
+        addCards("Grizzly Bears", 3, ai.getGame().getPlayers().get(0));
+        ai.setLife(2, null);
+        AssertJUnit.assertFalse(hasCandidate(ai));
+        AssertJUnit.assertFalse("G1 counts the Signet", castAffordable(ai, spell(ai, CARD)));
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, brains(ai).canPlaySa(spell(ai, CARD)));
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, CARD));
+    }
+
+    @Test
     public void aiChoosesTheCastInMainTwo() {
         // red before the fix: BadEtbEffects kept Moloch out of the candidates
         Player ai = setup("Mountain", 5);
