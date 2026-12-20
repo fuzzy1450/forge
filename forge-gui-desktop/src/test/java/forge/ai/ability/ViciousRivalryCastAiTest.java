@@ -6,12 +6,15 @@ import forge.ai.AITest;
 import forge.ai.AiAbilityDecision;
 import forge.ai.AiController;
 import forge.ai.AiPlayDecision;
+import forge.ai.AiProfileUtil;
+import forge.ai.AiProps;
 import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
 import forge.ai.SpecialCardAi;
 import forge.game.Game;
 import forge.game.ability.ApiType;
 import forge.game.card.Card;
+import forge.game.card.CounterEnumType;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPayLife;
 import forge.game.player.Player;
@@ -80,6 +83,42 @@ public class ViciousRivalryCastAiTest extends AITest {
         addCards("Hill Giant", 2, opponent);
         SpellAbility cast = spell(ai);
         AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, brains(ai).canPlaySa(cast));
+        AssertJUnit.assertNull("a decline left an X behind", cast.getXManaCostPaid());
+    }
+
+    @Test
+    public void declinesWhenSurvivingAttackersBreachTheFloor() {
+        // a guard on floor (e): X = 2 kills three Grizzly Bears, but Darksteel Colossus (indestructible, no candidate X)
+        // survives with 11 power: at life 12, 12 - 2 - 11 = -1 is under the floor of 4; at life 20, 20 - 2 - 11 = 7 clears it
+        Player ai = setup(12);
+        Player opponent = opponent(ai);
+        addCards("Grizzly Bears", 3, opponent);
+        addCard("Darksteel Colossus", opponent);
+        AssertJUnit.assertTrue("the floor is not 4",
+                AiProfileUtil.getIntProperty(ai, AiProps.AI_IN_DANGER_MAX_THRESHOLD) <= 4);
+        SpellAbility cast = spell(ai);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, brains(ai).canPlaySa(cast));
+        AssertJUnit.assertNull("a decline left an X behind", cast.getXManaCostPaid());
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, SpecialCardAi.ViciousRivalry.consider(ai, cast).decision());
+        AssertJUnit.assertNull("a decline left an X behind", cast.getXManaCostPaid());
+        ai.setLife(20, null);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, SpecialCardAi.ViciousRivalry.consider(ai, cast).decision());
+        AssertJUnit.assertEquals(Integer.valueOf(2), cast.getXManaCostPaid());
+    }
+
+    @Test
+    public void declinesWhenTheKillsCarryShieldCounters() {
+        // a guard on destroyed(): test 1's board with a shield counter on each Grizzly Bears, so nothing of theirs dies
+        Player ai = setup(20);
+        Player opponent = opponent(ai);
+        for (Card bears : addCards("Grizzly Bears", 3, opponent)) {
+            bears.setCounters(CounterEnumType.SHIELD, 1);
+        }
+        addCard("Craw Wurm", ai);
+        SpellAbility cast = spell(ai);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, brains(ai).canPlaySa(cast));
+        AssertJUnit.assertNull("a decline left an X behind", cast.getXManaCostPaid());
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, SpecialCardAi.ViciousRivalry.consider(ai, cast).decision());
         AssertJUnit.assertNull("a decline left an X behind", cast.getXManaCostPaid());
     }
 
