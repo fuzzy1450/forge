@@ -69092,6 +69092,45 @@ public class SpecialCardAi {
         }
     }
 
+    // Rooting Moloch (dead-card batch 6, row 4; carrier precon:Timeless Wisdom (C20) 38f87420, an anchor; held 458 times
+    // on 2.0.15+819d8d70e2b, owner-cast once). "When Rooting Moloch enters, exile target card with a cycling ability
+    // from your graveyard. Until the end of your next turn, you may play that card." ({4}{R} 4/4, cycling {2}.) Gate:
+    // checkETBEffectsPreparedCard's dry run reached ChangeZoneAi.knownOriginTriggerAI's isPreferredTarget, which keeps
+    // only opponents' cards for Destination$ Exile without AITgtOwnCards (BadEtbEffects). Thor, God of Thunder's text
+    // with another card filter: the script's AILogic$ RootingMoloch routes knownOriginTriggerAI here, and the probe (not
+    // mandatory) and the trigger going on the stack (mandatory) take Thor's pick over our graveyard's cycling cards (a
+    // budget of our lands + 1; cards lost by exiling last; ThorGodOfThunder.pick, called not edited). With no such card
+    // the probe refuses, as the stock path did (the cast keeps today's rescue window only, unchanged). castAffordable is
+    // the floor AiController.canPlayAndPayForFace asks after canPlaySa and before canPayCost (G1), only while
+    // hasCandidate (where A always vetoed). Reads only, draws nothing.
+    public static class RootingMoloch {
+        public static final String NAME = "Rooting Moloch";
+        public static final String LOGIC = "RootingMoloch";
+
+        public static AiAbilityDecision chooseTarget(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            sa.resetTargets();
+            final Card pick = ThorGodOfThunder.pick(ai,
+                    CardLists.getTargetableCards(ai.getCardsIn(ZoneType.Graveyard), sa));
+            if (pick == null || !sa.canTarget(pick)) {
+                return new AiAbilityDecision(0, mandatory ? AiPlayDecision.TargetingFailed : AiPlayDecision.CantPlayAi);
+            }
+            sa.getTargets().add(pick);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // a card in our graveyard the trigger could target: the script's withCycling / withTypeCycling test
+        // (CardProperty's "with" branch, hasStartOfUnHiddenKeyword). The floor binds only then: with none, the probe
+        // refuses in A and B alike and only the unchanged life-in-danger rescue approves, a window A sent to canPayCost.
+        public static boolean hasCandidate(final Player ai) {
+            return ai.getCardsIn(ZoneType.Graveyard).anyMatch(c -> c.hasStartOfUnHiddenKeyword("Cycling")
+                    || c.hasStartOfUnHiddenKeyword("TypeCycling"));
+        }
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa); // G1, called not edited
+        }
+    }
+
     // Time Lord Regeneration
     // "Until end of turn, target Time Lord you control gains 'When this creature
     // dies, reveal cards until you reveal a Time Lord creature card and put it onto

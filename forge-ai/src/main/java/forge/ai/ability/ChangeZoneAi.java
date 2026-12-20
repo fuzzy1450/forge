@@ -2729,6 +2729,10 @@ public class ChangeZoneAi extends SpellAbilityAi {
             // end of your next turn": isPreferredTarget below keeps only opponents' cards for Destination$ Exile and
             // times it for their end step, so the pre-cast probe vetoed every cast
             return SpecialCardAi.ThorGodOfThunder.chooseTarget(ai, sa, mandatory);
+        } else if (SpecialCardAi.RootingMoloch.LOGIC.equals(logic)) {
+            // Rooting Moloch (dead-card batch 6, row 4): Thor's text for a card with a cycling ability. isPreferredTarget
+            // below keeps only opponents' cards for Destination$ Exile, so the pre-cast probe vetoed every cast
+            return SpecialCardAi.RootingMoloch.chooseTarget(ai, sa, mandatory);
         } else if ("ExileCombatThreat".equals(logic)) {
             return doExileCombatThreatLogic(ai, sa);
         } else if ("ExileToCopy".equals(logic)) {
