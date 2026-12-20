@@ -55,6 +55,44 @@ public class SwallowedByLeviathanCastAiTest extends AITest {
     }
 
     @Test
+    public void declinesWhenTheyCanPayExactly() {
+        // guard on the tax boundary: five untapped Mountains pay the tax of five exactly
+        Player ai = setup(5, 5, "Hill Giant");
+        SpellAbility spell = spell(ai, CARD);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, brains(ai).canPlaySa(spell));
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi,
+                SpecialCardAi.SwallowedByLeviathan.aimRider(ai, spell.getSubAbility()).decision());
+        AssertJUnit.assertTrue("the rider holds a target", spell.getSubAbility().getTargets().isEmpty());
+    }
+
+    @Test
+    public void neverCountersOurOwnSpell() {
+        // guard on the caster check: our own Hill Giant alone on the stack is never the rider's target
+        Player ai = setup(5, 0, null);
+        SpellAbility ours = addCardToZone("Hill Giant", ai, ZoneType.Hand).getFirstSpellAbility();
+        ours.setActivatingPlayer(ai);
+        ai.getGame().getStack().add(ours);
+        SpellAbility spell = spell(ai, CARD);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi,
+                SpecialCardAi.SwallowedByLeviathan.aimRider(ai, spell.getSubAbility()).decision());
+        AssertJUnit.assertTrue("the rider holds a target", spell.getSubAbility().getTargets().isEmpty());
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, brains(ai).canPlaySa(spell));
+    }
+
+    @Test
+    public void refusesAnUnpayableCast() {
+        // guard on G1: the first test's board with one of our three Islands tapped, two cannot pay {2}{U}
+        Player ai = setup(5, 0, "Hill Giant");
+        ai.getCardsIn(ZoneType.Battlefield, "Island").getFirst().setTapped(true);
+        SpellAbility spell = spell(ai, CARD);
+        long before = MyRandom.callCount();
+        AssertJUnit.assertEquals(AiPlayDecision.CantAfford,
+                SpecialCardAi.SwallowedByLeviathan.aimRider(ai, spell.getSubAbility()).decision());
+        AssertJUnit.assertEquals("aimRider drew", before, MyRandom.callCount());
+        AssertJUnit.assertTrue("the rider holds a target", spell.getSubAbility().getTargets().isEmpty());
+    }
+
+    @Test
     public void declinesACheapSpell() {
         // guard: Shock at us is worth 60 + 40 + 60 = 160 by PlayRelevance.stackValue, under the 180 of a three-mana spell
         Player ai = setup(5, 0, null);
