@@ -2,6 +2,7 @@ package forge.ai.ability;
 
 import com.google.common.collect.Lists;
 import forge.ai.*;
+import forge.ai.simulation.FlickerLoopPlan;
 import forge.game.GameActionUtil;
 import forge.game.ability.AbilityUtils;
 import forge.game.ability.effects.CharmEffect;
@@ -148,7 +149,7 @@ public class CharmAi extends SpellAbilityAi {
                 Collections.shuffle(choices, MyRandom.getRandom());
             }
             chosenList = SpecialCardAi.NightmareUnmaking.chooseModes(ai, sa, choices);
-        } else if (num == 1 && min <= 1 && forge.ai.simulation.FlickerLoopPlan.untapGoal(ai, sa.getHostCard()) != null
+        } else if (num == 1 && min <= 1 && FlickerLoopPlan.untapGoal(ai, sa.getHostCard()) != null
                 && untapMode(choices) != null) {
             // the flicker and copy loops: the creature untaps the big mana source, or the engine that copies it
             chosenList = Lists.newArrayList(untapMode(choices));
@@ -204,7 +205,7 @@ public class CharmAi extends SpellAbilityAi {
             }
         }
 
-        if (num > 1 && !chosenList.isEmpty() && forge.ai.simulation.FlickerLoopPlan.untapGoal(ai, sa.getHostCard()) != null
+        if (num > 1 && !chosenList.isEmpty() && FlickerLoopPlan.untapGoal(ai, sa.getHostCard()) != null
                 && untapMode(choices) != null
                 && !chosenList.contains(untapMode(choices))) {
             // the flicker loop with several modes to choose: the number stays, the Untap mode takes the first place

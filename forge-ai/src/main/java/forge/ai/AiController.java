@@ -965,6 +965,9 @@ public class AiController {
 
         for (final SpellAbility sa : ComputerUtilAbility.getOriginalAndAltCostAbilities(possibleCounters, player)) {
             sa.setActivatingPlayer(player);
+            if (isFailedCast(sa)) {
+                continue; // do not offer a counterspell whose cast already failed this turn
+            }
             if (StifleCombo.keepsForDreadnought(player, sa)) {
                 continue; // the Stifle is for the Dreadnought's own trigger, not for whatever the opponent does first
             }
@@ -2107,7 +2110,7 @@ public class AiController {
             if (tideSafe.size() >= min && tideSafe.size() < validCards.size()) {
                 return chooseCardsToDiscard(min, max, tideSafe, sa);
             }
-            final CardCollection alurenSafe = forge.ai.simulation.AlurenPlan.withoutKeys(player, validCards);
+            final CardCollection alurenSafe = AlurenPlan.withoutKeys(player, validCards);
             if (alurenSafe.size() >= min && alurenSafe.size() < validCards.size()) {
                 return chooseCardsToDiscard(min, max, alurenSafe, sa); // the pieces of the Aluren kill are kept
             }
@@ -2828,6 +2831,7 @@ public class AiController {
             if (SimAudit.ENABLED) {
                 SimAudit.checkpoint(game, player);
             }
+            forgetOldFailedCasts();
             final List<SpellAbility> chosen = chooseSpellAbilityToPlayImpl();
             if (SimAudit.ENABLED) {
                 SimAudit.afterChoice(game, player, chosen);
@@ -2839,6 +2843,20 @@ public class AiController {
             AITimeoutTracker.disarm(limit);
             AITimeoutTracker.end(id);
         }
+    }
+
+    // a failed cast of this turn is no play (copies and triggers are not casts): every candidate source skips it
+    public boolean isFailedCast(final SpellAbility sa) {
+        return sa != null && !sa.isCopied() && !sa.isTrigger() && hasFailedToCast(sa);
+    }
+
+    /** The memory of failed casts is for the turn they happened in: what is left of earlier turns is dropped. */
+    private void forgetOldFailedCasts() {
+        if (failedCasts.isEmpty()) {
+            return;
+        }
+        final int turn = game.getPhaseHandler().getTurn();
+        failedCasts.values().removeIf(t -> t != turn);
     }
 
     /**
@@ -2943,20 +2961,20 @@ public class AiController {
         {
             // Khalni Heart Expedition: cast first, reached by a fetch land, fed with land entries, activated at three counters
             // (for every AI, not only Flat Monte Carlo: the classic land choice prefers a fetch land for the thinning)
-            final SpellAbility ramp = forge.ai.simulation.RampPlan.expeditionStep(player, this::loopApproved, this::landEntersTapped);
-            // the self-kill fix's final veto (DESIGN.md S4) on upstream's new return, inside the condition as RULINGS-R3
-            // M23 places it: a vetoed step falls through to the plays below instead of passing priority; a land play is
-            // never vetoed, as refineLandChoice's are not
-            if (ramp != null && (ramp.isLandAbility() || vetoDelayedLoss(ramp) != null)) {
+            final SpellAbility ramp = RampPlan.expeditionStep(player, this::loopApproved, this::landEntersTapped);
+            // upstream's failed-cast skip (2e249914d01) first, then the self-kill fix's final veto (DESIGN.md S4) on
+            // upstream's return, inside the condition as RULINGS-R3 M23 places it: a skipped or vetoed step falls through
+            // to the plays below instead of passing priority; a land play is never vetoed, as refineLandChoice's are not
+            if (ramp != null && !isFailedCast(ramp) && (ramp.isLandAbility() || vetoDelayedLoss(ramp) != null)) {
                 return afterForkGoOff(ramp, "ramp-plan | ");
             }
         }
 
         {
             // Malevolent Rumble and the like: the spell whose token pays for the next one goes first
-            final SpellAbility tokenMana = forge.ai.simulation.RampPlan.tokenManaStep(player, this::loopApproved);
-            // the self-kill fix's final veto (S4, M23's placement) on upstream's new return
-            if (tokenMana != null && vetoDelayedLoss(tokenMana) != null) {
+            final SpellAbility tokenMana = RampPlan.tokenManaStep(player, this::loopApproved);
+            // upstream's failed-cast skip (2e249914d01), then the self-kill fix's final veto (S4, M23's placement)
+            if (tokenMana != null && !isFailedCast(tokenMana) && vetoDelayedLoss(tokenMana) != null) {
                 return afterForkGoOff(tokenMana, "token-mana-first | ");
             }
         }
@@ -2965,7 +2983,7 @@ public class AiController {
         if (landsWannaPlay != null && !landsWannaPlay.isEmpty() && flatMonteCarloActive()) {
             // landfall: a landfall permanent the lands in play already pay for is cast first, so the land triggers it.
             // Only a payoff the AI wants to cast goes first: the land is never held for a spell it is needed to cast
-            final List<SpellAbility> payoffs = forge.ai.simulation.LandfallGuard.payoffsFirst(player);
+            final List<SpellAbility> payoffs = LandfallGuard.payoffsFirst(player);
             if (!payoffs.isEmpty()) {
                 final SpellAbility first = chooseSpellAbilityToPlayFromList(payoffs, false);
                 // the self-kill fix's final veto (S4, M23's placement) on upstream's new return: a vetoed payoff falls
@@ -3351,30 +3369,30 @@ public class AiController {
         if (topOwnedByAI && flatMonteCarloActive()) {
             // Stiflenought: the AI's own "sacrifice it unless" trigger is answered with Stifle, which nothing else would do
             final SpellAbility stifle = StifleCombo.stifleOwnTrigger(player, top);
-            if (stifle != null && !castFailedThisPhase(stifle.getHostCard()) && !hasFailedToCast(stifle)) {
+            if (stifle != null && !castFailedThisPhase(stifle.getHostCard()) && !isFailedCast(stifle)) {
                 return stifle;
             }
             if (stormSolver != null && stormSolver.expectsResponse(player)) {
                 // a line of the tutor storm solver answers its own spell (Lion's Eye Diamond with Infernal Tutor on the stack)
                 final SpellAbility response = stormSolver.next(player, deckPlan(player).combos);
-                if (response != null) {
+                if (response != null && !isFailedCast(response)) {
                     return response;
                 }
             }
             // Basalt Monolith with Rings of Brighthearth: the Monolith taps again with its own untap on the stack
-            final SpellAbility ringsTap = forge.ai.simulation.StackLoops.response(player, top,
+            final SpellAbility ringsTap = StackLoops.response(player, top,
                     ComputerUtilAbility.getSpellAbilities(cards, player), this::loopApproved);
-            if (ringsTap != null) {
+            if (ringsTap != null && !isFailedCast(ringsTap)) {
                 return ringsTap;
             }
             // Thassa's Oracle trigger on the stack: Demonic Consultation exiles the library in response, the Oracle wins
             final SpellAbility consultation = ConsultationWin.response(player);
-            if (consultation != null) {
+            if (consultation != null && !isFailedCast(consultation)) {
                 return consultation;
             }
             // Breakthrough on the stack: Lion's Eye Diamond puts the dredgers into the graveyard before the four draws
             final SpellAbility diamond = DredgeLine.response(player, deckPlan(player).combos);
-            if (diamond != null) {
+            if (diamond != null && !isFailedCast(diamond)) {
                 return diamond;
             }
         }
@@ -3451,6 +3469,11 @@ public class AiController {
         if (!evokedOnStack.isEmpty()) {
             // a second Solitude cast while the triggers of the first are on the stack: let them resolve and look again
             saList.removeIf(sa -> sa.isSpell() && sa.getHostCard() != null && evokedOnStack.contains(sa.getHostCard().getName()));
+        }
+        if (!failedCasts.isEmpty()) {
+            // a cast that failed this turn is no candidate: the sure plays, the combo plans and the rollouts below do not look at
+            // that memory, and choosing it again would end the decision (the play is refused) with the other plays never looked at
+            saList.removeIf(this::isFailedCast);
         }
 
         // Let a dying blocker cash in a useful ability before candidate pruning or FlatMC can pass priority.
@@ -3652,7 +3675,7 @@ public class AiController {
                     stormSolver = new StormSolver();
                 }
                 final SpellAbility solved = stormSolver.next(player, deckPlan(player).combos);
-                if (solved != null) {
+                if (solved != null && !isFailedCast(solved)) {
                     // a step that the mana cannot pay (the colour of the Diamond's mana was wrong, a land is tapped) is
                     // not cast: cast like that it failed to pay, was skipped, and the whole turn went on without it
                     solved.setActivatingPlayer(player);
@@ -3921,6 +3944,9 @@ public class AiController {
                     continue;
                 }
                 counter.setActivatingPlayer(player);
+                if (isFailedCast(counter)) {
+                    continue;
+                }
                 if (wastedCounter(counter, top)) {
                     continue; // the spell can't be countered (#13124)
                 }
@@ -4806,6 +4832,11 @@ public class AiController {
                         : ComputerUtilAbility.getOriginalAndAltCostAbilities(all, player, madeFrom)) {
                     AITimeoutTracker.check();
 
+                    // checked after the alternative costs are expanded, so every list that is chosen from is covered
+                    if (isFailedCast(sa)) {
+                        continue;
+                    }
+
                     // Don't add Counterspells to the "normal" playcard lookups
                     if (skipCounter && sa.getApi() == ApiType.Counter) {
                         continue;
@@ -5545,6 +5576,14 @@ public class AiController {
                         ? VaultLoop.tinkerPick(player, fetchList) : null; // Tinker: the vault or its key, whatever the deck's plan
                 if (tinkered != null) {
                     return tinkered;
+                }
+                // upstream (c8b766aa402): an imprint from the hand (Panoptic Mirror) takes the extra-turn spell; after the
+                // Tinker pick and before the Valakut pick, as upstream orders them, and inside the fork's dead-card gate,
+                // so Isochron Scepter's imprint, which ImprintTurnPlan.exilesOnEntry would also match, stays the fork's pick
+                final Card turnPick = destination == ZoneType.Exile && origin.contains(ZoneType.Hand)
+                        ? ImprintTurnPlan.pick(player, sa, origin, destination, fetchList) : null;
+                if (turnPick != null) {
+                    return turnPick; // Panoptic Mirror: the extra turn is what the copy at every upkeep is for
                 }
                 // upstream (852e7a4f741): a Valakut deck's land search fetches what its Valakut line needs; between the
                 // Tinker pick and the deck plan, as upstream orders them, and inside the fork's dead-card gate, so our

@@ -22,14 +22,15 @@ import forge.game.zone.ZoneType;
  * Ring, planeswalkers and anything with counters stay.
  */
 public final class ParadoxOutcome {
+    static final String PARADOXICAL_OUTCOME = "Paradoxical Outcome";
     /**
      * The card this class was written for (the class comment above; fork commit af7df3488ea). The sure cast is this
      * card's alone: the shape test below (a ChangeZone to Hand targeting what "YouCtrl") also matches 62 cards that
      * return from the graveyard or exile, Peerless Recycling among them, and 8 more from the battlefield (Rescue, Narrow
-     * Escape, Scapegoat...). Cast with battlefield targets, a graveyard spell is refused on the way to the stack, and
-     * the sure path offered it again at every priority, 999 times, before the AI passed its main phase.
+     * Escape, Scapegoat...). Upstream (2e249914d01) now filters by this name first; the fork's gate (refusal) keeps
+     * its census and its failed-cast refusal behind that filter.
      */
-    public static final String CARD = "Paradoxical Outcome";
+    public static final String CARD = PARADOXICAL_OUTCOME;
     /** Fewer returned permanents than this and the spell is not worth its mana and a card. */
     static final int MIN_TARGETS = 4;
     /** The library must outlast the draw by this many cards. */
@@ -71,17 +72,27 @@ public final class ParadoxOutcome {
         }
         for (final SpellAbility sa : candidates) {
             final Card host = sa == null ? null : sa.getHostCard();
-            if (host == null || !sa.isSpell() || !host.isInZone(ZoneType.Hand) || sa.getApi() != ApiType.ChangeZone
+            // by card, not by the shape of the script: Life from the Loam and Scapegoat are ChangeZone spells to the hand too
+            if (host == null || !PARADOXICAL_OUTCOME.equals(host.getName())
+                    || !sa.isSpell() || !host.isInZone(ZoneType.Hand) || sa.getApi() != ApiType.ChangeZone
                     || !"Hand".equals(sa.getParamOrDefault("Destination", "")) || !sa.usesTargeting()
+                    || !"Battlefield".equals(sa.getParamOrDefault("Origin", ""))
                     || !sa.getParamOrDefault("ValidTgts", "").contains("YouCtrl")) {
-                continue;
+                continue; // Life from the Loam is also a ChangeZone to the hand aimed at "YouCtrl" cards: its cards are in the graveyard
             }
             sa.setActivatingPlayer(ai);
             sa.resetTargets();
+            final int max = sa.getTargetRestrictions().getMaxTargets(host, sa);
             for (final Card c : returned) {
-                sa.getTargets().add(c);
+                if (sa.getTargets().size() >= max) {
+                    break;
+                }
+                if (sa.canTarget(c)) { // whatever the card is, only what it can really target
+                    sa.getTargets().add(c);
+                }
             }
-            if (sa.canPlay() && ComputerUtilCost.canPayCost(sa, ai, false)) {
+            if (sa.getTargets().size() >= MIN_TARGETS && game.getStack().hasLegalTargeting(sa) && sa.canPlay()
+                    && ComputerUtilCost.canPayCost(sa, ai, false)) {
                 // the gate, after the same calls as before so that a cast it lets through is judged exactly as it was
                 final RefusedPlayCensus.Sure refused = refusal(ai, host, sa);
                 if (RefusedPlayCensus.ON) {

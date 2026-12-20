@@ -10,6 +10,8 @@ import forge.ai.*;
 import forge.ai.combo.ComboExecute;
 import forge.ai.combo.ComboFetch;
 import forge.ai.combo.LoopDriver;
+import forge.ai.simulation.AlurenPlan;
+import forge.ai.simulation.GoblinPlan;
 import forge.card.CardType;
 import forge.card.MagicColor;
 import forge.card.mana.ManaCostShard;
@@ -843,7 +845,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
         }
 
         if (sa.isHidden() && "Library".equals(sa.getParam("Destination")) && sa.hasParam("ChangeType")
-                && forge.ai.simulation.GoblinPlan.fetch(aiPlayer, sa, aiPlayer.getCardsIn(ZoneType.Library)) != null) {
+                && GoblinPlan.fetch(aiPlayer, sa, aiPlayer.getCardsIn(ZoneType.Library)) != null) {
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay); // Boggart Harbinger for Conspicuous Snoop
         }
         if (sa.isHidden()) {
@@ -2843,7 +2845,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
         if (destination == null) {
             return fetchList.isEmpty() ? null : ComputerUtilCard.getBestAI(fetchList);
         }
-        final Card goblin = forge.ai.simulation.GoblinPlan.fetch(decider, sa, fetchList);
+        final Card goblin = GoblinPlan.fetch(decider, sa, fetchList);
         if (goblin != null) {
             return goblin; // Boggart Harbinger for Conspicuous Snoop: Kiki-Jiki, then Sling-Gang Lieutenant
         }
@@ -2887,7 +2889,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
                 Card source = sa.getHostCard();
                 // Cavern Harpy in the Aluren deck: the creature the running loop casts again, or the Harpy itself
                 final Card loopChoice = "Cavern Harpy".equals(source.getName()) && decider == player
-                        ? forge.ai.simulation.AlurenPlan.harpyBounce(decider, fetchList) : null;
+                        ? AlurenPlan.harpyBounce(decider, fetchList) : null;
                 if (loopChoice != null) {
                     return loopChoice;
                 }

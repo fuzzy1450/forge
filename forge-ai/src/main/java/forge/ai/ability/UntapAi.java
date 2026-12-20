@@ -14,6 +14,7 @@ import forge.ai.ComputerUtilMana;
 import forge.ai.SpecialCardAi;
 import forge.ai.SpellAbilityAi;
 import forge.ai.combo.LoopDriver;
+import forge.ai.simulation.FlickerLoopPlan;
 import forge.card.mana.ManaCostShard;
 import forge.game.Game;
 import forge.game.ability.AbilityUtils;
@@ -256,7 +257,7 @@ public class UntapAi extends SpellAbilityAi {
     private static boolean untapPrefTargeting(final Player ai, final SpellAbility sa, final boolean mandatory) {
         final Card source = sa.getHostCard();
 
-        final Card lotus = forge.ai.simulation.FlickerLoopPlan.untapTarget(ai, sa);
+        final Card lotus = FlickerLoopPlan.untapTarget(ai, sa);
         if (lotus != null && sa.usesTargeting()) {
             // Deadeye Navigator's loop: the creature that came back untaps the big mana source, more mana than the flicker cost
             sa.resetTargets();

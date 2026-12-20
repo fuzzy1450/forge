@@ -7,10 +7,7 @@ import forge.ai.ability.ProtectAi;
 import forge.ai.ability.PutStickerAi;
 import forge.ai.combo.ComboExecute;
 import forge.ai.combo.ComboFetch;
-import forge.ai.simulation.ComboPlan;
-import forge.ai.simulation.DelayedLoss;
-import forge.ai.simulation.DelayedLossTrace;
-import forge.ai.simulation.OpeningHand;
+import forge.ai.simulation.*;
 import forge.card.CardStateName;
 import forge.card.ColorSet;
 import forge.card.ICardFace;
@@ -542,6 +539,9 @@ public class PlayerControllerAi extends PlayerController {
         if (loop != null && loop.declinesOptional(now)) {
             return false;
         }
+        if (RunawayLoop.triggerExceeded(player, sa)) {
+            return false; // an optional trigger that keeps causing itself (two Enduring Scalelords) has to stop somewhere
+        }
         // Store/replace target choices more properly to get this SA cleared.
         TargetChoices tc = null;
         TargetChoices subtc = null;
@@ -579,6 +579,9 @@ public class PlayerControllerAi extends PlayerController {
         // sorcery. Draws nothing. See the class comment.
         if (ret && SpecialCardAi.OwnLibraryFloor.breachesCopy(player, wrapper)) {
             ret = false;
+        }
+        if (ret) {
+            RunawayLoop.noteTrigger(player, sa);
         }
         return ret;
     }
@@ -744,9 +747,9 @@ public class PlayerControllerAi extends PlayerController {
             }
         } else if (destinationZone == ZoneType.Library) {
             // Doomsday: the five cards go on top in the order that draws through to the winner
-            if (source != null && forge.ai.simulation.DoomsdayPile.isDoomsday(source.getHostCard())) {
+            if (source != null && DoomsdayPile.isDoomsday(source.getHostCard())) {
                 try {
-                    final CardCollectionView pile = forge.ai.simulation.DoomsdayPile.order(player, cards);
+                    final CardCollectionView pile = DoomsdayPile.order(player, cards);
                     if (pile != null) {
                         return pile;
                     }
@@ -1364,7 +1367,7 @@ public class PlayerControllerAi extends PlayerController {
     @Override
     public List<AbilitySub> chooseModeForAbility(SpellAbility sa, List<AbilitySub> possible, int min, int num, boolean allowRepeat) {
         AbilitySub untapMode = null;
-        if (forge.ai.simulation.FlickerLoopPlan.untapGoal(player, sa.getHostCard()) != null) {
+        if (FlickerLoopPlan.untapGoal(player, sa.getHostCard()) != null) {
             for (final AbilitySub mode : possible) {
                 if (mode.getApi() == ApiType.Untap) {
                     untapMode = mode; // untap the Gilded Lotus
@@ -1416,14 +1419,14 @@ public class PlayerControllerAi extends PlayerController {
         // You may switch on sa.getApi() here and use sa.getParam("AILogic")
         CardCollectionView hand = player.getCardsIn(ZoneType.Hand);
         if (sa.getApi() == ApiType.Mana) {
-            final byte wantedColor = forge.ai.simulation.AuraUntapLoopPlan.wantedColor(player, sa);
+            final byte wantedColor = AuraUntapLoopPlan.wantedColor(player, sa);
             if (wantedColor != 0 && (colors.getColor() & wantedColor) != 0) {
                 return wantedColor; // the colour that the untap of an Aura on this creature asks for
             }
-            final byte flickerColor = forge.ai.simulation.FlickerLoopPlan.flickerColor(player);
+            final byte flickerColor = FlickerLoopPlan.flickerColor(player);
             // a coloured shard (the {R} of a Fireball) is paid with its own colour; only a generic one takes the flicker's colour
-            if (flickerColor != 0 && (shardBeingPaid == null || shardBeingPaid.isGeneric()) && sa.getHostCard() != null && sa.getHostCard().equals(forge.ai.simulation.FlickerLoopPlan.lotus(player))
-                    && forge.ai.simulation.FlickerLoopPlan.lotusLoop(player) && (colors.getColor() & flickerColor) != 0) {
+            if (flickerColor != 0 && (shardBeingPaid == null || shardBeingPaid.isGeneric()) && sa.getHostCard() != null && sa.getHostCard().equals(FlickerLoopPlan.lotus(player))
+                    && FlickerLoopPlan.lotusLoop(player) && (colors.getColor() & flickerColor) != 0) {
                 return flickerColor; // the colour the flicker costs ({1}{U} of Deadeye Navigator)
             }
             if (shardBeingPaid != null) {
@@ -1802,7 +1805,7 @@ public class PlayerControllerAi extends PlayerController {
     }
 
     void chooseNewTargetsForCopy(final SpellAbility copy) {
-        if (forge.ai.simulation.StackLoops.naruCopy(player, copy)) {
+        if (StackLoops.naruCopy(player, copy)) {
             return; // Naru Meha with Ghostly Flicker: the copy goes for Naru Meha and the land of the loop, or ends it
         }
         List<TargetChoices> oldTargets = new ArrayList<>();
@@ -1847,7 +1850,7 @@ public class PlayerControllerAi extends PlayerController {
             if (!CharmEffect.makeChoices(sa)) {
                 return false;
             }
-            final Card untapGoal = forge.ai.simulation.FlickerLoopPlan.untapGoal(player, host);
+            final Card untapGoal = FlickerLoopPlan.untapGoal(player, host);
             if (untapGoal != null) {
                 // the flicker and copy loops: the chosen Untap mode is aimed at the big mana source or the copy engine right here
                 final Card lotus = untapGoal;
@@ -2319,7 +2322,7 @@ public class PlayerControllerAi extends PlayerController {
                 return name;
             }
         } else {
-            final String outside = forge.ai.simulation.ConsultationWin.nameOutsideLibrary(player, sa);
+            final String outside = ConsultationWin.nameOutsideLibrary(player, sa);
             if (outside != null) {
                 return outside; // Demonic Consultation with Thassa's Oracle: a card that is not in the library
             }
