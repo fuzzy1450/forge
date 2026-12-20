@@ -54657,6 +54657,8 @@ public class SpecialCardAi {
                     return SkyshipPlunderer.readmit(ai, sa);
                 case OboroBreezecaller.NAME:             // batch 6, row 30
                     return OboroBreezecaller.readmit(ai, sa);
+                case SokratesAthenianTeacher.NAME:       // batch 6, row 35
+                    return SokratesAthenianTeacher.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -61341,6 +61343,49 @@ public class SpecialCardAi {
             sa.resetTargets();
             sa.getTargets().add(best);
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+    }
+
+    // Sokrates, Athenian Teacher (dead-card batch 6, row 35; the commander of Azorius Dialogue Pillow Fort and
+    // Second-Card Payoffs dedb894f)
+    // {1}{W}{U} 0/4 Defender, hexproof while untapped. AI:RemoveDeck:All kept the command-zone cast (and a hand cast)
+    // a rollouts-only play (AiController.isFlatMcOnlyPlay; the deck plan's combos count no commander), and a creature
+    // is never discovered without broad discovery: 0 casts in every game. readmit: the owner's paid cast from the
+    // command zone or from hand, in our own main phase on an empty stack, under the stock Main-1 rule (a defender
+    // waits for Main 2), with no held mana, when real mana pays the taxed cost with W and U on separate sources (G1,
+    // whose cost carries the commander tax, then Anikthea's Hall check). The hint stays, so Sokratic Dialogue stays
+    // rollouts-only and is never discovered: it is not used, and Sokrates stays untapped. Draws nothing, holds nothing.
+    public static class SokratesAthenianTeacher {
+        public static final String NAME = "Sokrates, Athenian Teacher";
+
+        // RemoveDeckFilter.readmit's case, cheapest checks first
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            if (host == null || !sa.isSpell() || sa.getApi() != ApiType.PermanentCreature
+                    || sa.isCastFromPlayEffect() || sa.isCopied()
+                    || !(host.isInZone(ZoneType.Command) || host.isInZone(ZoneType.Hand))
+                    || !ai.equals(host.getOwner())) {
+                return false; // the Dialogue, a theft, a Play-effect cast, a copy: the hint as it was
+            }
+            final Player activator = sa.getActivatingPlayer();
+            if (activator != null && !ai.equals(activator)) {
+                return false;
+            }
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            if (!ph.isPlayerTurn(ai) || !ph.getPhase().isMain() || !game.getStack().isEmpty()) {
+                return false;
+            }
+            if (activator == null) {
+                sa.setActivatingPlayer(ai); // as getOriginalAndAltCostAbilities does right after the filter
+            }
+            if (ph.is(PhaseType.MAIN1) && !ComputerUtil.castPermanentInMain1(ai, sa)) {
+                return false; // the stock Main-2 wait, answered before the list sees the spell
+            }
+            if (!RemoveDeckFilter.noManaHeld(ai, true)) {
+                return false; // a refusal only waits
+            }
+            return CommanderCastCeiling.affordable(ai, sa) && AniktheaHandOfErebos.coloursOnSeparateMana(ai, sa);
         }
     }
 
