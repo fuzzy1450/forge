@@ -74228,6 +74228,267 @@ public class SpecialCardAi {
         }
     }
 
+    // Vicious Rivalry (dead-card batch 6, row 21)
+    // "As an additional cost to cast this spell, pay X life. Destroy all artifacts and creatures with mana value X or
+    // less." ({2}{B}{G} Sorcery.) The stock DestroyAllAi.doMassRemovalLogic sized this non-mana X with setMaxXValue,
+    // which offers the whole life total (CostPayLife.getMaxAmountX), judged a sweep of every artifact and creature, and
+    // every approval then met willPayCosts' checkLifeCost (life - X < 4): 0 casts in 16,812 holds. DestroyAllAi.
+    // checkApiLogic routes the card here by name. X is chosen among the mana values of the opposing artifacts and
+    // creatures that would die, ascending: the best swing net of LIFE_PER_VALUE per life point, the smaller X on ties
+    // (Toxic Deluge's rule, dead-card batch 2, row 11, with a destroy instead of -X/-X). An X is admissible only when,
+    // in order:
+    // (a) an opposing artifact or creature dies (an indestructible or shielded one survives; an undying or persist
+    //     creature returns, so it counts on neither side's value or cards, but its death still triggers and it still
+    //     attacks);
+    // (b) the opposing dying value beats ours by MARGIN / #opponents (DestroyAllAi's CREATURE_EVAL_THRESHOLD);
+    // (c) we are never a card down (a creature token is half a card, a noncreature token none, this card the card we
+    //     pay), and the kill is worth a card: two or more kills worth MULTI_KILL_VALUE, one worth SINGLE_KILL_VALUE, or
+    //     an opposing commander;
+    // (d) LIFE_PER_VALUE * X does not exceed the net swing;
+    // (e) life - X - the death-trigger drain of everything that dies - the combat damage of every surviving opposing
+    //     non-Defender creature >= max(4, AI_IN_DANGER_MAX_THRESHOLD), and canPayLife(X); so the stock checkLifeCost
+    //     (life - X >= 4) never vetoes an approved X.
+    // Values: a creature evaluateCreature, plus COMMANDER_TAX for a commander and PILE_CARD per extra card of a
+    // mutated pile; a noncreature artifact ARTIFACT_PER_MV per mana value (at least one); 0 for SacMe and for a
+    // noncreature token of mana value 0 (Treasure, Clue, Food). RNG-free: zone and stack reads, getValidCards,
+    // CreatureEvaluator, canPayLife, the trigger reads and G1 (CommanderCastCeiling.affordable, called unchanged). Only an
+    // approval goes on to canPayCost. X is null on every decline. deathDrain, chainDrain, partDrain and amount are
+    // private copies of Toxic Deluge's (accepted code is called or copied, never edited).
+    public static class ViciousRivalry {
+        public static final String NAME = "Vicious Rivalry";
+        private static final int MARGIN = 200;            // DestroyAllAi CREATURE_EVAL_THRESHOLD; Toxic Deluge's MARGIN
+        private static final int LIFE_PER_VALUE = 30;     // Fire Covenant, Toxic Deluge: each life point buys 30
+        private static final int MULTI_KILL_VALUE = 320;  // Toxic Deluge: two or more kills worth this...
+        private static final int SINGLE_KILL_VALUE = 220; // ...or one kill worth this, or an opposing commander
+        private static final int COMMANDER_TAX = 100;     // the recast tax (Toxic Deluge's term)
+        private static final int PILE_CARD = 100;         // each extra card of a mutated pile dies too
+        private static final int ARTIFACT_PER_MV = 50;    // a noncreature artifact: 50 per mana value, at least 50
+        private static final int UNKNOWN_DRAIN = 3;       // a death drain whose amount is not a number
+
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            final SpellAbility root = sa.getRootAbility();
+            root.setXManaCostPaid(null); // every decline leaves X null
+            final Card host = sa.getHostCard();
+            final Game game = ai.getGame();
+            if (host == null || host.isInZone(ZoneType.Stack) || !game.getStack().isEmpty()) {
+                // a Play effect's cast (its trigger still resolving), a copy, or a probe of one
+                return new AiAbilityDecision(0, AiPlayDecision.StackNotEmpty);
+            }
+            final int life = ai.getLife();
+            // candidate X: the mana value of each opposing artifact or creature that would die for good, below our life
+            final TreeSet<Integer> xs = new TreeSet<>();
+            for (final Card c : ai.getOpponents().getCardsIn(ZoneType.Battlefield)) {
+                if ((c.isArtifact() || c.isCreature()) && destroyed(c) && !returns(c) && c.getCMC() < life) {
+                    xs.add(c.getCMC());
+                }
+            }
+            if (xs.isEmpty()) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (!CommanderCastCeiling.affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+
+            final String valid = sa.getParamOrDefault("ValidCards", "");
+            final int margin = MARGIN / Math.max(1, ai.getOpponents().size());
+            final int safety = Math.max(4, AiProfileUtil.getIntProperty(ai, AiProps.AI_IN_DANGER_MAX_THRESHOLD));
+            final Map<Card, Integer> val = new HashMap<>();     // each permanent valued once
+            final Map<Card, Integer> drainOf = new HashMap<>(); // each death drain read once
+            int bestX = -1;
+            int bestScore = Integer.MIN_VALUE;
+            try {
+                for (final int x : xs) {
+                    if (x > 0 && !ai.canPayLife(x, false, sa)) {
+                        continue;
+                    }
+                    root.setXManaCostPaid(x); // cmcLEX reads Count$xPaid from the root
+                    final CardCollection theirs = CardLists.getValidCards(
+                            ai.getOpponents().getCardsIn(ZoneType.Battlefield), valid, ai, host, sa);
+                    final CardCollection mine = CardLists.getValidCards(
+                            ai.getCardsIn(ZoneType.Battlefield), valid, ai, host, sa);
+                    int oppV = 0, myV = 0, oppC2 = 0, myC2 = 0, oppKills = 0;
+                    boolean commanderKill = false;
+                    final List<Card> dead = new ArrayList<>(); // every permanent that dies, returners included
+                    for (final Card c : theirs) {
+                        if (!destroyed(c)) {
+                            continue;
+                        }
+                        dead.add(c);
+                        if (returns(c)) {
+                            continue;
+                        }
+                        oppV += val.computeIfAbsent(c, ViciousRivalry::value);
+                        oppC2 += cardsX2(c);
+                        oppKills++;
+                        commanderKill |= c.isCommander();
+                    }
+                    for (final Card c : mine) {
+                        if (!destroyed(c)) {
+                            continue;
+                        }
+                        dead.add(c);
+                        if (returns(c)) {
+                            continue;
+                        }
+                        myV += val.computeIfAbsent(c, ViciousRivalry::value);
+                        myC2 += cardsX2(c);
+                    }
+                    final int net = oppV - myV;
+                    if (oppKills == 0 || net < margin) {
+                        continue; // (a), (b)
+                    }
+                    if (oppC2 < myC2 + 2 || !((oppKills >= 2 && oppV >= MULTI_KILL_VALUE)
+                            || (oppKills == 1 && oppV >= SINGLE_KILL_VALUE) || commanderKill)) {
+                        continue; // (c)
+                    }
+                    if (LIFE_PER_VALUE * x > net) {
+                        continue; // (d)
+                    }
+                    int survivorsPower = 0;
+                    for (final Card c : ai.getOpponents().getCreaturesInPlay()) {
+                        final boolean gone = dead.contains(c) && !returns(c);
+                        if (!gone && !c.hasKeyword(Keyword.DEFENDER)) { // it survives, or returns: it can attack
+                            survivorsPower += Math.max(0, c.getNetCombatDamage());
+                        }
+                    }
+                    int drain = 0;
+                    for (final Card d : dead) {
+                        drain += drainOf.computeIfAbsent(d, c -> deathDrain(ai, c));
+                    }
+                    if (life - x - drain - survivorsPower < safety) {
+                        continue; // (e)
+                    }
+                    final int score = net - LIFE_PER_VALUE * x;
+                    if (score > bestScore) { // strict: ties keep the smaller X
+                        bestScore = score;
+                        bestX = x;
+                    }
+                }
+            } finally {
+                root.setXManaCostPaid(null);
+            }
+            if (bestX < 0) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi); // X already null
+            }
+            root.setXManaCostPaid(bestX);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // destroyed by the spell: not indestructible (or otherwise undestroyable), no shield counter
+        private static boolean destroyed(final Card c) {
+            return c.canBeDestroyed() && c.getCounters(CounterEnumType.SHIELD) <= 0;
+        }
+
+        private static boolean returns(final Card c) { // comes back as a new object
+            return ComputerUtilCard.hasActiveUndyingOrPersist(c);
+        }
+
+        private static int value(final Card c) {
+            if (c.hasSVar("SacMe")) {
+                return 0; // happy to die (DestroyAllAi's predicate)
+            }
+            if (c.isCreature()) {
+                return ComputerUtilCard.evaluateCreature(c) + (c.isCommander() ? COMMANDER_TAX : 0)
+                        + (c.hasMergedCard() ? PILE_CARD * Math.max(0, c.getMergedCards().size() - 1) : 0);
+            }
+            if (c.isToken() && c.getCMC() == 0) {
+                return 0; // Treasure, Clue, Food: destroyed, but no reason to cast
+            }
+            return ARTIFACT_PER_MV * Math.max(1, c.getCMC());
+        }
+
+        private static int cardsX2(final Card c) { // cards lost, doubled: a creature token half, a noncreature token none
+            if (c.isToken()) {
+                return c.isCreature() ? 1 : 0;
+            }
+            return 2 * (c.hasMergedCard() ? Math.max(1, c.getMergedCards().size()) : 1);
+        }
+
+        // The life a death of d costs us: every opposing battlefield trigger that may fire on it
+        // (FireCovenant.punishesDeath's matching, a private copy: ChangesZone ValidCard or
+        // ChangesZoneAll ValidCards, from the battlefield or Any to a graveyard or Any, YouCtrl
+        // resolved against the trigger's host), summed over every trigger and every part of its
+        // chain: LoseLife its LifeAmount, DealDamage and DamageAll their NumDmg, a non-numeric or
+        // missing amount UNKNOWN_DRAIN, Sacrifice and SacrificeAll 1. Parsed only, never
+        // calculateAmount; a ChangesZoneAll trigger counted once per creature over-counts, which
+        // only costs a cast.
+        private static int deathDrain(final Player ai, final Card d) {
+            int drain = 0;
+            for (final Card host : ai.getOpponents().getCardsIn(ZoneType.Battlefield)) {
+                for (final Trigger t : host.getTriggers()) {
+                    final String valid;
+                    if (t.getMode() == TriggerType.ChangesZone) {
+                        valid = "ValidCard";
+                    } else if (t.getMode() == TriggerType.ChangesZoneAll) {
+                        valid = "ValidCards";
+                    } else {
+                        continue;
+                    }
+                    final String origin = t.getParamOrDefault("Origin", "Any");
+                    final String destination = t.getParamOrDefault("Destination", "Any");
+                    if (!("Any".equals(origin) || origin.contains("Battlefield"))
+                            || !("Any".equals(destination) || destination.contains("Graveyard"))
+                            || !t.matchesValidParam(valid, d)) {
+                        continue;
+                    }
+                    drain += chainDrain(t);
+                }
+            }
+            return drain;
+        }
+
+        // The trigger's chain is read without building it (DeadlyTempest.drains' walk, a private
+        // copy): the overriding ability when already built, else the Execute SVar text and its
+        // SubAbility chain, because building an ability allocates a SpellAbility id.
+        private static int chainDrain(final Trigger t) {
+            int drain = 0;
+            final SpellAbility built = t.getOverridingAbility();
+            if (built != null) {
+                for (SpellAbility part = built; part != null; part = part.getSubAbility()) {
+                    final ApiType api = part.getApi();
+                    drain += partDrain(api == null ? null : api.name(), part.getParam("LifeAmount"), part.getParam("NumDmg"));
+                }
+                return drain;
+            }
+            final Set<String> seen = new HashSet<>();
+            String svar = t.hasParam("Execute") ? t.getParam("Execute") : null;
+            while (svar != null && seen.add(svar)) {
+                final String text = t.getSVar(svar);
+                if (text.isEmpty()) {
+                    break;
+                }
+                final Map<String, String> params = FileSection.parseToMap(text, FileSection.DOLLAR_SIGN_KV_SEPARATOR);
+                String api = params.get("DB");
+                if (api == null) {
+                    api = params.containsKey("AB") ? params.get("AB") : params.get("SP");
+                }
+                drain += partDrain(api, params.get("LifeAmount"), params.get("NumDmg"));
+                svar = params.get("SubAbility");
+            }
+            return drain;
+        }
+
+        private static int partDrain(final String api, final String lifeAmount, final String numDmg) {
+            if (ApiType.LoseLife.name().equals(api)) {
+                return amount(lifeAmount);
+            }
+            if (ApiType.DealDamage.name().equals(api) || ApiType.DamageAll.name().equals(api)) {
+                return amount(numDmg);
+            }
+            if (ApiType.Sacrifice.name().equals(api) || ApiType.SacrificeAll.name().equals(api)) {
+                return 1;
+            }
+            return 0;
+        }
+
+        private static int amount(final String s) {
+            if (s == null || !s.trim().matches("\\d{1,6}")) {
+                return UNKNOWN_DRAIN;
+            }
+            return Integer.parseInt(s.trim());
+        }
+    }
+
     // Viscera Seer (dead-card batch 3, row 3)
     // "Sacrifice a creature: Scry 1." ({B} 1/1 Vampire Wizard.) AI:RemoveDeck:All dropped both of its
     // abilities - the creature spell in hand and the sacrifice outlet on the battlefield - in

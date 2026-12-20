@@ -89,6 +89,14 @@ public class DestroyAllAi extends SpellAbilityAi {
         if (SpecialCardAi.EngineeredExplosives.isActivation(ai, sa)) {
             return SpecialCardAi.EngineeredExplosives.considerActivation(ai, sa);
         }
+        // Vicious Rivalry (dead-card batch 6, row 21): its X is life, not mana. doMassRemovalLogic below sizes it to the
+        // whole life total (setMaxXValue -> CostPayLife.getMaxAmountX), judges a sweep of every artifact and creature,
+        // and willPayCosts' checkLifeCost then refuses every approval. SpecialCardAi.ViciousRivalry chooses X instead,
+        // RNG-free. A non-mandatory Play-effect cast (doTriggerNoCost) never comes here and keeps the stock judge; a
+        // mandatory one is declined here on its non-empty stack, X left null. Inert for every other DestroyAll: a name test.
+        if (SpecialCardAi.ViciousRivalry.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
+            return SpecialCardAi.ViciousRivalry.consider(ai, sa);
+        }
 
         if ("FellTheMighty".equals(aiLogic)) {
             return SpecialCardAi.FellTheMighty.consider(ai, sa);
