@@ -884,18 +884,6 @@ public class CountersPutAi extends CountersAi {
                 sa.getTargets().add(choice);
             }
         } else {
-            if ("WorstOwnBestOpp".equals(aiLogic) && sa.getTargetRestrictions().isForEachPlayer()
-                    && (mandatory || ourCreatureConnectedThisTurn(ai))) {
-                // Turf War: one target land of each player; the counter costs its holder that land to the next creature
-                // that connects, so ours is our least valuable land and each opponent's is its best (null: a player has
-                // no target and the trigger is mandatory, the stock loop below picks what it can)
-                // the cast-time dry run (not mandatory) approves only after our creature connected this turn; closed, the
-                // stock loop below declines as it did before; the real trigger is mandatory and always takes these targets
-                final AiAbilityDecision eachPlayer = targetWorstOwnBestOpp(ai, sa, mandatory);
-                if (eachPlayer != null) {
-                    return eachPlayer;
-                }
-            }
             if ("Fight".equals(aiLogic) || "PowerDmg".equals(aiLogic)) {
                 int nPump = 0;
                 if (type.equals("P1P1")) {
@@ -998,54 +986,6 @@ public class CountersPutAi extends CountersAi {
         }
 
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
-    }
-
-    /**
-     * AILogic$ WorstOwnBestOpp on a TargetsForEachPlayer counter (Turf War's contested counter): the counter marks the
-     * land that changes hands when its controller is dealt combat damage, a liability on our side and a prize on an
-     * opponent's. One target per player: our least valuable land (ComputerUtilCard.getWorstLand), each opponent's best
-     * (ComputerUtilCard.getBestLandAI). Null when the targets are short and the trigger is mandatory, so the stock loop
-     * picks what it can; a trigger that is not mandatory declines.
-     */
-    private static AiAbilityDecision targetWorstOwnBestOpp(final Player ai, final SpellAbility sa, final boolean mandatory) {
-        sa.resetTargets();
-        final CardCollection targetables = CardLists.getTargetableCards(ai.getGame().getCardsIn(ZoneType.Battlefield), sa);
-        for (final Player p : ai.getGame().getPlayers()) {
-            if (!sa.canAddMoreTarget()) {
-                break;
-            }
-            final CardCollection theirs = CardLists.filter(CardLists.filterControlledBy(targetables, p), c -> sa.canTarget(c));
-            if (theirs.isEmpty()) {
-                continue;
-            }
-            final Card choice = p.isOpponentOf(ai) ? ComputerUtilCard.getBestLandAI(theirs) : ComputerUtilCard.getWorstLand(theirs);
-            if (choice != null) {
-                sa.getTargets().add(choice);
-            }
-        }
-        if (!sa.getTargets().isEmpty() && sa.isTargetNumberValid()) {
-            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
-        }
-        sa.resetTargets();
-        return mandatory ? null : new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
-    }
-
-    /**
-     * The cast-time gate of AILogic$ WorstOwnBestOpp (Turf War): in this player's own turn, an opponent has been dealt
-     * combat damage this turn, i.e. a creature on our side connected. Reads only the opponents' damage records
-     * (GameEntity.getAssignedCombatDamage over damageReceivedThisTurn, cleared at every cleanup, copied by GameCopier):
-     * no side effect, no random draw. Package-private for TurfWarAiTest.
-     */
-    static boolean ourCreatureConnectedThisTurn(final Player ai) {
-        if (!ai.getGame().getPhaseHandler().isPlayerTurn(ai)) {
-            return false;
-        }
-        for (final Player opp : ai.getOpponents()) {
-            if (opp.getAssignedCombatDamage() > 0) {
-                return true;
-            }
-        }
-        return false;
     }
 
     @Override
