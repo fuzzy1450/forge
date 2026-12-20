@@ -65337,6 +65337,72 @@ public class SpecialCardAi {
         }
     }
 
+    // Swallowed by Leviathan (dead-card batch 6, row 28)
+    // "Choose target spell. Surveil 2, then counter the chosen spell unless its controller pays {1} for each card in your
+    // graveyard." ({2}{U} Instant.) The root is the Surveil, so getPlayableCounters (root Counter only) never offered it,
+    // SurveilAi held it for the end step before our turn (where an opposing spell is rarely on the stack), and there
+    // CounterAi.chkDrawback judged the rider as a mandatory trigger: any opposing spell, payable tax or not, or our own
+    // spell as the least bad option. SurveilAi now lets the owner's paid cast through its window and its random roll
+    // (isOwnPaidCast), and CounterAi.chkDrawback aims the rider here: the opposing counterable spell on the stack that is
+    // not a bluff (PlayRelevance.isBait) and is worth the most to its caster (PlayRelevance.stackValue), when that worth is
+    // at least MIN_STACK_VALUE (a three-mana spell, this card's own mana value) and the tax, the cards in our graveyard
+    // now (the surveil can only add), is at least MIN_TAX and more than the caster's mana estimate
+    // (ComputerUtilMana.getAvailableManaEstimate: untapped sources and the mana pool; it misses rituals in hand and some
+    // mana multipliers, so a caster can sometimes pay when it says no). The cast must look payable by G1
+    // (CommanderCastCeiling.affordable, called unchanged) before the approval, so canPayCost's isManaSourceReserved roll is
+    // never reached in a window that cannot pay. RNG-free. A Play-effect cast keeps the stock path, as before.
+    public static class SwallowedByLeviathan {
+        public static final String NAME = "Swallowed by Leviathan";
+        public static final int MIN_STACK_VALUE = 180; // PlayRelevance.stackValue of a three-mana spell: 60 + 40 * 3
+        public static final int MIN_TAX = 1;
+
+        // the owner's paid cast of the card (from hand, or a MayPlay caster's regular cast), judged by its root
+        public static boolean isOwnPaidCast(final SpellAbility sa) {
+            return sa != null && sa.isSpell() && !sa.isCastFromPlayEffect()
+                    && NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa));
+        }
+
+        // aims the Counter rider (the root's sub) and judges the whole cast; a decline leaves no target
+        public static AiAbilityDecision aimRider(final Player ai, final SpellAbility rider) {
+            rider.resetTargets();
+            final SpellAbility root = rider.getRootAbility();
+            final Card host = root.getHostCard();
+            final Game game = ai.getGame();
+            if (host == null || game.getStack().isEmpty()) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            final int tax = rider.hasParam("UnlessCost")
+                    ? AbilityUtils.calculateAmount(host, rider.getParam("UnlessCost"), rider) : Integer.MAX_VALUE;
+            if (tax < MIN_TAX) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            SpellAbility best = null;
+            int bestValue = MIN_STACK_VALUE - 1;
+            for (final SpellAbilityStackInstance si : game.getStack()) {
+                final SpellAbility s = si.getSpellAbility();
+                final Player caster = s == null ? null : s.getActivatingPlayer();
+                if (caster == null || !s.isSpell() || !caster.isOpponentOf(ai) || !rider.canTargetSpellAbility(s)
+                        || !s.isCounterableBy(rider) || PlayRelevance.isBait(ai, s)
+                        || tax <= ComputerUtilMana.getAvailableManaEstimate(caster)) {
+                    continue;
+                }
+                final int v = PlayRelevance.stackValue(ai, s);
+                if (v > bestValue) {
+                    best = s;
+                    bestValue = v;
+                }
+            }
+            if (best == null) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (!CommanderCastCeiling.affordable(ai, root)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            rider.getTargets().add(best);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+    }
+
     // Sword of the Paruns (dead-card batch 3, row 57)
     // "As long as equipped creature is tapped, tapped creatures you control get +2/+0. As long as
     // equipped creature is untapped, untapped creatures you control get +0/+2. {3}: You may tap or

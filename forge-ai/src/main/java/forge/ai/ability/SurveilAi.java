@@ -38,6 +38,13 @@ public class SurveilAi extends SpellAbilityAi {
      */
     @Override
     protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
+        // Swallowed by Leviathan (dead-card batch 6, row 28): a counterspell whose root is the surveil. Its owner's paid
+        // cast takes the counter's window, judged by its rider (CounterAi.chkDrawback ->
+        // SpecialCardAi.SwallowedByLeviathan.aimRider), not the selection window below. A name compare: inert for every
+        // other Surveil.
+        if (SpecialCardAi.SwallowedByLeviathan.isOwnPaidCast(sa)) {
+            return true;
+        }
         // if the Surveil ability requires tapping and has a mana cost, it's best done at the end of opponent's turn
         // and right before the beginning of AI's turn, if possible, to avoid mana locking the AI and also to
         // try to scry right before drawing a card. Also, avoid tapping creatures in the AI's turn, if possible,
@@ -62,6 +69,11 @@ public class SurveilAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision checkApiLogic(Player ai, SpellAbility sa) {
+        // Swallowed by Leviathan (dead-card batch 6, row 28): no random roll and no library floor for the counterspell;
+        // its rider decides. A name compare: inert for every other Surveil.
+        if (SpecialCardAi.SwallowedByLeviathan.isOwnPaidCast(sa)) {
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
         // Makes no sense to do Surveil when there's nothing in the library
         if (ai.getCardsIn(ZoneType.Library).isEmpty()) {
             return new AiAbilityDecision(0, AiPlayDecision.MissingNeededCards);

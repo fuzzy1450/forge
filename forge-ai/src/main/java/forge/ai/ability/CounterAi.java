@@ -282,6 +282,14 @@ public class CounterAi extends SpellAbilityAi {
                 return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
             }
         }
+        // Swallowed by Leviathan (dead-card batch 6, row 28): its Counter is the rider of a Surveil root. The owner's paid
+        // cast aims it at a worthy opposing spell whose controller cannot pay the tax, or does not cast it
+        // (SpecialCardAi.SwallowedByLeviathan.aimRider); the mandatory chooser below countered anything, payable or not,
+        // and could aim at our own spell. A Play-effect cast keeps the stock chooser. A name compare on the root: inert
+        // for every other Counter.
+        if (sa != sa.getRootAbility() && SpecialCardAi.SwallowedByLeviathan.isOwnPaidCast(sa.getRootAbility())) {
+            return SpecialCardAi.SwallowedByLeviathan.aimRider(aiPlayer, sa);
+        }
         return doTriggerNoCost(aiPlayer, sa, true);
     }
 
