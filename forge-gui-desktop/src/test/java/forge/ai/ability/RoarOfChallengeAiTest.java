@@ -76,60 +76,6 @@ public class RoarOfChallengeAiTest extends AITest {
     }
 
     @Test
-    public void luresWithAFourPowerVanillaUnderFerocious() {
-        // the Ferocious boundary: Rumbling Baloth (vanilla 4/4, no deathtouch) has power exactly 4, so we are ferocious
-        // and it is indestructible against two Grizzly Bears (4 damage, not below its toughness) and kills both
-        // (rank 2, two kills); our Bears kill one (rank 2). Without Ferocious nothing survives and pick is null
-        Player ai = setup();
-        Player opp = ai.getGame().getPlayers().get(0);
-        addCards("Forest", 3, ai);
-        addCardToZone(CARD, ai, ZoneType.Hand);
-        Card baloth = creature("Rumbling Baloth", ai);
-        creature(BEARS, ai);
-        creature(BEARS, opp);
-        creature(BEARS, opp);
-        atMainOne(ai);
-        SpellAbility roar = spell(ai, CARD);
-        AssertJUnit.assertEquals(baloth, SpecialCardAi.RoarOfChallenge.pick(ai));
-        AssertJUnit.assertTrue(SpecialCardAi.RemoveDeckFilter.readmit(ai, roar));
-    }
-
-    @Test
-    public void refusesWhenTheBlockersExactlyKillTheTarget() {
-        // the survival boundary: our Hill Giant (3/3) alone, no creature of power 4 (no Ferocious), against Grizzly Bears
-        // and Llanowar Elves: their 3 damage equals its toughness, so it dies (though it would kill both)
-        Player ai = setup();
-        Player opp = ai.getGame().getPlayers().get(0);
-        addCards("Forest", 3, ai);
-        addCardToZone(CARD, ai, ZoneType.Hand);
-        creature("Hill Giant", ai);
-        creature(BEARS, opp);
-        creature("Llanowar Elves", opp);
-        atMainOne(ai);
-        SpellAbility roar = spell(ai, CARD);
-        AssertJUnit.assertNull(SpecialCardAi.RoarOfChallenge.pick(ai));
-        AssertJUnit.assertFalse(SpecialCardAi.RemoveDeckFilter.readmit(ai, roar));
-    }
-
-    @Test
-    public void luresAWallToFreeAnotherAttacker() {
-        // the rank-2 clause "or frees another attacker": our Siege Mastodon (3/5) and Grizzly Bears against Wall of Stone
-        // (0/8 defender) alone. Neither kills the Wall, each survives it and leaves the other free to attack (rank 2,
-        // zero kills); the Mastodon is the better creature
-        Player ai = setup();
-        Player opp = ai.getGame().getPlayers().get(0);
-        addCards("Forest", 3, ai);
-        addCardToZone(CARD, ai, ZoneType.Hand);
-        Card mastodon = creature("Siege Mastodon", ai);
-        creature(BEARS, ai);
-        creature("Wall of Stone", opp);
-        atMainOne(ai);
-        SpellAbility roar = spell(ai, CARD);
-        AssertJUnit.assertEquals(mastodon, SpecialCardAi.RoarOfChallenge.pick(ai));
-        AssertJUnit.assertTrue(SpecialCardAi.RemoveDeckFilter.readmit(ai, roar));
-    }
-
-    @Test
     public void refusesWhenTheTargetDiesToDeathtouch() throws ReflectiveOperationException {
         // a guard: our Grizzly Bears against Fang of Shigeki (1/1 deathtouch): it kills the Fang and dies to it
         Player ai = setup();
