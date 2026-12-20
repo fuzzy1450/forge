@@ -54625,6 +54625,8 @@ public class SpecialCardAi {
                     return AbundantHarvest.readmit(ai, sa);
                 case WirewoodSymbiote.NAME:              // batch 6, row 19
                     return WirewoodSymbiote.readmit(ai, sa);
+                case SkyshipPlunderer.NAME:              // batch 6, row 22
+                    return SkyshipPlunderer.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -60759,6 +60761,44 @@ public class SpecialCardAi {
 
         private static AiAbilityDecision no(final AiPlayDecision why) {
             return new AiAbilityDecision(0, why);
+        }
+    }
+
+    // Skyship Plunderer (dead-card batch 6, row 22; precon:Bedecked Brokers (NCC) bb8596f4, an anchor)
+    // {1}{U} 2/1 Flying. AI:RemoveDeck:All kept the hand cast a rollouts-only play (AiController.isFlatMcOnlyPlay),
+    // and a creature is never discovered without broad discovery, so its owner cast it only through a Play effect.
+    // readmit: the owner's paid cast from hand, in our own main phase on an empty stack, under the stock Main-1 rule,
+    // with no held mana, when real mana pays it (G1, then Anikthea's Hall check). The hint stays. Draws nothing.
+    public static class SkyshipPlunderer {
+        public static final String NAME = "Skyship Plunderer";
+
+        // RemoveDeckFilter.readmit's case, cheapest checks first
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            if (host == null || !sa.isSpell() || sa.getApi() != ApiType.PermanentCreature
+                    || sa.isCastFromPlayEffect() || sa.isCopied() || !host.isInZone(ZoneType.Hand)
+                    || !ai.equals(host.getOwner())) {
+                return false; // a theft, a Play-effect cast, a copy: the hint as it was
+            }
+            final Player activator = sa.getActivatingPlayer();
+            if (activator != null && !ai.equals(activator)) {
+                return false;
+            }
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            if (!ph.isPlayerTurn(ai) || !ph.getPhase().isMain() || !game.getStack().isEmpty()) {
+                return false;
+            }
+            if (activator == null) {
+                sa.setActivatingPlayer(ai); // as getOriginalAndAltCostAbilities does right after the filter
+            }
+            if (ph.is(PhaseType.MAIN1) && !ComputerUtil.castPermanentInMain1(ai, sa)) {
+                return false; // the stock Main-2 wait, answered before the list sees the spell
+            }
+            if (!RemoveDeckFilter.noManaHeld(ai, true)) {
+                return false; // a refusal only waits
+            }
+            return CommanderCastCeiling.affordable(ai, sa) && AniktheaHandOfErebos.coloursOnSeparateMana(ai, sa);
         }
     }
 
