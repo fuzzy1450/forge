@@ -254,6 +254,15 @@ public class EffectAi extends SpellAbilityAi {
             return SpecialCardAi.ChronomanticEscape.consider(ai, sa);
         }
 
+        if (SpecialCardAi.JacesMachinations.NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
+            // Dead-card batch 6, row 23: an instant-speed 8-loyalty Jace token, cast in the opponent's end step before
+            // our turn. The no-AILogic fallthrough below refused it at every consult. Routed after the randomReturn roll:
+            // the card has no RemoveDeck hint, so the stock engine evaluated it and drew here before refusing, and every
+            // refusal in the evaluator draws nothing more. A name gate, not an AILogic$, so doTriggerNoCost's AILogic
+            // pre-call never runs for it. Every other Effect card takes exactly the path it took before this branch.
+            return SpecialCardAi.JacesMachinations.consider(ai, sa);
+        }
+
         if (sa.hasParam("AILogic")) {
             logic = sa.getParam("AILogic");
             if (logic.equals("BeginningOfOppTurn")) {

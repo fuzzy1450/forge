@@ -27,6 +27,10 @@ public class EmpowerAi extends CannotPlayAi {
         if (SpecialCardAi.OverwriteTheMultiverse.handlesEmpower(sa)) {
             return SpecialCardAi.OverwriteTheMultiverse.considerEmpower(aiPlayer, sa);
         }
+        // Jace's Machinations' rider under its Effect spell (dead-card batch 6, row 23)
+        if (SpecialCardAi.JacesMachinations.handlesEmpower(sa)) {
+            return SpecialCardAi.JacesMachinations.considerEmpower(aiPlayer, sa);
+        }
         return super.chkDrawback(aiPlayer, sa);
     }
 }

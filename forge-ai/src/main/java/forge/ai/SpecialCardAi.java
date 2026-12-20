@@ -6601,6 +6601,69 @@ public class SpecialCardAi {
         }
     }
 
+    // Jace's Machinations (dead-card batch 6, row 23; carrier Proliferating Superfriends and Empowered Jace cb742eb5)
+    // {2}{U} instant: "Until end of turn, you may activate loyalty abilities of Jace planeswalkers you control on any
+    // player's turn any time you could cast an instant. Empower Jace 8." A root SP$ Effect with no AILogic and no
+    // RememberObjects: EffectAi's fallthrough refused it at every consult, and its DB$ Empower rider met
+    // CannotPlayAi's unconditional refusal behind that (0 owner casts in 2,767 held games over seven engines). Its
+    // value is the 8-loyalty Jace token (or 8 more loyalty on ours), cast in the end step of the opponent whose next
+    // turn is ours, where the mana would empty unused.
+    // In order, every decline before any WillPlay:
+    // - not our own hand cast (a Play-effect cast, a copy, another zone, a host we do not own and control):
+    //   CantPlayAi, the stock answer, unchanged;
+    // - window: END_OF_TURN, not our turn, getNextTurn() is us, empty stack, else AnotherTime;
+    // - mana: Borne Upon a Wind's two tests (HonestMana, then its unusableMana scan), else CantAfford;
+    // - else WillPlay 100.
+    // RNG: reached after EffectAi's randomReturn roll, the one draw A made at every consult; every check here is a
+    // read. considerEmpower answers the rider: WillPlay for the Empower under our own Effect cast of this card,
+    // CannotPlayAi's answer otherwise. Nothing is targeted, held or remembered.
+    public static class JacesMachinations {
+        public static final String NAME = "Jace's Machinations";
+
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            if (host == null || !sa.isSpell() || sa.getParent() != null || sa.isCopied()
+                    || sa.isCastFromPlayEffect() || !ai.equals(host.getOwner())
+                    || !ai.equals(host.getController()) || !host.isInZone(ZoneType.Hand)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            if (!ph.is(PhaseType.END_OF_TURN) || ph.isPlayerTurn(ai) || !ai.equals(ph.getNextTurn())
+                    || !game.getStack().isEmpty()) {
+                return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+            }
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false);
+            final HonestMana mana = HonestMana.of(ai, sa, true);
+            if (mana.total() < cost.getConvertedManaCost()
+                    || mana.colour(MagicColor.BLUE) < cost.getUnpaidShards(forge.card.mana.ManaCostShard.BLUE)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            final int[] off = BorneUponAWind.unusableMana(ai, sa);
+            if (mana.total() - off[0] < cost.getConvertedManaCost()
+                    || mana.colour(MagicColor.BLUE) - off[1] < cost.getUnpaidShards(forge.card.mana.ManaCostShard.BLUE)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the host's paper name; only the Empower sub of this card
+        public static boolean handlesEmpower(final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return sa.getApi() == ApiType.Empower && host != null && NAME.equals(host.getName());
+        }
+
+        public static AiAbilityDecision considerEmpower(final Player ai, final SpellAbility sa) {
+            final SpellAbility root = sa.getRootAbility();
+            if (root == null || root == sa || !root.isSpell() || root.getApi() != ApiType.Effect
+                    || !ai.equals(root.getActivatingPlayer())
+                    || (sa.hasParam("Defined") && !"You".equals(sa.getParam("Defined")))) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+    }
+
     // Borrowing 100,000 Arrows (and Theft of Dreams, the identical script)
     // Draw a card for each tapped creature target opponent controls. We draw (Defined$ You); the
     // target only sizes X, so target the opponent with the most tapped creatures, sizing each one
