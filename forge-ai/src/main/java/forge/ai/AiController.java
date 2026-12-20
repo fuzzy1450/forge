@@ -1661,6 +1661,28 @@ public class AiController {
             }
         }
 
+        // Dead-card batch 6, row 2: Communal Brewing. canPlaySa approves the cast now that the script's AILogic$ Always
+        // lets its enters draw through checkETBEffectsPreparedCard's dry run; A declined it inside canPlaySa
+        // (BadEtbEffects at saSideEffects, after the same draws and copies), so canPayCost never ran for it, and every
+        // window B now declines must draw nothing either. Binds only where A vetoed: a seat on neither simulation, the
+        // trigger not disabled. Three RNG-free floors: no cast while an opponent controls a draw payoff (the trigger
+        // hands that opponent a card; CantPlayAi), none with no creature to come for the counters (CantPlayAi), none in a
+        // window real mana cannot pay (G1, CantAfford). Own paid casts; a Play-effect cast never comes here. A name
+        // compare: inert for every other SA. See the class comment.
+        if (sa.isSpell() && host != null && SpecialCardAi.CommunalBrewing.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CommunalBrewing.triggerDisabled(host)) {
+            if (SpecialCardAi.CommunalBrewing.opponentPaidForDrawing(player)) {
+                return AiPlayDecision.CantPlayAi;
+            }
+            if (!SpecialCardAi.CommunalBrewing.creaturesToCome(player)) {
+                return AiPlayDecision.CantPlayAi;
+            }
+            if (!SpecialCardAi.CommunalBrewing.castAffordable(player, sa)) {
+                return AiPlayDecision.CantAfford;
+            }
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {

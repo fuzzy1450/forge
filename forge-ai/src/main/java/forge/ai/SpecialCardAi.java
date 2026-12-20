@@ -10582,6 +10582,79 @@ public class SpecialCardAi {
         }
     }
 
+    // Communal Brewing (dead-card batch 6, row 2; precon:Peace Offering (BLC), held 482 times, cast twice)
+    // {2}{G} Enchantment. "When this enchantment enters, any number of target opponents each draw a card. Put an
+    // ingredient counter on it, then put an ingredient counter on it for each card drawn this way. Whenever you cast a
+    // creature spell, that creature enters with X additional +1/+1 counters on it, X the ingredient counters."
+    // checkETBEffectsPreparedCard dry-runs the enters draw (SVar:TrigDraw: DB$ Draw, ValidTgts$ Opponent, TargetMin$ 0)
+    // as an optional trigger: DrawAi.targetAI gives an opponent a card only to mill them out, chooseSymmetricDrawOpponent
+    // wants a draw of ours as large, and TargetMin$ 0 is never read, so the dry run answered TargetingFailed and
+    // canPlaySa vetoed every cast (BadEtbEffects at saSideEffects) but at an opponent's last library card.
+    // The script's AILogic$ Always (Cyberdrive Awakener's and Cloud of Faeries' idiom) lets the dry run through:
+    // SpellAbilityAi.doTriggerNoCostWithSubs ignores the decline and the subs (PutCounter Self twice, Cleanup) approve.
+    // No other reader of AILogic on a Draw changes (DrawAi reads ConsiderPrimary, YawgmothsBargain, CommandersInsight,
+    // LifeLessThan. and PeaceInOurTime). The real trigger is mandatory: targetAI's mandatory branch targets the
+    // opponent, who draws, and the enchantment gets two counters, as in every cast A made. What resolves is unchanged.
+    // Floors, in AiController.canPlayAndPayForFace after canPlaySa (B3x-3's placement), RNG-free, only where A vetoed:
+    // a seat on neither simulation, the trigger not disabled.
+    // - opponentPaidForDrawing: an opposing permanent with a Drawn trigger (DrawAi's own FLOOR 5 test): the card the
+    //   trigger hands them would feed it (Psychosis Crawler, Niv-Mizzet, Consecrated Sphinx). CantPlayAi.
+    // - creaturesToCome: a creature card in our hand, or LIBRARY_CREATURES_MIN in our library. The evaluator scores
+    //   Brewing as any 3-mana permanent (GameStateEvaluator.evalCard: 50 + 30 x CMC) and the opponent's card at 4, so
+    //   the rollouts keep a cast even when no creature is left to take the counters: then it is only a gift. CantPlayAi.
+    // - castAffordable: G1 (CommanderCastCeiling.affordable, called, never edited). CantAfford. HonestMana under-counts
+    //   Signet-style rocks and filter lands (Flooded Grove, Sungrass Prairie in Peace Offering): a window the real payer
+    //   could pay may read CantAfford (Cloud of Faeries' residual).
+    // RNG parity: B makes A's whole evaluation first (canPlaySa's draws, the LKI and exSA copies; the subs' chkDrawback
+    // and saSideEffects' tail read only), then the floors read only, so a held window they decline keeps A's stream.
+    // B's first new draw is canPayCost's isManaSourceReserved in a window A vetoed that every floor passes: a removed
+    // decline, divergent by design. Residuals: at an opponent's last library card A approved through the mill branch
+    // and went on to canPayCost, and the floors may decline there first (end of game only); a hybrid_sim seat whose game
+    // copy fails is a window A vetoed that the block skips (Cyberdrive's residual). Holds nothing, remembers nothing.
+    public static class CommunalBrewing {
+        public static final String NAME = "Communal Brewing";
+        public static final int LIBRARY_CREATURES_MIN = 5;
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa);
+        }
+
+        public static boolean triggerDisabled(final Card host) {
+            return CyberdriveAwakener.triggerDisabled(host);
+        }
+
+        // an opponent's permanent that triggers on a draw: the enters trigger hands that opponent a card. Reads only.
+        public static boolean opponentPaidForDrawing(final Player ai) {
+            for (final Player opp : ai.getOpponents()) {
+                for (final Card c : opp.getCardsIn(ZoneType.Battlefield)) {
+                    for (final Trigger t : c.getTriggers()) {
+                        if (t.getMode() == TriggerType.Drawn) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // a creature still to come for the counters: one in our hand, or LIBRARY_CREATURES_MIN in our own library
+        // (a count of our own deck's contents, never their order). Reads only.
+        public static boolean creaturesToCome(final Player ai) {
+            for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+                if (c.isCreature()) {
+                    return true;
+                }
+            }
+            int n = 0;
+            for (final Card c : ai.getCardsIn(ZoneType.Library)) {
+                if (c.isCreature() && ++n >= LIBRARY_CREATURES_MIN) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     // Sudden Spoiling, Polymorphist's Jest, Flatline
     // A combat trick for "until end of turn, creatures target player controls lose all abilities
     // and have base power and toughness N/M". Cast only after blocks are locked in (declare-blockers
