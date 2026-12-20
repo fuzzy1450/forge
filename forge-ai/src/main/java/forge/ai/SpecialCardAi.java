@@ -50046,6 +50046,34 @@ public class SpecialCardAi {
         }
     }
 
+    // Oboro Breezecaller (dead-card batch 6, row 30; Temur Pittsburgh July 2026 Champion (840a1b68)). {1}{U} Creature -
+    // Moonfolk Wizard 1/1, Flying: "{2}, Return a land you control to its owner's hand: Untap target land."
+    // AI:RemoveDeck:All, kept. Under Flat MC a hinted card no readmit row names is a rollouts-only play
+    // (AiController.isFlatMcOnlyPlay), and a creature spell is never discovered with broad discovery off
+    // (FlatMonteCarloPicker.isDiscoverable: PlayKind.CREATURE), so the owner never cast it (0 of 306 holds).
+    // readmit (RemoveDeckFilter's case): the owner's own regular cast of the creature spell from its own hand, nothing
+    // else; the stock creature judgement (PermanentCreatureAi, its Main 2 wait included) decides the window and the
+    // rollouts weigh the approved cast against passing. The Untap ability is not readmitted and carries AILogic$ Never
+    // in the script (batch 6), so discovery refuses it (GuardedAbilities.isNeverLogic) as it refuses Wirewood
+    // Symbiote's. A Play-effect cast, a copy, a face-down cast and another player's cast keep the filter. No noManaHeld
+    // test: the walk already test-pays this hinted cast (canPlayAndPayFor before isFlatMcOnlyPlay), and the payment
+    // skips reserved sources. Reads only: no random number, nothing held or remembered.
+    public static class OboroBreezecaller {
+        public static final String NAME = "Oboro Breezecaller";
+
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            if (ai == null || sa == null || !sa.isSpell() || sa.getApi() != ApiType.PermanentCreature
+                    || sa.isCastFromPlayEffect() || sa.isCopied() || sa.isCastFaceDown()) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            final Player activator = sa.getActivatingPlayer();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner())
+                    && (activator == null || ai.equals(activator));
+        }
+    }
+
     // Open into Wonder
     // "X U U sorcery: X target creatures can't be blocked this turn and gain 'whenever this
     // creature deals combat damage to a player, draw a card'". X is the TARGET COUNT, and
@@ -54627,6 +54655,8 @@ public class SpecialCardAi {
                     return WirewoodSymbiote.readmit(ai, sa);
                 case SkyshipPlunderer.NAME:              // batch 6, row 22
                     return SkyshipPlunderer.readmit(ai, sa);
+                case OboroBreezecaller.NAME:             // batch 6, row 30
+                    return OboroBreezecaller.readmit(ai, sa);
                 default:
                     return false;
             }
