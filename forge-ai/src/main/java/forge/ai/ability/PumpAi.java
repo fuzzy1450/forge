@@ -238,13 +238,6 @@ public class PumpAi extends PumpAiBase {
             // the path it took before this branch.
             return SpecialCardAi.SickeningShoal.consider(ai, sa);
         }
-        if (SpecialCardAi.RoarOfChallenge.isOwnHandCast(ai, sa)) {
-            // Dead-card batch 6, row 18. A Pump whose only keyword is the lure ("All creatures able to block CARDNAME do
-            // so"), which the code below never values. AI:RemoveDeck:All kept A from evaluating the owner's cast at all.
-            // The evaluator owns window, target and floor and draws nothing on any decline. Copies and Play-effect casts
-            // take doTriggerNoCost; every other Pump card takes exactly the path it took before this branch.
-            return SpecialCardAi.RoarOfChallenge.consider(ai, sa);
-        }
         final Game game = ai.getGame();
         final Card source = sa.getHostCard();
         final SpellAbility root = sa.getRootAbility();
