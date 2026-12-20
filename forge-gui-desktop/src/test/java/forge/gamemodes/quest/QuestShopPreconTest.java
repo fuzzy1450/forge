@@ -13,16 +13,16 @@ import org.testng.annotations.Test;
 
 public class QuestShopPreconTest extends CardMockTestCase {
 
-    // Not run in the fork: res/quest/precons keeps the fourteen Commander precons under their old names (the
-    // simulator's harness, its determinism battery and its build smokes read them there by name), so the shop finds
-    // "Arcane Wizardry" itself before it looks for the renamed deck. To be run again if the simulator moves to
-    // upstream's quest/commanderprecons folder.
-    @Test(enabled = false)
+    // The fork asks for Adaptive Enchantment where upstream asks for Arcane Wizardry: res/quest/precons keeps fourteen
+    // Commander precons under their old names (the simulator's harness, its determinism battery and its build smokes
+    // read them there by name), Arcane Wizardry among them, and the shop finds such a file itself before it looks for
+    // the renamed deck. Adaptive Enchantment is not one of the fourteen.
+    @Test
     public void oldSaveNameFindsCommanderPrecon() {
         // older saves store the name without the " [SET] [YEAR]" suffix
-        assertEquals(QuestController.getShopPrecon("Arcane Wizardry").getName(), "Arcane Wizardry [C17] [2017]");
-        assertEquals(QuestController.getShopPrecon("Arcane Wizardry [C17] [2017]").getName(),
-                "Arcane Wizardry [C17] [2017]");
+        assertEquals(QuestController.getShopPrecon("Adaptive Enchantment").getName(), "Adaptive Enchantment [C18] [2018]");
+        assertEquals(QuestController.getShopPrecon("Adaptive Enchantment [C18] [2018]").getName(),
+                "Adaptive Enchantment [C18] [2018]");
     }
 
     @Test
