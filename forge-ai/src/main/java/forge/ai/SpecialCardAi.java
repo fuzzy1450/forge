@@ -30163,6 +30163,39 @@ public class SpecialCardAi {
         }
     }
 
+    // Overwrite the Multiverse (dead-card batch 6, row 3; carriers Proliferating Superfriends and Empowered Jace
+    // cb742eb5, Control Fairy 004fc116)
+    // {4}{B}{B} Sorcery, "Exile all creatures. Empower Jace X, where X is the number of creatures exiled this way."
+    // The root is the stock ChangeZoneAllAi Battlefield rule: not our Main 1, the opposing creatures worth more than
+    // ours by BOUNCE_ALL_ELSEWHERE_CREAT_EVAL_DIFF, its run-away chance and 80 percent coin. Its rider DB$ Empower met
+    // CannotPlayAi's unconditional chkDrawback refusal, so every wipe the root approved was dropped (0 owner casts in
+    // 5,971 held games over eight engines). The rider is pure upside for its controller: no target, Defined absent
+    // (the activator), X never below 0, the Jace token given its counters in the same resolution.
+    // So the value floor is the root's, and this answers the rider alone:
+    // - shape bound: the Empower sub of a ChangeZoneAll spell root activated by the deciding AI, Defined absent or
+    //   You; anything else answers CantPlayAi, A's own answer.
+    // RNG-free and id-free; reached only after the root approved (canPlayWithSubs) or from doTriggerNoCostWithSubs'
+    // chain; nothing held or remembered, no target and no X set.
+    public static class OverwriteTheMultiverse {
+        public static final String NAME = "Overwrite the Multiverse";
+
+        // the host's paper name; only the Empower sub of this card
+        public static boolean handlesEmpower(final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return sa.getApi() == ApiType.Empower && host != null && NAME.equals(host.getName());
+        }
+
+        public static AiAbilityDecision considerEmpower(final Player ai, final SpellAbility sa) {
+            final SpellAbility root = sa.getRootAbility();
+            if (root == null || root == sa || !root.isSpell() || root.getApi() != ApiType.ChangeZoneAll
+                    || !ai.equals(root.getActivatingPlayer())
+                    || (sa.hasParam("Defined") && !"You".equals(sa.getParam("Defined")))) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+    }
+
     // Hierophant Bio-Titan
     // "As an additional cost to cast this spell, you may remove any number of +1/+1 counters
     // from among creatures you control. This spell costs {2} less to cast for each counter

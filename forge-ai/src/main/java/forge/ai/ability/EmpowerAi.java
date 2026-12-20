@@ -24,6 +24,9 @@ public class EmpowerAi extends CannotPlayAi {
         if (SpecialCardAi.HexhavenBattalion.handles(sa)) {
             return SpecialCardAi.HexhavenBattalion.considerEmpower(aiPlayer, sa);
         }
+        if (SpecialCardAi.OverwriteTheMultiverse.handlesEmpower(sa)) {
+            return SpecialCardAi.OverwriteTheMultiverse.considerEmpower(aiPlayer, sa);
+        }
         return super.chkDrawback(aiPlayer, sa);
     }
 }
