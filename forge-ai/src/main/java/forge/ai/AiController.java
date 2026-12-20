@@ -1635,6 +1635,22 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 6, row 24: Contagious Vorrac. canPlaySa approves the cast now that the script's AILogic$ Always on
+        // its Proliferate sub lets the enters dig through checkETBEffectsPreparedCard's dry run (CountersProliferateAi's
+        // free-sub rating, the raw value, sat under AiAbilityDecision's 30); A declined it inside canPlaySa (BadEtbEffects
+        // at saSideEffects, after the same draws and copies), so canPayCost never ran for it, and every window B now
+        // declines must draw nothing either. Binds only where A vetoed: a seat on neither simulation, the trigger not
+        // disabled (the Cyberdrive conditions). There G1 refuses a window real mana cannot pay (CantAfford), before
+        // canPayCost's isManaSourceReserved rolls. After canPlaySa (B3x-3's rule for new rows); own paid casts; a
+        // Play-effect cast never comes here. G1 under G4's contract, called not edited. A name compare: inert for every
+        // other SA.
+        if (sa.isSpell() && host != null && "Contagious Vorrac".equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)
+                && !SpecialCardAi.CommanderCastCeiling.affordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // Dead-card batch 5, row 35: Phyrexian Reclamation. ChangeZoneAi's full-hand wait for a Graveyard-to-Hand
         // return reads our own turn only (ChangeZoneAi.checkPhaseRestrictions, ph.isPlayerTurn(ai) && handSize >=
         // max); on the opponent's turn a return plus our next draw can be discarded at our cleanup. Wait there while
