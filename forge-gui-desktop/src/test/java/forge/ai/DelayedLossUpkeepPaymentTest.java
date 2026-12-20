@@ -401,6 +401,11 @@ public class DelayedLossUpkeepPaymentTest extends AITest {
      * pip; Wooded Bastion beside Wastes and a Mountain; Mystic Gate and Wooded Bastion together beside Mountains. So a
      * source the payer may use as a filter the count does not count is not counted either: refused, each row, and the
      * AI loses as it did. [the count's verdict, the AI lost by the end of its upkeep] per row.
+     * <p>
+     * Since the merge of upstream c539c1640b9 (2026-12-20), which leaves a filter whose own cost no other free source
+     * can pay out of a test payment, the payer pays every board below and the AI no longer loses. The count still gives
+     * the land no unit and refuses each row: refused though paid, as RU-35's other rows are (a Pact not cast, never a
+     * loss). Giving the unit back is a change to the count, not made with the merge.
      */
     @Test(timeOut = 900_000)
     public void aFilterLandTheCountCannotCountAsAFilterGivesNoUnit() {
@@ -419,7 +424,7 @@ public class DelayedLossUpkeepPaymentTest extends AITest {
         }
         final List<List<Object>> expected = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
-            expected.add(Arrays.asList(DelayedLoss.PACT_UNPAYABLE, true));
+            expected.add(Arrays.asList(DelayedLoss.PACT_UNPAYABLE, false)); // refused though paid, each row
         }
         AssertJUnit.assertEquals("[the count's verdict, the AI lost] per row", expected, seen);
         for (int i = 0; i < seen.size(); i++) {
@@ -542,6 +547,10 @@ public class DelayedLossUpkeepPaymentTest extends AITest {
      * chain-1's rows 5 and 38, lost. So a land in hand with such an ability gives the land drop no unit and sets the
      * flag: refused, each row, and the AI, which plays the land, loses as it did. [the count's verdict, the AI lost,
      * the AI played the land] per row.
+     * <p>
+     * Since the merge of upstream c539c1640b9 (2026-12-20) the payer pays the two boards whose upkeep holds no filter
+     * but the land just played (Mountain x4 with Mystic Gate or Wooded Bastion, rows 3 and 4): refused though paid. The
+     * Signet boards are lost as before.
      */
     @Test(timeOut = 900_000)
     public void aFilterLandInHandGivesTheLandDropNoUnitAndLeavesNoFilterToLeanOn() {
@@ -559,9 +568,10 @@ public class DelayedLossUpkeepPaymentTest extends AITest {
         for (final List<String> row : rows) {
             seen.add(payBoardWithALandInHand(row.get(0), row.get(1), row.get(2)));
         }
+        final Set<Integer> refusedThoughPaid = Set.of(3, 4);
         final List<List<Object>> expected = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
-            expected.add(Arrays.asList(DelayedLoss.PACT_UNPAYABLE, true, true));
+            expected.add(Arrays.asList(DelayedLoss.PACT_UNPAYABLE, !refusedThoughPaid.contains(i), true));
         }
         AssertJUnit.assertEquals("[the count's verdict, the AI lost, the AI played the land] per row", expected, seen);
         for (int i = 0; i < seen.size(); i++) {
