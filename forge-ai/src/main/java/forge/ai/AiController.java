@@ -1683,6 +1683,22 @@ public class AiController {
             }
         }
 
+        // Dead-card batch 6, row 11: Nylea's Colossus. canPlaySa approves the Main 2 cast now that the script's AILogic$
+        // Always lets its constellation pump through checkETBEffectsPreparedCard's dry run; A declined it inside canPlaySa
+        // (BadEtbEffects at saSideEffects, after the same draws), so canPayCost never ran for it, and every window B now
+        // declines must draw nothing either. Binds only where A vetoed: outside NyleasColossus.stockMayApprove (our turn
+        // before blockers with a creature that can attack, or no creature on the battlefield, where A's dry run could
+        // approve and A went on to canPayCost: those keep A's path), a seat on neither simulation, the trigger not
+        // disabled. G1, CantAfford. Own paid casts; a Play-effect cast never comes here. A name compare: inert for every
+        // other SA.
+        if (sa.isSpell() && host != null && SpecialCardAi.NyleasColossus.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)
+                && !SpecialCardAi.NyleasColossus.stockMayApprove(player)
+                && !SpecialCardAi.NyleasColossus.castAffordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {

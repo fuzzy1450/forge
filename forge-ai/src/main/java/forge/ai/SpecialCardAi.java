@@ -68803,6 +68803,38 @@ public class SpecialCardAi {
         }
     }
 
+    // Nylea's Colossus (dead-card batch 6, row 11; carrier precon:Adaptive Enchantment (C18) 4aa920c9, an anchor; held 385
+    // times on 2.0.15+819d8d70e2b, owner-cast once). Gate: checkETBEffectsPreparedCard's dry run of its constellation pump
+    // reached PumpAi.doTriggerNoCost, which reads NumAtt$ Double as 0 and approves a 0/0 pump only before blockers on our
+    // turn with a creature that can attack, so every Main 2 cast was BadEtbEffects (Main 1 casts were held for Main 2 by
+    // PermanentAi unless castPermanentInMain1). The script's AILogic$ Always lets the dry run through
+    // (SpellAbilityAi.doTriggerNoCostWithSubs); at the stack the trigger is mandatory and pumpMandatoryTarget takes our
+    // own best creature. castAffordable is the floor AiController.canPlayAndPayForFace asks after canPlaySa and before
+    // canPayCost (G1); stockMayApprove names the windows where A's own dry run could approve, which the floor skips so
+    // that no cast A made is lost to HonestMana's under-count. Reads only, draws nothing.
+    public static class NyleasColossus {
+        public static final String NAME = "Nylea's Colossus";
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa); // G1, called not edited
+        }
+
+        // where the stock dry run may have approved: our Main 1 with a creature of ours that can attack
+        // (ComputerUtilCard.shouldPumpCard's before-blockers branch, the only yes for a 0/0 pump), or no creature on the
+        // battlefield at all (AiController.checkETBEffectsPreparedCard's rescue needs the trigger without a target; its
+        // life-in-danger test is not repeated here, so as to draw nothing). A necessary condition only: the floor binds
+        // outside it, where A always vetoed.
+        public static boolean stockMayApprove(final Player ai) {
+            final Game game = ai.getGame();
+            if (!game.getCardsIn(ZoneType.Battlefield).anyMatch(CardPredicates.CREATURES)) {
+                return true;
+            }
+            final PhaseHandler ph = game.getPhaseHandler();
+            return ph.isPlayerTurn(ai) && ph.getPhase().isBefore(PhaseType.COMBAT_DECLARE_BLOCKERS)
+                    && ai.getCreaturesInPlay().anyMatch(c -> CombatUtil.canAttack(c));
+        }
+    }
+
     // Time Lord Regeneration
     // "Until end of turn, target Time Lord you control gains 'When this creature
     // dies, reveal cards until you reveal a Time Lord creature card and put it onto
