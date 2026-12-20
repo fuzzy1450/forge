@@ -90,6 +90,21 @@ public class TurfWarAiTest extends AITest {
     }
 
     @Test
+    public void theBranchNeedsTheHint() {
+        // the hint gate: the board of theEtbDryRunApproves with the enters trigger's AILogic removed takes the stock loop,
+        // which lists only our own lands and stops after one target of two (CantPlayAi), as before the fix
+        Board b = board();
+        SpellAbility etb = preparedEtb(b.ai, spell(b.ai, CARD).getHostCard());
+        etb.removeParam("AILogic");
+        AssertJUnit.assertNull(etb.getParam("AILogic"));
+        AssertJUnit.assertTrue(etb.getTargetRestrictions().isForEachPlayer());
+        AssertJUnit.assertFalse("the unhinted dry run approved; targets " + etb.getTargets().getTargetCards(),
+                SpellApiToAi.Converter.get(etb).doTriggerNoCostWithSubs(b.ai, etb, false).willingToPlay());
+        AssertJUnit.assertTrue("more than one target: " + etb.getTargets().getTargetCards(),
+                etb.getTargets().size() <= 1);
+    }
+
+    @Test
     public void nilsKeepsOneTargetPerPlayer() {
         // a guard, green before the fix and after: PR 13133's loop for Nils, Discipline Enforcer (TargetMin$ 0, no
         // AILogic) is untouched, one target, ours
