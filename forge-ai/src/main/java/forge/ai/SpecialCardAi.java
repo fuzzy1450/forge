@@ -49401,6 +49401,33 @@ public class SpecialCardAi {
         }
     }
 
+    // Nomads en-Kor (dead-card batch 6, row 27; Bant Infinite Diversity Species Count (b732fd49)). {W} Creature - Kor
+    // Nomad Soldier 1/1: "{0}: The next 1 damage that would be dealt to Nomads en-Kor this turn is dealt to target
+    // creature you control instead." AI:RemoveDeck:All, kept. Under Flat MC a hinted card no readmit row names is a
+    // rollouts-only play (AiController.isFlatMcOnlyPlay), and a creature spell is never discovered with broad discovery
+    // off (FlatMonteCarloPicker.isDiscoverable: PlayKind.CREATURE), so the owner never cast it (0 of 323 holds).
+    // readmit (RemoveDeckFilter's case): the owner's own regular cast of the creature spell from its own hand, nothing
+    // else; the stock creature judgement (PermanentCreatureAi, its Main 2 wait included) decides the window and the
+    // rollouts weigh the approved cast against passing. The {0} redirect stays a rollouts-only play that discovery never
+    // offers (an Effect is no meaningful activation). A Play-effect cast, a copy, a face-down cast and another player's
+    // cast keep the filter. No noManaHeld test: the walk already test-pays this hinted cast (canPlayAndPayFor before
+    // isFlatMcOnlyPlay), and the payment skips reserved sources. Reads only: no random number, nothing held or remembered.
+    public static class NomadsEnKor {
+        public static final String NAME = "Nomads en-Kor";
+
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            if (ai == null || sa == null || !sa.isSpell() || sa.getApi() != ApiType.PermanentCreature
+                    || sa.isCastFromPlayEffect() || sa.isCopied() || sa.isCastFaceDown()) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            final Player activator = sa.getActivatingPlayer();
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName())
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner())
+                    && (activator == null || ai.equals(activator));
+        }
+    }
+
     // Not Dead After All (dead-card batch 3, row 88)
     // {B} Instant. "Until end of turn, target creature you control gains 'When this creature dies,
     // return it to the battlefield tapped under its owner's control, then create a Wicked Role token
@@ -54659,6 +54686,8 @@ public class SpecialCardAi {
                     return OboroBreezecaller.readmit(ai, sa);
                 case SokratesAthenianTeacher.NAME:       // batch 6, row 35
                     return SokratesAthenianTeacher.readmit(ai, sa);
+                case NomadsEnKor.NAME:                   // batch 6, row 27
+                    return NomadsEnKor.readmit(ai, sa);
                 default:
                     return false;
             }
