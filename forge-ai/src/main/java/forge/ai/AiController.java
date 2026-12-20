@@ -1715,6 +1715,25 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 6, rows 29 and 34: Q, Stacking the Deck. canPlaySa approves the cast now that the script's
+        // AILogic$ Always lets its enters trigger (a root DB$ Shuffle, which ShuffleAi.doTriggerNoCost refuses without a
+        // parent) through checkETBEffectsPreparedCard's dry run; A declined it inside canPlaySa (BadEtbEffects at
+        // saSideEffects), so canPayCost never ran for it, and every window B now declines must draw nothing either.
+        // Binds only where A vetoed: a seat on neither simulation, the trigger not disabled (the Cyberdrive conditions).
+        // Two RNG-free floors before canPayCost: the library floor (CantPlayAi), and G1 (CantAfford).
+        // Own paid casts, from hand or the command zone; a Play-effect cast never comes here. A name compare: inert for
+        // every other SA. See the class comment.
+        if (sa.isSpell() && host != null && SpecialCardAi.QStackingTheDeck.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && !SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)) {
+            if (!SpecialCardAi.QStackingTheDeck.libraryKeepsACard(player)) {
+                return AiPlayDecision.CantPlayAi;
+            }
+            if (!SpecialCardAi.QStackingTheDeck.castAffordable(player, sa)) {
+                return AiPlayDecision.CantAfford;
+            }
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {

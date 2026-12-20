@@ -68877,6 +68877,42 @@ public class SpecialCardAi {
         }
     }
 
+    // Q, Stacking the Deck (dead-card batch 6, rows 29 and 34; held 307 times in be84bb35fca6 and 5c1fce70c4f9, and
+    // the commander of a8f1c99534ec, never cast on any engine). Gate: AiController.checkETBEffectsPreparedCard
+    // dry-runs the enters trigger, a root DB$ Shuffle (SVar:TrigShuffle), non-mandatory; ShuffleAi.doTriggerNoCost
+    // answers through shuffleTargetAI, which approves only a Shuffle with a parent, so CantPlayAi, and saSideEffects
+    // vetoed every cast BadEtbEffects (the creature rescue needs an unfillable target; this trigger has none). The
+    // script's AILogic$ Always lets SpellAbilityAi.doTriggerNoCostWithSubs go on to the subs, which all approve
+    // (DigUntil and Animate untargeted, Cleanup); the real trigger is mandatory and resolves with no choice.
+    // Floors, in AiController.canPlayAndPayForFace after canPlaySa and before upstream's guards and canPayCost,
+    // only where A vetoed (a seat on neither simulation, the trigger not disabled by an ETB-disabling static):
+    // - libraryKeepsACard: eight or more cards in our library, two or more of them nonland, so the dig (exile from
+    //   the top until a nonland card) stops at the first nonland card, at least one card always stays, and the cast
+    //   is never taken when the library is already short (the margin follows Surge to Victory's LIBRARY_PER_COPY 7).
+    //   CantPlayAi.
+    // - castAffordable: G1 (CommanderCastCeiling.affordable, called, never edited; the commander tax included).
+    //   CantAfford. RNG-free for this card: {2}{R}{R}, no Announce$, no cost feature that asks a controller.
+    // RNG: A declined inside canPlaySa and drew nothing after it; B makes the same evaluation, the dry run's new
+    // sub checks draw nothing, and both floors only read, so a held window they decline keeps A's stream. B's first
+    // new draw is canPayCost's, in a window A vetoed that both floors pass: a removed decline, divergent by design.
+    // Not delivered: the granted "exile a card from your hand: copy this card" ability (PlayAi.getPlayableCards
+    // removes its own host, so the AI never activates it). Reads only, draws nothing, holds nothing.
+    public static class QStackingTheDeck {
+        public static final String NAME = "Q, Stacking the Deck";
+        public static final int MIN_LIBRARY_CARDS = 8;
+        public static final int MIN_NONLAND_IN_LIBRARY = 2;
+
+        public static boolean libraryKeepsACard(final Player ai) {
+            final CardCollectionView library = ai.getCardsIn(ZoneType.Library);
+            return library.size() >= MIN_LIBRARY_CARDS
+                    && CardLists.count(library, CardPredicates.NON_LANDS) >= MIN_NONLAND_IN_LIBRARY;
+        }
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return CommanderCastCeiling.affordable(ai, sa);
+        }
+    }
+
     // Time Lord Regeneration
     // "Until end of turn, target Time Lord you control gains 'When this creature
     // dies, reveal cards until you reveal a Time Lord creature card and put it onto
