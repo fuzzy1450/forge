@@ -73,6 +73,12 @@ public class ChooseGenericAi extends SpellAbilityAi {
             // every other GenericChoice card takes exactly the path it took before.
             return SpecialCardAi.Abundance.considerReplace(ai, sa);
         }
+        if (SpecialCardAi.AbundantHarvest.isOwnHandCast(ai, sa)) {
+            // Dead-card batch 6, row 8: no AILogic, so the fallthrough below refused it outright. Judged in
+            // SpecialCardAi.AbundantHarvest (window, library, mana); every other GenericChoice card, and this card's
+            // copies and Play-effect casts, take exactly the path they took before.
+            return SpecialCardAi.AbundantHarvest.consider(ai, sa);
+        }
         if ("Seize the Spotlight".equals(ComputerUtilAbility.getAbilitySourceName(sa))) {
             // No AILogic, so the fallthrough below refused it outright. Judged
             // whole in SpecialCardAi.SeizeTheSpotlight; every other GenericChoice
@@ -167,6 +173,11 @@ public class ChooseGenericAi extends SpellAbilityAi {
         if (SpecialCardAi.Abundance.isDrawChoice(sa)) {
             // land while short of lands with none in hand, else nonland (the logic == null
             // fallthrough below answered DigLand, always)
+            return SpecialCardAi.Abundance.chooseKind(player, spells);
+        }
+        if (SpecialCardAi.AbundantHarvest.isChoice(sa)) {
+            // land while short of lands with none in hand, else nonland (the logic == null fallthrough below answered
+            // DigLand, always); batch 5's Abundance.chooseKind, called unchanged
             return SpecialCardAi.Abundance.chooseKind(player, spells);
         }
         if ("Imposing Grandeur".equals(host.getName())) {

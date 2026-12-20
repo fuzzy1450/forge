@@ -360,6 +360,62 @@ public class SpecialCardAi {
         }
     }
 
+    // Abundant Harvest (dead-card batch 6, row 8; dino-test d0ab7cb7, Gishath, Sun's Avatar)
+    // "Choose land or nonland. Reveal cards from the top of your library until you reveal a card of the chosen kind.
+    // Put that card into your hand and the rest on the bottom of your library in a random order." {G} sorcery,
+    // AI:RemoveDeck:All (upstream's hint, kept). Under Flat MC the hint made it a play for the rollouts alone, and
+    // discovery never offers it (its DigUntil modes are choices, not subs, so isRemoveDeckCantrip misses them); behind
+    // the hint ChooseGenericAi.checkApiLogic refused it (no AILogic) and the choice was DigLand, always. Routes:
+    // RemoveDeckFilter.readmit (readmit), ChooseGenericAi.checkApiLogic for our hand cast (consider) and
+    // ChooseGenericAi.chooseSingleSpellAbility for the choice (isChoice; Abundance.chooseKind, called unchanged: a land
+    // while short of lands with none in hand, else a nonland, a kind missing from the library giving way). Floor: more
+    // than LIBRARY_MARGIN cards in the library, so the card it takes never brings a decking loss a turn closer. Reads
+    // only, draws nothing; affordability is G1.
+    public static class AbundantHarvest {
+        public static final String NAME = "Abundant Harvest";
+        static final int LIBRARY_MARGIN = 3; // CommandersInsight's and DrawAi's margin
+
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && sa.isSpell() && !sa.isCastFromPlayEffect() && NAME.equals(paperName(host))
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner());
+        }
+
+        // the spell's own choice (a copy of the card included), for chooseSingleSpellAbility
+        public static boolean isChoice(final SpellAbility sa) {
+            final Card h = sa.getHostCard();
+            return h != null && NAME.equals(h.getName()) && sa.getApi() == ApiType.GenericChoice
+                    && !sa.isReplacementAbility();
+        }
+
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            return isOwnHandCast(ai, sa) && inWindow(ai) && CommanderCastCeiling.affordable(ai, sa);
+        }
+
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            if (!inWindow(ai)) {
+                return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+            }
+            if (!CommanderCastCeiling.affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // our own main phase, empty stack, more than LIBRARY_MARGIN cards to reveal from
+        static boolean inWindow(final Player ai) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            return ph.isPlayerTurn(ai) && ph.getPhase() != null && ph.getPhase().isMain() && game.getStack().isEmpty()
+                    && ai.getCardsIn(ZoneType.Library).size() > LIBRARY_MARGIN;
+        }
+
+        private static String paperName(final Card host) {
+            final forge.card.CardRules rules = host.getRules();
+            return rules == null ? null : rules.getName();
+        }
+    }
+
     // Acorn Catapult (dead-card batch 2, row 100; precon:Counterpunch (CMD))
     // "{1}, {T}: Acorn Catapult deals 1 damage to any target. That permanent's controller or that
     // player creates a 1/1 green Squirrel creature token." AI:RemoveDeck:All kept it out of every
@@ -54565,6 +54621,8 @@ public class SpecialCardAi {
                     return GodEternalBontu.readmit(ai, sa);
                 case QuestingPhelddagrif.NAME:           // batch 6, row 6
                     return QuestingPhelddagrif.readmit(ai, sa);
+                case AbundantHarvest.NAME:               // batch 6, row 8
+                    return AbundantHarvest.readmit(ai, sa);
                 default:
                     return false;
             }
