@@ -220,10 +220,10 @@ public class AiAttackController {
             if (valid.isEmpty() || source.isValid(valid.split(","), p, p.getKeywordCard(), null)) {
                 return true;
             }
-            // read as the keyword's damage prevention (PlayerFactoryUtil.addReplacementEffect) reads its ValidSource:
-            // any part of the list (Card.X,Emblem.X), with that prevention's host, the player's keyword card, which a
-            // protection from a player reads for a source someone else controls, a third player's in a pod (never
-            // Player.getKeywordCard(), which makes that card, with a fresh id, when there is none)
+            // the fork's second look: read as the keyword's damage prevention (PlayerFactoryUtil.addReplacementEffect) reads
+            // its ValidSource, any part of the list (Card.X,Emblem.X), with that prevention's own host, the keyword card
+            // it was made on, which a protection from a player reads for a source someone else controls, a third
+            // player's in a pod
             for (final ReplacementEffect prevention : kw.getReplacements()) {
                 if (source.isValid(valid.split(","), p, prevention.getHostCard(), null)) {
                     return true;
