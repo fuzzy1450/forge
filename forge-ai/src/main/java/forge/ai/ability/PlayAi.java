@@ -165,7 +165,8 @@ public class PlayAi extends SpellAbilityAi {
         final CardStateName state;
         if (sa.hasParam("CastTransformed")) {
             state = CardStateName.Backside;
-            options.forEach(c -> c.changeToState(CardStateName.Backside));
+            // a card without a back face (a copy of a battle, exiled as the card it is) can't be cast transformed
+            options = CardLists.filter(options, c -> c.changeToState(CardStateName.Backside));
         } else {
             state = CardStateName.Original; 
         }
