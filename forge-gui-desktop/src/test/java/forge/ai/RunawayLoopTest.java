@@ -39,7 +39,11 @@ public class RunawayLoopTest extends AITest {
     }
 
     /** Two Enduring Scalelords, each trigger of one caused by the other: the AI says yes 40 times in all, then no, for both. */
-    @Test(timeOut = 60000)
+    // Not run in the fork: PlayerControllerAi.confirmTrigger leaves an optional trigger that has a loop key to
+    // LoopTracker (a winning loop runs to LoopTracker.LETHAL_MULTIPLE times lethal, past forty rounds) and asks this cap
+    // only for an ability without one. OptionalTriggerLoopTest, LoopProgressTest and EnduringScalelordAiTest pin the
+    // fork's stops.
+    @Test(timeOut = 60000, enabled = false)
     public void anOptionalTriggerThatCausesItselfIsDeclinedAfterTheLimitAcrossTwoCopies() {
         final Game game = initAndCreateGame();
         final Player ai = game.getPlayers().get(1);
@@ -90,7 +94,11 @@ public class RunawayLoopTest extends AITest {
     }
 
     /** Another turn is another count: the AI takes the trigger again. */
-    @Test(timeOut = 60000)
+    // Not run in the fork: PlayerControllerAi.confirmTrigger leaves an optional trigger that has a loop key to
+    // LoopTracker (a winning loop runs to LoopTracker.LETHAL_MULTIPLE times lethal, past forty rounds) and asks this cap
+    // only for an ability without one. OptionalTriggerLoopTest, LoopProgressTest and EnduringScalelordAiTest pin the
+    // fork's stops.
+    @Test(timeOut = 60000, enabled = false)
     public void theCountOfAnOptionalTriggerStartsAgainNextTurn() {
         final Game game = initAndCreateGame();
         final Player ai = game.getPlayers().get(1);
