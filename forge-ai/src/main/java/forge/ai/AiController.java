@@ -1777,6 +1777,22 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
+        // Dead-card batch 6, row 10: Blooming Stinger. canPlaySa approves the cast now that the script's AILogic$ Always lets
+        // its enters deathtouch grant through checkETBEffectsPreparedCard's dry run and LegalityGuard.etbWithoutTarget skips
+        // it by name; A declined it inside canPlaySa (BadEtbEffects at saSideEffects), so canPayCost never ran for it, and
+        // every window B now declines must draw nothing either. Binds only where A vetoed: a seat on neither simulation
+        // (saSideEffects answered before both vetoes on a full_sim seat and on a hybrid seat whose safety check answers),
+        // and either the trigger not disabled (an ETB-disabling static made the dry run answer true in A) or no target for
+        // it (etbWithoutTarget ignores Torpor Orb, so A vetoed there too). G1 under G4's contract, called not edited. Own
+        // paid casts; a Play-effect cast never comes here. A name compare: inert for every other SA.
+        if (sa.isSpell() && host != null && SpecialCardAi.BloomingStinger.NAME.equals(host.getName())
+                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
+                && (!SpecialCardAi.CyberdriveAwakener.triggerDisabled(host)
+                    || !SpecialCardAi.BloomingStinger.hasEtbTarget(player, host))
+                && !SpecialCardAi.CommanderCastCeiling.affordable(player, sa)) {
+            return AiPlayDecision.CantAfford;
+        }
+
         // upstream's guards (Manabarbs, a gift that exceeds its target, a pump outside combat, a bounce that feeds the
         // opponent) come after the fork's dead-card windows above, both before canPayCost
         if (ActivationGuard.tooPainfulToPay(player, sa)) {

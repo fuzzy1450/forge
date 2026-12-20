@@ -255,6 +255,12 @@ public final class LegalityGuard {
             if (forge.ai.SpecialCardAi.PhantomSteed.NAME.equals(card.getName())) {
                 continue;
             }
+            // Blooming Stinger (dead-card batch 6, row 10): with no other creature of ours its enters deathtouch grant simply
+            // has no target and leaves; the 2/2 deathtouch body is the value. checkETBEffects' dry run (AILogic$ Always)
+            // decides with a target. A name compare: inert for every other card.
+            if (forge.ai.SpecialCardAi.BloomingStinger.NAME.equals(card.getName())) {
+                continue;
+            }
             final SpellAbility ability = t.ensureAbility();
             if (ability == null || !ability.usesTargeting()) {
                 continue;

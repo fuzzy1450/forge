@@ -18921,6 +18921,35 @@ public class SpecialCardAi {
         }
     }
 
+    // Blooming Stinger (dead-card batch 6, row 10)
+    // "{1}{G} 2/2 Deathtouch. When this creature enters, another target creature you control gains deathtouch until end
+    // of turn." LegalityGuard.etbWithoutTarget vetoed it with no other creature of ours (the trigger has no target), and
+    // checkETBEffectsPreparedCard's dry run vetoed it in Main 2 (PumpAi finds no creature worth deathtouch after
+    // combat), so canPlaySa answered BadEtbEffects nearly always. The script's AILogic$ Always and the name skip in
+    // etbWithoutTarget lift both; PlayMain1:TRUE lets it come down before combat while we control a creature. The
+    // G1 block in AiController.canPlayAndPayForFace keeps the windows A vetoed draw-free. hasEtbTarget copies
+    // etbWithoutTarget's candidate test (the trigger ability's candidates, read with its activating player set, as that
+    // method sets it). Reads only.
+    public static class BloomingStinger {
+        public static final String NAME = "Blooming Stinger";
+
+        public static boolean hasEtbTarget(final Player ai, final Card host) {
+            for (final Trigger t : host.getTriggers()) {
+                if (t.getMode() != TriggerType.ChangesZone
+                        || !ZoneType.Battlefield.toString().equals(t.getParam("Destination"))) {
+                    continue;
+                }
+                final SpellAbility ability = t.ensureAbility();
+                if (ability == null || !ability.usesTargeting() || ability.getTargetRestrictions() == null) {
+                    continue;
+                }
+                ability.setActivatingPlayer(ai);
+                return !ability.getTargetRestrictions().getAllCandidates(ability).isEmpty();
+            }
+            return false;
+        }
+    }
+
     // Doomsday Confluence
     // "{X}{X}{B} sorcery: Choose X. You may choose the same mode more than once. - Each player
     // sacrifices a nonartifact creature. - Create a 3/3 black Dalek artifact creature token with
