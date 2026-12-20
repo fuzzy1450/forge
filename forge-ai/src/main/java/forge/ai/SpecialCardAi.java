@@ -69043,6 +69043,55 @@ public class SpecialCardAi {
         }
     }
 
+    // Shield Broker (dead-card batch 6, row 1; carriers precon:Family Matters (BLC) 5cd1769b and precon:Bedecked
+    // Brokers (NCC) bb8596f4, both anchors; held 658 times on 2.0.15+819d8d70e2b, owner-cast twice). "When Shield
+    // Broker enters, put a shield counter on target noncommander creature you don't control. You gain control of that
+    // creature for as long as it has a shield counter on it." ({3}{U}{U} 3/4.) Gate in AiController.saSideEffects:
+    // checkETBEffectsPreparedCard's dry run reached CountersPutAi.doTriggerNoCost, which (no IsCurse$) keeps only the
+    // AI's own creatures as targets, found none (every legal target is YouDontCtrl) and refused (BadEtbEffects). With
+    // no legal target LegalityGuard.etbWithoutTarget refuses first, unchanged: the steal is the card. Answered from the
+    // top of CountersPutAi.doTriggerNoCost: the probe (not mandatory) and the trigger going on the stack (mandatory)
+    // take the same pick, an opposing creature without ward when there is one, then ComputerUtilCard.getBestCreatureAI
+    // (the stock stack-time path took Aggregates.random over the opponents' creatures). castAffordable is the floor
+    // AiController.canPlayAndPayForFace asks after canPlaySa and before canPayCost: G1 plus Anikthea's colour check,
+    // called not edited. Reads only, draws nothing, holds nothing: targets are written only on the SA being judged.
+    public static class ShieldBroker {
+        public static final String NAME = "Shield Broker";
+
+        public static boolean handles(final SpellAbility sa) {
+            return sa.usesTargeting() && "SHIELD".equals(sa.getParam("CounterType"))
+                    && NAME.equals(ComputerUtilAbility.getAbilitySourceName(sa));
+        }
+
+        public static AiAbilityDecision chooseTarget(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            sa.resetTargets();
+            final CardCollection targetable = CardLists.getTargetableCards(ai.getGame().getCardsIn(ZoneType.Battlefield), sa);
+            CardCollection legal = CardLists.filterControlledBy(targetable, ai.getOpponents());
+            if (legal.isEmpty() && mandatory) {
+                legal = targetable; // a forced trigger takes what it can (a teammate's creature in a team game)
+            }
+            final Card pick = legal.isEmpty() ? null : pick(legal);
+            if (pick == null || !sa.canTarget(pick)) {
+                return new AiAbilityDecision(0, mandatory ? AiPlayDecision.TargetingFailed : AiPlayDecision.CantPlayAi);
+            }
+            sa.getTargets().add(pick);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // the best creature to take; a warded one only when nothing else is legal (ward would counter the trigger)
+        static Card pick(final CardCollection legal) {
+            CardCollection pool = CardLists.filter(legal, c -> !c.hasKeyword(Keyword.WARD));
+            if (pool.isEmpty()) {
+                pool = legal;
+            }
+            return ComputerUtilCard.getBestCreatureAI(pool);
+        }
+
+        public static boolean castAffordable(final Player ai, final SpellAbility sa) {
+            return AniktheaHandOfErebos.castAffordable(ai, sa); // G1 + Hall: U and U on separate mana, as Thor's R and R
+        }
+    }
+
     // Time Lord Regeneration
     // "Until end of turn, target Time Lord you control gains 'When this creature
     // dies, reveal cards until you reveal a Time Lord creature card and put it onto

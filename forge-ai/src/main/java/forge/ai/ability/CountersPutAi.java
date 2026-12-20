@@ -813,6 +813,13 @@ public class CountersPutAi extends CountersAi {
 
     @Override
     protected AiAbilityDecision doTriggerNoCost(Player ai, SpellAbility sa, boolean mandatory) {
+        if (SpecialCardAi.ShieldBroker.handles(sa)) {
+            // Dead-card batch 6, row 1: Shield Broker's enters steal. The non-curse targeting below keeps only our own
+            // creatures, and every legal target is a creature we don't control, so the cast-time dry run refused every
+            // cast; at the stack it took a random opposing creature. One RNG-free pick for both. A name, counter-type
+            // and targeting test first: inert for every other PutCounter trigger.
+            return SpecialCardAi.ShieldBroker.chooseTarget(ai, sa, mandatory);
+        }
         final SpellAbility root = sa.getRootAbility();
         final Card source = sa.getHostCard();
         final String aiLogic = sa.getParam("AILogic");
