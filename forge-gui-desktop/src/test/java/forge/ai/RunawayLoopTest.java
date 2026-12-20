@@ -39,10 +39,10 @@ public class RunawayLoopTest extends AITest {
     }
 
     /** Two Enduring Scalelords, each trigger of one caused by the other: the AI says yes 40 times in all, then no, for both. */
-    // Not run in the fork: PlayerControllerAi.confirmTrigger leaves an optional trigger that has a loop key to
-    // LoopTracker (a winning loop runs to LoopTracker.LETHAL_MULTIPLE times lethal, past forty rounds) and asks this cap
-    // only for an ability without one. OptionalTriggerLoopTest, LoopProgressTest and EnduringScalelordAiTest pin the
-    // fork's stops.
+    // Not run in the fork: PlayerControllerAi.confirmTrigger asks this count against LoopTracker.MAX_PROGRESS_ROUNDS,
+    // not LIMIT, and only for a loop LoopTracker has compared no round of (a winning loop it follows runs to
+    // LoopTracker.LETHAL_MULTIPLE times lethal, past forty rounds). OptionalTriggerBackstopTest is this test at the
+    // fork's limit; OptionalTriggerLoopTest, LoopProgressTest and EnduringScalelordAiTest pin the tracker's stops.
     @Test(timeOut = 60000, enabled = false)
     public void anOptionalTriggerThatCausesItselfIsDeclinedAfterTheLimitAcrossTwoCopies() {
         final Game game = initAndCreateGame();
@@ -94,10 +94,10 @@ public class RunawayLoopTest extends AITest {
     }
 
     /** Another turn is another count: the AI takes the trigger again. */
-    // Not run in the fork: PlayerControllerAi.confirmTrigger leaves an optional trigger that has a loop key to
-    // LoopTracker (a winning loop runs to LoopTracker.LETHAL_MULTIPLE times lethal, past forty rounds) and asks this cap
-    // only for an ability without one. OptionalTriggerLoopTest, LoopProgressTest and EnduringScalelordAiTest pin the
-    // fork's stops.
+    // Not run in the fork: PlayerControllerAi.confirmTrigger asks this count against LoopTracker.MAX_PROGRESS_ROUNDS,
+    // not LIMIT, and only for a loop LoopTracker has compared no round of (a winning loop it follows runs to
+    // LoopTracker.LETHAL_MULTIPLE times lethal, past forty rounds). OptionalTriggerBackstopTest is this test at the
+    // fork's limit; OptionalTriggerLoopTest, LoopProgressTest and EnduringScalelordAiTest pin the tracker's stops.
     @Test(timeOut = 60000, enabled = false)
     public void theCountOfAnOptionalTriggerStartsAgainNextTurn() {
         final Game game = initAndCreateGame();

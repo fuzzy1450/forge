@@ -52,13 +52,18 @@ public final class RunawayLoop {
 
     // whether the AI has said yes to this optional trigger as often as it is going to this turn, all copies of the card together
     public static boolean triggerExceeded(final Player ai, final SpellAbility sa) {
+        return triggerExceeded(ai, sa, LIMIT);
+    }
+
+    // the same count against the caller's own limit
+    public static boolean triggerExceeded(final Player ai, final SpellAbility sa, final int limit) {
         if (ai == null || sa == null || sa.getHostCard() == null) {
             return false;
         }
         synchronized (COUNTS) {
             final Map<String, Integer> turn = TRIGGER_COUNTS.get(ai.getGame());
             // the same limit in a rollout: one resolution can fire a trigger many times (seven Xyris Snakes, seven Suture Priest drains)
-            return turn != null && turn.getOrDefault(key(ai, sa), 0) >= LIMIT;
+            return turn != null && turn.getOrDefault(key(ai, sa), 0) >= limit;
         }
     }
 

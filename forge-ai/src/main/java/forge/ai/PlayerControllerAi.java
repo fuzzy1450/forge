@@ -539,12 +539,16 @@ public class PlayerControllerAi extends PlayerController {
         if (loop != null && loop.declinesOptional(now)) {
             return false;
         }
-        // upstream's cap (a313ab38c6c: forty accepts a turn of one card's optional trigger, all its copies together) is
-        // asked only for an ability with no loop key, which the tracker cannot follow. Every other optional trigger is
-        // the tracker's to stop, above: a winning loop runs to LoopTracker.LETHAL_MULTIPLE times lethal within its
-        // budget (Evan's rule of 2026-10-22), which is past forty rounds against a player above forty life, a crowd put
-        // on the stack together is taken whole, and Enduring Scalelord stops at its own bound (CountersPutAi).
-        if (loop == null && RunawayLoop.triggerExceeded(player, sa)) {
+        // Upstream's count (a313ab38c6c: this turn's accepts of one card's optional trigger, all its copies and every
+        // new object of it together) is the stop for a loop the tracker cannot follow: one whose record has compared no
+        // round, because every round resets the stack's count (a player who can lose loses life in each) or comes from
+        // a new object with a new loop key (a blink). Its limit there is the tracker's own budget for a loop that pays
+        // toward lethal, not upstream's forty, which is short of lethal against a player above forty life and would cut
+        // a crowd put on the stack together. A loop the tracker has compared a round of is the tracker's alone, above:
+        // a winning one runs to LoopTracker.LETHAL_MULTIPLE times lethal within that budget (Evan's rule of 2026-10-22),
+        // and Enduring Scalelord stops at its own bound (CountersPutAi).
+        if ((loop == null || loop.comparedRounds() == 0)
+                && RunawayLoop.triggerExceeded(player, sa, LoopTracker.MAX_PROGRESS_ROUNDS)) {
             return false; // an optional trigger that keeps causing itself (two Enduring Scalelords) has to stop somewhere
         }
         // Store/replace target choices more properly to get this SA cleared.
