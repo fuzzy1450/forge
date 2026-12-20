@@ -18950,6 +18950,90 @@ public class SpecialCardAi {
         }
     }
 
+    // Ravener (dead-card batch 6, row 16)
+    // "{X}{G}{U} Creature, Flash, Ravenous. When Ravener enters, target creature attacks target opponent this turn if
+    // able." The enters trigger is a TargetOnly (the creature) with an Effect sub (the opponent, the MustAttack static).
+    // checkETBEffectsPreparedCard dry-runs it non-mandatory: TargetOnlyAi.generic aims it at our own best creature and
+    // the Effect sub meets SpellAbilityAi.chkDrawback's default, which refuses every targeted sub, so canPlaySa answered
+    // BadEtbEffects but in the creature rescue (no creature anywhere, our life in danger). In a duel the forced attack is
+    // a blank or a harm: an opponent's creature cannot attack its own controller (StaticAbilityMustAttack skips the
+    // player whose turn it is), and our own creature forced to attack is a choice taken from the attack controller. So
+    // the trigger names an opponent's creature (in a pod it then attacks another opponent, the printed design), else
+    // Ravener itself (summoning sick: "if able" binds nothing), never another creature of ours, and the Effect names an
+    // opponent other than that creature's controller when there is one. The cast's dry run (Ravener not yet on the
+    // battlefield: its LKI copy sits on the stack) approves: Ravener is its own target at worst. null = the stock choice
+    // (a mandatory trigger whose Ravener has left the battlefield or cannot be targeted). Keyed on the host's rules name.
+    // RNG-free; writes only the targets of the SA it is given.
+    public static class Ravener {
+        public static final String NAME = "Ravener";
+
+        private static boolean isRavener(final Card host) {
+            return host != null && host.getRules() != null && NAME.equals(host.getRules().getName());
+        }
+
+        // the enters trigger's TargetOnly, the root of the TargetOnly + Effect pair
+        public static boolean isEtbChoice(final SpellAbility sa) {
+            return sa != null && sa.getApi() == ApiType.TargetOnly && sa.usesTargeting()
+                    && sa.getSubAbility() != null && sa.getSubAbility().getApi() == ApiType.Effect
+                    && isRavener(sa.getHostCard());
+        }
+
+        // that pair's Effect sub
+        public static boolean isEtbEffect(final SpellAbility sa) {
+            return sa != null && sa.getApi() == ApiType.Effect && sa.usesTargeting() && isEtbChoice(sa.getParent());
+        }
+
+        public static AiAbilityDecision chooseCreature(final Player ai, final SpellAbility sa, final boolean mandatory) {
+            final Card host = sa.getHostCard();
+            sa.resetTargets();
+            final CardCollection theirs = new CardCollection();
+            for (final Card c : CardLists.getTargetableCards(ai.getGame().getCardsIn(ZoneType.Battlefield), sa)) {
+                if (c.isCreature() && ai.isOpponentOf(c.getController())) {
+                    theirs.add(c);
+                }
+            }
+            if (!theirs.isEmpty()) {
+                sa.getTargets().add(ComputerUtilCard.getBestCreatureAI(theirs));
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            if (host.isInZone(ZoneType.Battlefield)) {
+                if (sa.canTarget(host)) {
+                    sa.getTargets().add(host);
+                    return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                }
+                return null;
+            }
+            // the cast's dry run: Ravener is not on the battlefield yet and will be its own target there
+            return mandatory ? null : new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        public static AiAbilityDecision chooseOpponent(final Player ai, final SpellAbility sa) {
+            sa.resetTargets();
+            final SpellAbility parent = sa.getParent();
+            final Card creature = parent == null || parent.getTargets() == null ? null
+                    : parent.getTargets().getFirstTargetedCard();
+            final Player controller = creature == null ? null : creature.getController();
+            Player fallback = null;
+            for (final Player opp : ai.getOpponents()) {
+                if (!sa.canTarget(opp)) {
+                    continue;
+                }
+                if (!opp.equals(controller)) {
+                    sa.getTargets().add(opp);
+                    return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                }
+                if (fallback == null) {
+                    fallback = opp;
+                }
+            }
+            if (fallback != null) {
+                sa.getTargets().add(fallback);
+                return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            }
+            return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+        }
+    }
+
     // Doomsday Confluence
     // "{X}{X}{B} sorcery: Choose X. You may choose the same mode more than once. - Each player
     // sacrifices a nonartifact creature. - Create a 3/3 black Dalek artifact creature token with

@@ -85,6 +85,16 @@ public class TargetOnlyAi extends SpellAbilityAi {
 
     @Override
     protected AiAbilityDecision doTriggerNoCost(final Player ai, final SpellAbility sa, final boolean mandatory) {
+        if (SpecialCardAi.Ravener.isEtbChoice(sa)) {
+            // Dead-card batch 6, row 16: Ravener's enters trigger names an opponent's creature, else Ravener itself,
+            // never another creature of ours (generic below aims a non-hostile choice at our best creature), and its
+            // cast's dry run approves. null = the stock choice. A rules-name test first: inert for every other
+            // TargetOnly. Draws nothing. See SpecialCardAi.Ravener.
+            final AiAbilityDecision ravener = SpecialCardAi.Ravener.chooseCreature(ai, sa, mandatory);
+            if (ravener != null) {
+                return ravener;
+            }
+        }
         return choose(ai, sa, mandatory, true);
     }
 

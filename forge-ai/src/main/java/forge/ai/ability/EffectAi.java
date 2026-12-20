@@ -904,6 +904,17 @@ public class EffectAi extends SpellAbilityAi {
         return super.doTriggerNoCost(aiPlayer, sa, mandatory);
     }
 
+    @Override
+    public AiAbilityDecision chkDrawback(final Player ai, final SpellAbility sa) {
+        if (SpecialCardAi.Ravener.isEtbEffect(sa)) {
+            // Dead-card batch 6, row 16: the Effect sub of Ravener's enters trigger names an opponent (one other than the
+            // chosen creature's controller when there is one). The inherited default below refuses every targeted sub.
+            // Every other Effect sub takes exactly the inherited path. Draws nothing. See SpecialCardAi.Ravener.
+            return SpecialCardAi.Ravener.chooseOpponent(ai, sa);
+        }
+        return super.chkDrawback(ai, sa);
+    }
+
     protected boolean cantRegenerateCheckCombat(Card host) {
         final Game game = host.getGame();
         if (!game.getPhaseHandler().inCombat()) {
