@@ -13,7 +13,11 @@ import org.testng.annotations.Test;
 
 public class QuestShopPreconTest extends CardMockTestCase {
 
-    @Test
+    // Not run in the fork: res/quest/precons keeps the fourteen Commander precons under their old names (the
+    // simulator's harness, its determinism battery and its build smokes read them there by name), so the shop finds
+    // "Arcane Wizardry" itself before it looks for the renamed deck. To be run again if the simulator moves to
+    // upstream's quest/commanderprecons folder.
+    @Test(enabled = false)
     public void oldSaveNameFindsCommanderPrecon() {
         // older saves store the name without the " [SET] [YEAR]" suffix
         assertEquals(QuestController.getShopPrecon("Arcane Wizardry").getName(), "Arcane Wizardry [C17] [2017]");
