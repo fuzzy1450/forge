@@ -77477,8 +77477,17 @@ public class SpecialCardAi {
                 return stock;
             }
             final Player caster = top.getActivatingPlayer();
+            // dead-card batch 6, row 20: our own spell, judged only in AiController's own-spell hook's consult
+            if (ai.equals(caster)) {
+                return OWN_WINDOW.get() == root && widened(ai, root, top) ? aim(root, top, stock) : stock;
+            }
             if (caster == null || !caster.isOpponentOf(ai) || ai.getYourTeam().contains(caster)) {
                 return stock;
+            }
+            // dead-card batch 6, row 20: an opponent's land search below mana value 3, recursion from their own graveyard
+            // or a chain with a self-mill part, which the mirror loop below or WildRicochet's floor always refuses
+            if (widerKind(ai, top)) {
+                return widened(ai, root, top) ? aim(root, top, stock) : stock;
             }
             int draws = 0;
             boolean drawPart = false, search = false, gain = false, landsEnter = false, cardsEnter = false;
@@ -77614,6 +77623,482 @@ public class SpecialCardAi {
                 }
             }
             return false;
+        }
+
+        // dead-card batch 6, row 20 (Evan 2026-12-21: "other useful targets besides a card advantage spell. ie ramp
+        // spells, recursion spells, etc."): a land search, or a recursion from its caster's own graveyard (a self-mill
+        // part allowed); an opponent's below batch 4's mana-value floor, ours at any mana value; a copy never touches the
+        // other side. OWN_WINDOW marks AiController's own-spell consult (the game thread; the walk runs on its own
+        // "Game AI Eval" thread, AiController 5108, and never sees it): consider answers our own spell there alone.
+        public static final ThreadLocal<SpellAbility> OWN_WINDOW = new ThreadLocal<>();
+        private static final EnumSet<ApiType> WIDE_ROOT = EnumSet.of(ApiType.Draw, ApiType.Dig, ApiType.ChangeZone, ApiType.Mill);
+        private static final EnumSet<ApiType> WIDE_SUB = EnumSet.of(ApiType.Draw, ApiType.Dig, ApiType.ChangeZone,
+                ApiType.Mill, ApiType.Cleanup, ApiType.GainLife, ApiType.Scry);
+        private static final Set<String> LAND_TYPES = Set.of("Land", "Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes");
+        // WildRicochet's mana-spent words, a private copy (its copy screen is copied below, not shared)
+        private static final String[] MANA_SPENT_WORDS = {"Converge", "CastTotalManaSpent", "ManaSpent", "Adamant", "Sunburst"};
+        static final int NONCREATURE_BASE = 100, NONCREATURE_PER_MANA = 10; // a 2/2 for 2 is 160 on evaluateCreature's scale
+
+        // the hook: this card's own hand cast when our own instant or sorcery is on top and the widened judgment passes;
+        // the top's shape first, then a hand scan by paper name; reads only, the one write setActivatingPlayer on the
+        // card's own spell (as NaruMeha.responseCast)
+        public static SpellAbility responseCast(final Player ai, final SpellAbility top) {
+            if (top == null || !ai.equals(top.getActivatingPlayer()) || !top.isSpell() || top.isCopied()
+                    || !(top instanceof forge.game.ability.SpellApiBased) || top.getHostCard() == null
+                    || !(top.getHostCard().isInstant() || top.getHostCard().isSorcery())) {
+                return null;
+            }
+            SpellAbility cast = null;
+            search:
+            for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+                if (c.getRules() != null && NAME.equals(c.getRules().getName()) && ai.equals(c.getOwner())) {
+                    for (final SpellAbility sa : c.getSpells()) {
+                        if (sa.isSpell() && !sa.isCastFromPlayEffect() && sa.getApi() == ApiType.RepeatEach) {
+                            cast = sa;
+                            break search;
+                        }
+                    }
+                }
+            }
+            if (cast == null) {
+                return null;
+            }
+            cast.setActivatingPlayer(ai);
+            return cast.canTargetSpellAbility(top) && widened(ai, cast, top) ? cast : null;
+        }
+
+        private static AiAbilityDecision aim(final SpellAbility root, final SpellAbility top, final AiAbilityDecision stock) {
+            root.resetTargets();
+            if (!root.canTargetSpellAbility(top)) {
+                return stock;
+            }
+            root.getTargets().add(top);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // what one copy of the chain does, or null outside the widened mirror
+        static final class Shape {
+            int draws, mills, searched;
+            boolean drawPart, search, landSearch, otherSearch, dig, landsEnter, cardsEnter, gain;
+            final List<SpellAbility> recursions = new ArrayList<>();
+            final List<SpellAbility> landSearches = new ArrayList<>();
+        }
+
+        static Shape shape(final Player ai, final SpellAbility top) {
+            final Shape s = new Shape();
+            for (SpellAbility part = top; part != null; part = part.getSubAbility()) {
+                final ApiType api = part.getApi();
+                if (api == null || !(part == top ? WIDE_ROOT : WIDE_SUB).contains(api)) {
+                    return null;
+                }
+                for (final String k : PLAYER_PARAMS) {   // batch 4's reading
+                    final String v = part.getParam(k);
+                    if (v != null && !"You".equals(v)
+                            && !(api == ApiType.ChangeZone && "Defined".equals(k) && v.startsWith("Remembered"))) {
+                        return null;
+                    }
+                }
+                if (api == ApiType.ChangeZone) {
+                    final String origin = part.getParam("Origin");
+                    final String destination = part.getParam("Destination");
+                    if ("Library".equals(origin)) {
+                        if (part.usesTargeting() || !keeps(destination) || ai.hasKeyword("LimitSearchLibrary")
+                                || !canSearchLibrary(ai, part, ai)) {
+                            return null;
+                        }
+                        final String type = part.getParam("ChangeType");
+                        final boolean lands = landsOnly(type);
+                        s.landSearch |= lands;
+                        s.otherSearch |= !lands;
+                        // a part moving what an earlier part found (Cultivate's halves: Land.IsRemembered) counts for nothing
+                        if (!part.hasParam("Defined") && (type == null || !type.contains("Remembered"))) {
+                            final int n = literal(part.getParamOrDefault("ChangeNum", "1"));
+                            if (n < 0) {
+                                return null;
+                            }
+                            s.search = true;
+                            s.searched += n;
+                            if (lands) {
+                                s.landSearches.add(part);
+                            }
+                        }
+                        if ("Battlefield".equals(destination)) {
+                            s.landsEnter |= lands;
+                            s.cardsEnter |= !lands;
+                        }
+                    } else if ("Graveyard".equals(origin)) {
+                        if (!("Hand".equals(destination) || "Battlefield".equals(destination))
+                                || part.hasParam("Defined") || part.hasParam("GainControl")) {
+                            return null;
+                        }
+                        if (part.usesTargeting()) {
+                            // one target: a copy of a two-target recursion keeps the original's targets
+                            // (CopyTargets.awayFromTheOthers moves single-target copies only, CopyTargets.java:71)
+                            if (part.getTargetRestrictions().getMaxTargets(part.getHostCard(), part) != 1
+                                    || !ownOnly(part.getTargetRestrictions().getValidTgts())) {
+                                return null;
+                            }
+                        } else if (!part.hasParam("ChangeType") || !ownOnly(part.getParam("ChangeType").split(","))
+                                || literal(part.getParamOrDefault("ChangeNum", "1")) < 1) {
+                            return null;
+                        }
+                        s.recursions.add(part);
+                        s.cardsEnter |= "Battlefield".equals(destination);
+                    } else {
+                        return null;
+                    }
+                } else if (part.usesTargeting()) {
+                    return null;
+                } else if (api == ApiType.Draw || api == ApiType.Mill) {
+                    final int n = literal(part.getParamOrDefault("NumCards", "1"));
+                    if (n < 0) {
+                        return null;
+                    }
+                    if (api == ApiType.Draw) {
+                        s.draws += n;
+                        s.drawPart = true;
+                    } else {
+                        s.mills += n;
+                    }
+                } else if (api == ApiType.Dig) {
+                    final String first = part.getParamOrDefault("DestinationZone", "Hand");
+                    if (!keeps(first) || !keeps(part.getParamOrDefault("DestinationZone2", "Library"))) {
+                        return null;
+                    }
+                    s.dig = true;
+                    s.cardsEnter |= "Battlefield".equals(first);
+                } else if (api == ApiType.GainLife) {
+                    s.gain = true;
+                }
+            }
+            return s;
+        }
+
+        private static boolean ramp(final Shape s) {
+            return s.recursions.isEmpty() && s.landSearch && !s.otherSearch && !s.drawPart && !s.dig;
+        }
+
+        static boolean widerKind(final Player ai, final SpellAbility top) {
+            final Shape s = shape(ai, top);
+            return s != null && (!s.recursions.isEmpty() || s.mills > 0
+                    || (ramp(s) && top.getHostCard().getCMC() < WildRicochet.MIN_COPIED_CMC));
+        }
+
+        // the batch-6 judgment, every check a read (none draws). copies: our copies (every AI opponent copies,
+        // CopySpellAbilityAi.confirmAction); ours: our copies and, for our own spell, its original
+        static boolean widened(final Player ai, final SpellAbility root, final SpellAbility top) {
+            final Shape s = shape(ai, top);
+            if (s == null || (s.recursions.isEmpty() && !ramp(s))) {
+                return false; // a draw, dig or search is batch 4's alone (an opponent's spell of mana value 3 or more)
+            }
+            if (!copyable(top) || (s.drawPart && PromiseOfPower.drawPunished(ai)) || (s.search && searchPunished(ai))
+                    || theirPayoff(ai, s.landsEnter, s.cardsEnter, s.gain) || (s.mills > 0 && theirMillPayoff(ai))
+                    || castFeedsThem(ai, root) || copiesFeedThem(ai, top.getHostCard())) {
+                return false;
+            }
+            final int copies = ai.getOpponents().size() + 1;
+            final int ours = copies + (ai.equals(top.getActivatingPlayer()) ? 1 : 0);
+            final int drawn = s.draws * ours;
+            if (drawn > 0 && StaticAbilityCantDraw.canDrawAmount(ai, drawn) < drawn) {
+                return false;
+            }
+            if ((s.draws + s.mills + s.searched) * ours >= ai.getCardsIn(ZoneType.Library).size() - LIBRARY_MARGIN) {
+                return false;
+            }
+            if (ramp(s) && !landsToFind(ai, s, ours)) {
+                return false;
+            }
+            if (!s.recursions.isEmpty() && !recursionPays(ai, top, s, copies)) {
+                return false;
+            }
+            final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(root.getPayCosts(), root, ai, true, 0, false);
+            final HonestMana mana = HonestMana.of(ai, root, true);
+            if (mana.total() < cost.getConvertedManaCost()
+                    || mana.colour(MagicColor.RED) < cost.getUnpaidShards(forge.card.mana.ManaCostShard.RED)) {
+                return false;
+            }
+            return !costsAHandSpell(ai, root, mana.total(), cost.getConvertedManaCost());
+        }
+
+        // WildRicochet.consider's copy screen (77136-77157), which the widened kinds never reach, a private copy: a spell
+        // that can't be copied, the AINoCopy and AI:RemoveDeck hints, an X in its cost (WildRicochet: a copy's X resets to
+        // 0 when re-targeted), and a part or SVar reading the mana spent (not copied). Its mana-value floor and api
+        // whitelist are the shape's business here. Reads only.
+        private static boolean copyable(final SpellAbility top) {
+            final Card host = top.getHostCard();
+            if (top.cantBeCopied() || host.hasSVar("AINoCopy") || ComputerUtilCard.isCardRemAIDeck(host)
+                    || host.getManaCost().countX() > 0) {
+                return false;
+            }
+            for (final String svar : host.getSVars().values()) {
+                if (readsManaSpent(svar)) {
+                    return false;
+                }
+            }
+            for (SpellAbility part = top; part != null; part = part.getSubAbility()) {
+                for (final Map.Entry<String, String> param : part.getMapParams().entrySet()) {
+                    if (param.getKey().contains("ManaSpent") || readsManaSpent(param.getValue())) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private static boolean readsManaSpent(final String text) {
+            if (text == null) {
+                return false;
+            }
+            for (final String word : MANA_SPENT_WORDS) {
+                if (text.contains(word)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // round 2 (the skeptic's finding 2): an opposing cast trigger that this cast of ours fires (Mangara, the Diplomat
+        // on our second spell of a turn, census deal d87d928cbe7c8; Rhystic Study; Esper Sentinel on our first noncreature
+        // spell; Kambal): the cast itself pays the opponents, which the value floors never count. LionsEyeDiamond.fires's
+        // match read as an answer (38903-38937), a private copy: the mode, the zone, the requirements and
+        // ValidActivatingPlayer; a test of how a card was cast is undecidable before the cast and declines; then ValidCard
+        // and ValidSA; then ActivatorThisTurnCast against our casts this turn plus this one (TriggerSpellAbilityCastOrCopy
+        // 86-96 counts them so). A card with no controller counts as theirs. Reads only.
+        static boolean castFeedsThem(final Player ai, final SpellAbility cast) {
+            final Game game = ai.getGame();
+            final Card host = cast.getHostCard();
+            for (final Card c : game.getCardsIn(Arrays.asList(ZoneType.Battlefield, ZoneType.Command))) {
+                final Player controller = c.getController();
+                if (controller != null && !controller.isOpponentOf(ai)) {
+                    continue;
+                }
+                for (final Trigger t : c.getTriggers()) {
+                    if ((t.getMode() != TriggerType.SpellCast && t.getMode() != TriggerType.SpellCastOrCopy
+                            && t.getMode() != TriggerType.SpellAbilityCast)
+                            || !t.zonesCheck(game.getZoneOf(c)) || !t.requirementsCheck(game)
+                            || !t.matchesValidParam("ValidActivatingPlayer", ai)) {
+                        continue;
+                    }
+                    if (castState(t)) {
+                        return true;
+                    }
+                    if (!t.matchesValidParam("ValidCard", host)
+                            || (t.hasParam("ValidSA") && !t.matchesValidParam("ValidSA", cast))) {
+                        continue;
+                    }
+                    final String nth = t.getParam("ActivatorThisTurnCast");
+                    if (nth != null && controller != null) {
+                        final List<Card> done = CardUtil.getThisTurnCast(t.getParamOrDefault("ValidCard", "Card"), c, t,
+                                controller);
+                        final int n = CardLists.filterControlledByAsList(done, ai).size() + 1; // and this cast
+                        if (!forge.util.Expressions.compare(n, nth, Integer.parseInt(nth.substring(2)))) {
+                            continue;
+                        }
+                    }
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // LionsEyeDiamond.castState (38939-38947), a private copy: a trigger reading how a card was cast
+        private static boolean castState(final Trigger t) {
+            for (final String p : new String[] {"ValidCard", "ValidSA", "ValidSAonCard"}) {
+                final String v = t.getParamOrDefault(p, "");
+                if (v.contains("wasCast") || v.contains("CastSa")) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // round 2 (found answering finding 2): an opposing copy trigger that a copy fires, on theirs (magecraft,
+        // "whenever you cast or copy an instant or sorcery spell": Archmage Emeritus draws) or on ours (Curse of Shaken
+        // Faith on us). Every AI opponent copies and we copy, so a trigger matching either side declines; no ordinal is
+        // read (an answer may over-veto). Reads only.
+        static boolean copiesFeedThem(final Player ai, final Card copied) {
+            final Game game = ai.getGame();
+            for (final Card c : game.getCardsIn(Arrays.asList(ZoneType.Battlefield, ZoneType.Command))) {
+                final Player controller = c.getController();
+                if (controller != null && !controller.isOpponentOf(ai)) {
+                    continue;
+                }
+                for (final Trigger t : c.getTriggers()) {
+                    if ((t.getMode() != TriggerType.SpellCopy && t.getMode() != TriggerType.SpellCastOrCopy
+                            && t.getMode() != TriggerType.SpellAbilityCopy)
+                            || !t.zonesCheck(game.getZoneOf(c)) || !t.requirementsCheck(game)
+                            || !t.matchesValidParam("ValidCard", copied)) {
+                        continue;
+                    }
+                    if (t.matchesValidParam("ValidActivatingPlayer", ai)) {
+                        return true;
+                    }
+                    for (final Player opp : ai.getOpponents()) {
+                        if (t.matchesValidParam("ValidActivatingPlayer", opp)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // every land search of ours finds its cards: our copies and, for our own spell, its original (it resolves last,
+        // so our copies add what they find); a count over our own library as the search will read it
+        private static boolean landsToFind(final Player ai, final Shape s, final int ours) {
+            for (final SpellAbility part : s.landSearches) {
+                final int want = ours * literal(part.getParamOrDefault("ChangeNum", "1"));
+                if (CardLists.getValidCards(ai.getCardsIn(ZoneType.Library), part.getParam("ChangeType").split(","),
+                        ai, part.getHostCard(), part).size() < want) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // each of our copies takes at least one card, and our copies add more than the opponents' copies do (gained)
+        private static boolean recursionPays(final Player ai, final SpellAbility top, final Shape s, final int copies) {
+            final Player caster = top.getActivatingPlayer();
+            for (final SpellAbility part : s.recursions) {
+                final int n = part.usesTargeting() ? 1 : literal(part.getParamOrDefault("ChangeNum", "1"));
+                final boolean ourOriginal = ai.equals(caster);
+                final List<Integer> ours = graveyardValues(ai, part, ourOriginal);
+                if (ours.size() < copies) {
+                    return false;
+                }
+                int theirs = 0;
+                for (final Player opp : ai.getOpponents()) {
+                    final boolean theirOriginal = opp.equals(caster);
+                    theirs += gained(graveyardValues(opp, part, theirOriginal), part, theirOriginal, 1, n);
+                }
+                if (gained(ours, part, ourOriginal, copies, n) <= theirs) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // what c copies of the part add to one side, n cards a copy: its best c x n cards; on the original caster's side of
+        // a hidden recursion, the cards after the original's own n (the copies resolve first and the original takes what
+        // they leave, where alone it took the best); a targeted original's own target is already out of the list
+        private static int gained(final List<Integer> sorted, final SpellAbility part, final boolean original,
+                final int c, final int n) {
+            return original && !part.usesTargeting() ? best(sorted, (c + 1) * n) - best(sorted, n) : best(sorted, c * n);
+        }
+
+        private static List<Integer> graveyardValues(final Player p, final SpellAbility part, final boolean original) {
+            final String[] valid = part.usesTargeting() ? part.getTargetRestrictions().getValidTgts()
+                    : part.getParam("ChangeType").split(",");
+            final CardCollection cards = CardLists.getValidCards(p.getCardsIn(ZoneType.Graveyard), valid, p,
+                    part.getHostCard(), part);
+            if (original && part.usesTargeting()) {
+                cards.removeAll(part.getTargets().getTargetCards());
+            }
+            final List<Integer> values = new ArrayList<>();
+            for (final Card c : cards) {
+                values.add(c.isCreature() ? ComputerUtilCard.evaluateCreature(c)
+                        : NONCREATURE_BASE + NONCREATURE_PER_MANA * c.getCMC());
+            }
+            values.sort(Collections.reverseOrder());
+            return values;
+        }
+
+        private static int best(final List<Integer> sorted, final int n) {
+            int sum = 0;
+            for (int i = 0; i < Math.min(n, sorted.size()); i++) {
+                sum += sorted.get(i);
+            }
+            return sum;
+        }
+
+        // upstream's CopySpellAbilityAi.costsSpellsFromHand (238-253) on HonestMana: paying this card must not leave uncast
+        // a spell we could otherwise still cast this turn (our turn: every nonland card in hand but this one, and our
+        // commanders in the command zone at mana value plus tax; another turn: instants and flash cards)
+        private static boolean costsAHandSpell(final Player ai, final SpellAbility root, final int total, final int cost) {
+            final boolean ourTurn = ai.getGame().getPhaseHandler().isPlayerTurn(ai);
+            final List<Integer> costs = new ArrayList<>();
+            for (final Card c : ai.getCardsIn(ZoneType.Hand)) {
+                if (c != root.getHostCard() && !c.isLand() && (ourTurn || c.isInstant() || c.hasKeyword(Keyword.FLASH))) {
+                    costs.add(c.getCMC());
+                }
+            }
+            if (ourTurn) {
+                for (final Card c : ai.getCommanders()) {
+                    if (c.isInZone(ZoneType.Command)) {
+                        costs.add(c.getCMC() + 2 * ai.getCommanderCast(c));
+                    }
+                }
+            }
+            Collections.sort(costs);
+            return affordable(costs, total - cost) < affordable(costs, total);
+        }
+
+        private static int affordable(final List<Integer> sorted, int mana) {
+            int n = 0;
+            for (final int c : sorted) {
+                if (c > mana) {
+                    break;
+                }
+                mana -= c;
+                n++;
+            }
+            return n;
+        }
+
+        // an opposing permanent with a trigger on cards going to a graveyard from the library or from anywhere: their
+        // copy's mill would feed it (conservative: every such trigger). Parameter reads only.
+        private static boolean theirMillPayoff(final Player ai) {
+            for (final Player opp : ai.getOpponents()) {
+                for (final Card c : opp.getCardsIn(ZoneType.Battlefield)) {
+                    for (final Trigger t : c.getTriggers()) {
+                        if ((t.getMode() == TriggerType.ChangesZone || t.getMode() == TriggerType.ChangesZoneAll)
+                                && String.valueOf(t.getParam("Destination")).contains("Graveyard")) {
+                            final String origin = t.getParam("Origin");
+                            if (origin == null || "Any".equals(origin) || origin.contains("Library")) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // every alternative names its controller's own cards (a YouOwn or YouCtrl property)
+        private static boolean ownOnly(final String[] valid) {
+            if (valid == null || valid.length == 0) {
+                return false;
+            }
+            for (final String alt : valid) {
+                final int dot = alt.indexOf('.');
+                boolean own = false;
+                if (dot >= 0) {
+                    for (final String p : alt.substring(dot + 1).split(Pattern.quote("+"))) {
+                        own |= "YouOwn".equals(p) || "YouCtrl".equals(p);
+                    }
+                }
+                if (!own) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static boolean landsOnly(final String changeType) {
+            if (changeType == null || changeType.isEmpty()) {
+                return false;
+            }
+            for (final String alt : changeType.split(",")) {
+                final int dot = alt.indexOf('.');
+                if (!LAND_TYPES.contains(dot < 0 ? alt : alt.substring(0, dot))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static int literal(final String n) {
+            return n != null && !n.isEmpty() && n.chars().allMatch(Character::isDigit) ? Integer.parseInt(n) : -1;
         }
     }
 

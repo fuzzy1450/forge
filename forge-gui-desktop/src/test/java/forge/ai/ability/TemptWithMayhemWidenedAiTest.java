@@ -1,0 +1,387 @@
+package forge.ai.ability;
+
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Random;
+
+import forge.ai.AITest;
+import forge.ai.AiController;
+import forge.ai.AiPlayDecision;
+import forge.ai.LobbyPlayerAi;
+import forge.ai.PlayerControllerAi;
+import forge.ai.SpecialCardAi;
+import forge.game.Game;
+import forge.game.GameObject;
+import forge.game.card.Card;
+import forge.game.phase.PhaseType;
+import forge.game.player.Player;
+import forge.game.spellability.SpellAbility;
+import forge.game.zone.ZoneType;
+import forge.util.MyRandom;
+import org.testng.AssertJUnit;
+import org.testng.annotations.Test;
+
+/**
+ * Tempt with Mayhem (dead-card batch 6, row 20). "Tempting offer -- Choose target instant or sorcery spell. Each
+ * opponent may copy that spell and may choose new targets for the copy they control. You copy that spell once plus an
+ * additional time for each opponent who copied the spell this way." ({1}{R}{R} instant.) Batch 4 (row 29) cast it over
+ * an opponent's untargeted, self-only draw, dig or own-library search of mana value 3 or more
+ * (SpecialCardAi.TemptWithMayhem.consider, routed from CopySpellAbilityAi.chkDrawback). Evan's ruling of 2026-12-21 adds
+ * land searches and recursion from the caster's own graveyard, an opponent's spell and our own alike. Two gates refused
+ * them: with our own spell on top AiController.getSpellAbilityToPlay passed before any chooser ran (no CopySpellAbility
+ * SA in hand: the card's root is RepeatEach), and over an opponent's spell consider's mirror loop refused a targeted, Mill
+ * or graveyard part while WildRicochet's mana-value floor refused a land search below 3. The fix (a hook after Naru
+ * Meha's in getSpellAbilityToPlay, and the widened judgment in TemptWithMayhem) casts it when a copy cannot touch the
+ * other side and our copies add more than the opponents' do: lands our library holds for every search of ours, or
+ * graveyard cards worth more than the ones their copies return, with no opposing payoff of the cast or the copies, the
+ * copy screen passed and the spare mana kept for a hand spell we could still cast. The board: the AI (player 1, Default
+ * profile, Flat MC on) with untapped Mountains (and a Forest where said), a library of ten Forests and ten Runeclaw
+ * Bears and Tempt with Mayhem in hand; the spell on top put on the stack unpaid. Red before the fix:
+ * copiesOurOwnRampantGrowth, copiesOurOwnGrappleAtTheirEndStep, respondsToTheirRampantGrowth and
+ * respondsToTheirRaiseDeadWhenOursIsBetter. Every other case is a guard or a pin, green before the fix and after.
+ */
+public class TemptWithMayhemWidenedAiTest extends AITest {
+
+    private static final String CARD = "Tempt with Mayhem";
+
+    private enum Window { OWN_MAIN1, OPPONENTS_MAIN1, OPPONENTS_END }
+
+    // W2: our own instant or sorcery on top
+
+    @Test
+    public void copiesOurOwnRampantGrowth() {
+        // red before the fix: with our own spell on top and no CopySpellAbility SA in hand, getSpellAbilityToPlay passed
+        // (the return at AiController 3597) before any chooser ran
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        SpellAbility growth = castOntoStack(ai, "Rampant Growth");
+        assertCastsTemptAt(ai, growth);
+    }
+
+    @Test
+    public void copiesOurOwnGrappleAtTheirEndStep() {
+        // red before the fix (the same return): our two copies add a Serra Angel (306) beyond what our original takes,
+        // their copy adds Grizzly Bears (161)
+        Player ai = setup(Window.OPPONENTS_END, 3, 0);
+        graveyard(ai, "Serra Angel", "Serra Angel");
+        graveyard(opponent(ai), "Grizzly Bears");
+        SpellAbility grapple = castOntoStack(ai, "Grapple with the Past");
+        assertCastsTemptAt(ai, grapple);
+    }
+
+    @Test
+    public void keepsTheManaForTheCreatureInHand() {
+        // a guard: copiesOurOwnRampantGrowth's board with Grizzly Bears in hand, castable with our four mana and not
+        // with the one Tempt leaves (costsAHandSpell)
+        Player ai = setup(Window.OWN_MAIN1, 3, 1, "Grizzly Bears");
+        castOntoStack(ai, "Rampant Growth");
+        assertNoTemptCast(ai);
+    }
+
+    @Test
+    public void declinesWhenTheirGraveyardHoldsTheBetterCard() {
+        // a guard: two Memnites in ours, our copies add one (126), against their Serra Angel (306) (recursionPays)
+        Player ai = setup(Window.OPPONENTS_END, 3, 0);
+        graveyard(ai, "Memnite", "Memnite");
+        graveyard(opponent(ai), "Serra Angel");
+        castOntoStack(ai, "Grapple with the Past");
+        assertNoTemptCast(ai);
+    }
+
+    @Test
+    public void declinesWhenTheOriginalWouldTakeOurBestAnyway() {
+        // a guard of the caster-side rule (gained): our original takes the Serra Angel as it would alone, so our copies
+        // add the Memnite (126), against their Grizzly Bears (161); counting the Angel (432) would cast
+        Player ai = setup(Window.OPPONENTS_END, 3, 0);
+        graveyard(ai, "Serra Angel", "Memnite");
+        graveyard(opponent(ai), "Grizzly Bears");
+        castOntoStack(ai, "Grapple with the Past");
+        assertNoTemptCast(ai);
+    }
+
+    @Test
+    public void declinesWithTooFewLandsToFind() {
+        // a guard: two basic lands in our library, where our two copies and our original search for three
+        Player ai = board(Window.OWN_MAIN1, 3, 1, 2, 18, CARD);
+        castOntoStack(ai, "Rampant Growth");
+        assertNoTemptCast(ai);
+    }
+
+    @Test
+    public void declinesOurOwnTwoTargetRecursion() {
+        // a guard of the one-target rule: our Morbid Plunder (TargetMax$ 2) aimed at two creature cards, four more in our
+        // graveyard; a copy of a two-target recursion keeps the original's targets
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        Card first = addCardToZone("Grizzly Bears", ai, ZoneType.Graveyard);
+        Card second = addCardToZone("Grizzly Bears", ai, ZoneType.Graveyard);
+        graveyard(ai, "Serra Angel", "Serra Angel", "Serra Angel", "Serra Angel");
+        castOntoStack(ai, "Morbid Plunder", first, second);
+        assertNoTemptCast(ai);
+    }
+
+    @Test
+    public void declinesOurOwnHarmonize() {
+        // a guard: our own draw spells are not targets (round 2 of the row)
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        castOntoStack(ai, "Harmonize");
+        assertNoTemptCast(ai);
+    }
+
+    @Test
+    public void declinesARampantGrowthMarkedAINoCopy() {
+        // a guard of the copy screen (copyable): copiesOurOwnRampantGrowth's board, the Rampant Growth's card given
+        // SVar AINoCopy
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        SpellAbility growth = castOntoStack(ai, "Rampant Growth");
+        growth.getHostCard().setSVar("AINoCopy", "True");
+        assertNoTemptCast(ai);
+    }
+
+    @Test
+    public void declinesWhenMangaraDrawsThem() {
+        // a guard of castFeedsThem (census deal d87d928cbe7c8): copiesOurOwnGrappleAtTheirEndStep's board with their
+        // Mangara, the Diplomat in play before our Grapple is cast. Grapple is our first spell of the turn, so Mangara does
+        // not trigger on it; Tempt would be our second and draw them a card
+        Player ai = setup(Window.OPPONENTS_END, 3, 0);
+        graveyard(ai, "Serra Angel", "Serra Angel");
+        graveyard(opponent(ai), "Grizzly Bears");
+        addCard("Mangara, the Diplomat", opponent(ai));
+        ai.getGame().getAction().checkStateEffects(true);
+        SpellAbility grapple = castOntoStack(ai, "Grapple with the Past");
+        assertNoTemptCast(ai);
+        AssertJUnit.assertNull("the hook answered with Mangara in play",
+                SpecialCardAi.TemptWithMayhem.responseCast(ai, grapple));
+    }
+
+    // W1: an opponent's instant or sorcery on top
+
+    @Test
+    public void respondsToTheirRampantGrowth() throws ReflectiveOperationException {
+        // red before the fix: CantPlayAi at WildRicochet's mana-value floor (77137)
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        SpellAbility growth = castOntoStack(opponent(ai), "Rampant Growth");
+        SpellAbility tempt = spell(ai);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, tempt));
+        AssertJUnit.assertSame(growth, tempt.getTargets().getFirstTargetedSpell());
+    }
+
+    @Test
+    public void theirLandfallStillDeclines() throws ReflectiveOperationException {
+        // a guard of theirPayoff: respondsToTheirRampantGrowth's board plus their Lotus Cobra
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        addCard("Lotus Cobra", opponent(ai));
+        ai.getGame().getAction().checkStateEffects(true);
+        castOntoStack(opponent(ai), "Rampant Growth");
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, spell(ai)));
+    }
+
+    @Test
+    public void declinesWhenTheirMagecraftDraws() throws ReflectiveOperationException {
+        // a guard of copiesFeedThem: respondsToTheirRampantGrowth's board with their Archmage Emeritus put into play after
+        // their Rampant Growth is on the stack, so it has not triggered on the cast; their copy would draw them a card
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        castOntoStack(opponent(ai), "Rampant Growth");
+        addCard("Archmage Emeritus", opponent(ai));
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, spell(ai)));
+    }
+
+    @Test
+    public void respondsToTheirRaiseDeadWhenOursIsBetter() throws ReflectiveOperationException {
+        // red before the fix: the targeted part refused at consider's mirror loop (77335). Their Raise Dead aims at their
+        // Grizzly Bears, the only card in their graveyard; our two copies take our two Serra Angels (612 against 0: the
+        // original's own target is out of their list)
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        graveyard(ai, "Serra Angel", "Serra Angel");
+        Card bears = addCardToZone("Grizzly Bears", opponent(ai), ZoneType.Graveyard);
+        SpellAbility raise = castOntoStack(opponent(ai), "Raise Dead", bears);
+        SpellAbility tempt = spell(ai);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, tempt));
+        AssertJUnit.assertSame(raise, tempt.getTargets().getFirstTargetedSpell());
+    }
+
+    @Test
+    public void declinesTheirRaiseDeadWhenTheirsIsBetter() throws ReflectiveOperationException {
+        // a guard of recursionPays with an opposing caster: their graveyard holds the target and a Serra Angel, ours two
+        // Memnites (252 against 306)
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        graveyard(ai, "Memnite", "Memnite");
+        Card bears = addCardToZone("Grizzly Bears", opponent(ai), ZoneType.Graveyard);
+        graveyard(opponent(ai), "Serra Angel");
+        castOntoStack(opponent(ai), "Raise Dead", bears);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, spell(ai)));
+    }
+
+    @Test
+    public void declinesTheirRaiseDeadWithOneCardInOurGraveyard() throws ReflectiveOperationException {
+        // a guard: respondsToTheirRaiseDeadWhenOursIsBetter's board with one Serra Angel in ours; each of our two copies
+        // must find a card
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        graveyard(ai, "Serra Angel");
+        Card bears = addCardToZone("Grizzly Bears", opponent(ai), ZoneType.Graveyard);
+        castOntoStack(opponent(ai), "Raise Dead", bears);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, spell(ai)));
+    }
+
+    @Test
+    public void theirHarmonizeTakesBatchFoursPath() throws ReflectiveOperationException {
+        // a guard: a draw spell of mana value 3 or more is batch 4's alone, approved there as before
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        SpellAbility harmonize = castOntoStack(opponent(ai), "Harmonize");
+        SpellAbility tempt = spell(ai);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, tempt));
+        AssertJUnit.assertSame(harmonize, tempt.getTargets().getFirstTargetedSpell());
+    }
+
+    // pins
+
+    @Test
+    public void aWalkOverOurSpellKeepsTheStockRefusal() {
+        // a guard of the OWN_WINDOW condition: a consult of our own spell outside the hook's (a walk, a rollout) keeps
+        // the stock refusal
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        castOntoStack(ai, "Rampant Growth");
+        AssertJUnit.assertNull("the own-spell window is open", SpecialCardAi.TemptWithMayhem.OWN_WINDOW.get());
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, brains(ai).canPlaySa(spell(ai)));
+    }
+
+    @Test
+    public void aClosedOwnWindowDrawsNothing() {
+        // a pin: on keepsTheManaForTheCreatureInHand's board the hook answers null and draws nothing
+        Player ai = setup(Window.OWN_MAIN1, 3, 1, "Grizzly Bears");
+        SpellAbility growth = castOntoStack(ai, "Rampant Growth");
+        long before = MyRandom.callCount();
+        AssertJUnit.assertNull("the hook answered", SpecialCardAi.TemptWithMayhem.responseCast(ai, growth));
+        AssertJUnit.assertEquals("the hook drew", before, MyRandom.callCount());
+    }
+
+    @Test
+    public void aDeckWithoutTheCardIsUntouched() {
+        // a pin: our Divination on top with no Tempt with Mayhem in hand; the hook answers null, draws nothing, and the AI
+        // passes as before
+        Player ai = board(Window.OWN_MAIN1, 3, 1, 10, 10);
+        SpellAbility divination = castOntoStack(ai, "Divination");
+        long before = MyRandom.callCount();
+        AssertJUnit.assertNull("the hook answered", SpecialCardAi.TemptWithMayhem.responseCast(ai, divination));
+        AssertJUnit.assertEquals("the hook drew", before, MyRandom.callCount());
+        MyRandom.setRandom(new Random(0));
+        List<SpellAbility> plays = brains(ai).chooseSpellAbilityToPlay();
+        AssertJUnit.assertTrue("the AI played " + plays, plays == null || plays.isEmpty());
+    }
+
+    // ai: player 1 on the Default profile with Flat MC on, `mountains` untapped Mountains and `forests` untapped
+    // Forests, a library of ten Forests and ten Runeclaw Bears, Tempt with Mayhem (and `others`) in hand, in `window`
+    private Player setup(Window window, int mountains, int forests, String... others) {
+        String[] hand = new String[others.length + 1];
+        hand[0] = CARD;
+        System.arraycopy(others, 0, hand, 1, others.length);
+        return board(window, mountains, forests, 10, 10, hand);
+    }
+
+    // as setup, with a library of `libraryForests` Forests and `libraryBears` Runeclaw Bears and exactly `hand` in hand
+    private Player board(Window window, int mountains, int forests, int libraryForests, int libraryBears,
+            String... hand) {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+        ((LobbyPlayerAi) ai.getLobbyPlayer()).setAiProfile("Default");
+        game.AI_FLAT_MONTE_CARLO = true;
+        game.AI_TIMEOUT = 1000;
+        AssertJUnit.assertTrue("Flat MC is off for the seat", brains(ai).flatMonteCarloActive());
+        addCards("Mountain", mountains, ai);
+        addCards("Forest", forests, ai);
+        for (int i = 0; i < libraryForests; i++) {
+            addCardToZone("Forest", ai, ZoneType.Library);
+        }
+        fillLibrary(ai, libraryBears);
+        for (String name : hand) {
+            addCardToZone(name, ai, ZoneType.Hand);
+        }
+        switch (window) {
+            case OWN_MAIN1:
+                game.getPhaseHandler().devModeSet(PhaseType.MAIN1, ai);
+                break;
+            case OPPONENTS_MAIN1:
+                game.getPhaseHandler().devModeSet(PhaseType.MAIN1, opponent(ai));
+                break;
+            default:
+                game.getPhaseHandler().devModeSet(PhaseType.END_OF_TURN, opponent(ai));
+                break;
+        }
+        game.getAction().checkStateEffects(true);
+        return ai;
+    }
+
+    private static Player opponent(Player ai) {
+        return ai.getGame().getPlayers().get(0);
+    }
+
+    private void graveyard(Player owner, String... names) {
+        for (String name : names) {
+            addCardToZone(name, owner, ZoneType.Graveyard);
+        }
+    }
+
+    // `name` cast by `caster` onto the stack unpaid, aimed at `targets`; answers the stack's top
+    private SpellAbility castOntoStack(Player caster, String name, GameObject... targets) {
+        Game game = caster.getGame();
+        Card card = createCard(name, caster);
+        card.setGameTimestamp(game.getNextTimestamp());
+        game.getStackZone().add(card);
+        SpellAbility spell = card.getFirstSpellAbility();
+        spell.setActivatingPlayer(caster);
+        for (GameObject t : targets) {
+            spell.getTargets().add(t);
+        }
+        game.getStack().add(spell);
+        SpellAbility top = game.getStack().peekAbility();
+        AssertJUnit.assertEquals(caster, top.getActivatingPlayer());
+        AssertJUnit.assertEquals(name, top.getHostCard().getName());
+        return top;
+    }
+
+    // the turn decision's first play is our hand cast of Tempt with Mayhem, aimed at `top`
+    private void assertCastsTemptAt(Player ai, SpellAbility top) {
+        Card tempt = card(ai);
+        MyRandom.setRandom(new Random(0));
+        List<SpellAbility> plays = brains(ai).chooseSpellAbilityToPlay();
+        AssertJUnit.assertNotNull("no play over the spell on top", plays);
+        AssertJUnit.assertFalse("no play over the spell on top", plays.isEmpty());
+        AssertJUnit.assertSame(tempt, plays.get(0).getHostCard());
+        AssertJUnit.assertTrue(plays.get(0).isSpell());
+        AssertJUnit.assertSame(top, plays.get(0).getTargets().getFirstTargetedSpell());
+    }
+
+    // the turn decision casts no Tempt with Mayhem
+    private void assertNoTemptCast(Player ai) {
+        Card tempt = card(ai);
+        MyRandom.setRandom(new Random(0));
+        List<SpellAbility> plays = brains(ai).chooseSpellAbilityToPlay();
+        AssertJUnit.assertTrue("Tempt with Mayhem was cast: " + plays,
+                plays == null || plays.stream().noneMatch(p -> p.getHostCard() == tempt));
+    }
+
+    private static Card card(Player ai) {
+        for (Card c : ai.getCardsIn(ZoneType.Hand)) {
+            if (CARD.equals(c.getName())) {
+                return c;
+            }
+        }
+        AssertJUnit.fail("no " + CARD + " in hand");
+        return null;
+    }
+
+    private static SpellAbility spell(Player ai) {
+        SpellAbility sa = card(ai).getFirstSpellAbility();
+        sa.setActivatingPlayer(ai);
+        return sa;
+    }
+
+    private static AiController brains(Player ai) {
+        return ((PlayerControllerAi) ai.getController()).getAi();
+    }
+
+    private static AiPlayDecision canPlayAndPayFor(Player ai, SpellAbility sa) throws ReflectiveOperationException {
+        // the regular-cast entry the playable list uses (private): canPlayFromHost, then canPlayAndPayForFace
+        Method m = AiController.class.getDeclaredMethod("canPlayAndPayFor", SpellAbility.class);
+        m.setAccessible(true);
+        return (AiPlayDecision) m.invoke(brains(ai), sa);
+    }
+}

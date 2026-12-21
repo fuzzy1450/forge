@@ -3584,6 +3584,25 @@ public class AiController {
                 return naru;
             }
         }
+        // Dead-card batch 6, row 20: Tempt with Mayhem over our own instant or sorcery on top (a land search, or a
+        // recursion from our own graveyard). Below, with no CopySpellAbility SA in hand, the AI passes before any chooser
+        // runs: the card's root is RepeatEach, which getFirstCopySASpell never names. responseCast reads only (the top's
+        // shape, then a hand scan by paper name: inert for every deck without the card) and answers null unless the
+        // whole judgment passes; the consult it opens is marked, so TemptWithMayhem.consider's own-spell branch answers
+        // there alone, and every other consult of our own spell keeps the stock refusal.
+        if (topOwnedByAI && !mustRespond) {
+            final SpellAbility tempt = SpecialCardAi.TemptWithMayhem.responseCast(player, top);
+            if (tempt != null && !castFailedThisPhase(tempt.getHostCard())) {
+                SpecialCardAi.TemptWithMayhem.OWN_WINDOW.set(tempt);
+                try {
+                    if (playDecision(tempt) == AiPlayDecision.WillPlay) {
+                        return tempt;
+                    }
+                } finally {
+                    SpecialCardAi.TemptWithMayhem.OWN_WINDOW.remove();
+                }
+            }
+        }
         // the response is for the evoked creature, not another one of it (#13091): whichever of its triggers is on top
         final Set<String> evokedOnStack = evokedCardNamesOnStack();
         if (topOwnedByAI) {
