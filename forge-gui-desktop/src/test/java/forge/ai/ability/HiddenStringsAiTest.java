@@ -14,11 +14,14 @@ import forge.ai.PlayerControllerAi;
 import forge.ai.SpecialCardAi;
 import forge.ai.simulation.GameCopier;
 import forge.game.Game;
+import forge.game.ability.AbilityUtils;
 import forge.game.card.Card;
+import forge.game.card.CounterEnumType;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.player.PlayerController;
 import forge.game.spellability.SpellAbility;
+import forge.game.staticability.StaticAbilityAttackRestrict;
 import forge.game.zone.ZoneType;
 import forge.util.MyRandom;
 import org.testng.AssertJUnit;
@@ -44,6 +47,9 @@ import org.testng.annotations.Test;
  * refusesAFullHand (readmitsWithOneFreeHandSlot), sortsLastOutsideItsWindow and aStaleMarkIsDropped, which assert the
  * fix's own answer. The rest are green before and after. The stock answers are printed in the messages of the red
  * cases.
+ * Part 7F (an attack that may not be declared): red before it are refusesATapUnderAnAttackCap,
+ * refusesATapUnderTheirOwnAttackCap, refusesATapThatStartsAnAttackCap, refusesACreatureThatMayNotAttackAlone,
+ * refusesBesideACreatureThatMayOnlyAttackAlone and refusesATapBeforeASkippedCombat.
  */
 public class HiddenStringsAiTest extends AITest {
 
@@ -311,6 +317,82 @@ public class HiddenStringsAiTest extends AITest {
         assertRefused("a tap through Ward", ai);
     }
 
+    // ---- part 7F: red before that commit, green after ----
+
+    @Test
+    public void refusesATapUnderAnAttackCap() throws ReflectiveOperationException {
+        // our two Bears (4) at 4 life; their one Bear's chump block stops 2, and their tapped Silent Arbiter (no blocker,
+        // no card we tap) lets one creature attack each combat
+        Player ai = setup();
+        tapBoard(ai, 2, 2, 1, 4);
+        addCard("Silent Arbiter", opponent(ai)).setTapped(true);
+        atMainOne(ai);
+        assertRefused("a tap under Silent Arbiter", ai);
+    }
+
+    @Test
+    public void refusesATapUnderTheirOwnAttackCap() throws ReflectiveOperationException {
+        // three Bears (6) at 6 life against two blockers; Crawlspace lets two creatures attack them
+        Player ai = setup();
+        tapBoard(ai, 2, 3, 2, 6);
+        addCard("Crawlspace", opponent(ai));
+        atMainOne(ai);
+        assertRefused("a tap under Crawlspace", ai);
+    }
+
+    @Test
+    public void refusesATapThatStartsAnAttackCap() throws ReflectiveOperationException {
+        // our two Bears (4) at 4 life; their one blocker is Mirri, Weatherlight Duelist (3/2): while she is tapped, one
+        // creature may attack them each combat
+        Player ai = setup();
+        tapBoard(ai, 2, 2, 0, 4);
+        Card mirri = addCard("Mirri, Weatherlight Duelist", opponent(ai));
+        atMainOne(ai);
+        AssertJUnit.assertNull("setup: a cap before the tap",
+                StaticAbilityAttackRestrict.attackRestrictNum(opponent(ai)));
+        mirri.setTapped(true);
+        AssertJUnit.assertEquals("setup: the cap of a tapped Mirri", Integer.valueOf(1),
+                StaticAbilityAttackRestrict.attackRestrictNum(opponent(ai)));
+        mirri.setTapped(false);
+        assertRefused("a tap of Mirri", ai);
+    }
+
+    @Test
+    public void refusesACreatureThatMayNotAttackAlone() throws ReflectiveOperationException {
+        // our only creature is Mogg Flunkies (3/3, can't attack alone) at 3 life
+        Player ai = setup();
+        tapBoard(ai, 2, 0, 1, 3);
+        addCard("Mogg Flunkies", ai).setSickness(false);
+        atMainOne(ai);
+        assertRefused("Mogg Flunkies alone", ai);
+    }
+
+    @Test
+    public void refusesBesideACreatureThatMayOnlyAttackAlone() throws ReflectiveOperationException {
+        // a Bear (2) and Master of Cruelties (1, can only attack alone) at 2 life; their Bear's chump block stops 2
+        Player ai = setup();
+        tapBoard(ai, 2, 1, 1, 2);
+        addCard("Master of Cruelties", ai).setSickness(false);
+        atMainOne(ai);
+        assertRefused("a Bear beside Master of Cruelties", ai);
+    }
+
+    @Test
+    public void refusesATapBeforeASkippedCombat() throws ReflectiveOperationException {
+        // Board T after their Moment of Silence resolved on us in our Main 1: we skip our next combat phase this turn
+        Player ai = setup();
+        tapBoard(ai, 2, 2, 2, 4);
+        Card silence = addCardToZone("Moment of Silence", opponent(ai), ZoneType.Hand);
+        atMainOne(ai);
+        SpellAbility skip = silence.getFirstSpellAbility();
+        skip.setActivatingPlayer(opponent(ai));
+        skip.getTargets().add(ai);
+        AbilityUtils.resolve(skip);
+        AssertJUnit.assertTrue("setup: our combat is not skipped",
+                ai.getGame().getReplacementHandler().wouldPhaseBeSkipped(ai, PhaseType.COMBAT_BEGIN));
+        assertRefused("a tap before a skipped combat", ai);
+    }
+
     // ---- guards, green before and after (but for the positive controls named in the class comment) ----
 
     @Test
@@ -329,6 +411,60 @@ public class HiddenStringsAiTest extends AITest {
         tapBoard(bears, 4, 2, 1, 4);
         atMainOne(bears);
         AssertJUnit.assertTrue("not readmitted with a lone blocker without Ward", readmit(bears, spell(bears, CARD)));
+    }
+
+    @Test
+    public void tapsForALoneAttackerUnderAnAttackCap() throws ReflectiveOperationException {
+        // our Craw Wurm (6) at 6 life against their untapped Silent Arbiter (1/5): one attacker is all we have and all
+        // the cap allows
+        Player ai = setup();
+        tapBoard(ai, 2, 0, 0, 6);
+        addCard("Craw Wurm", ai).setSickness(false);
+        Card arbiter = addCard("Silent Arbiter", opponent(ai));
+        atMainOne(ai);
+        SpellAbility sa = spell(ai, CARD);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, sa));
+        AssertJUnit.assertSame("targets " + targets(sa), arbiter, sa.getTargets().getFirstTargetedCard());
+    }
+
+    @Test
+    public void tapsForTwoAttackersUnderACapOfTwo() throws ReflectiveOperationException {
+        // our two Bears (4) at 4 life against their Bear and Veteran Armorer (2/2, a static ability that is no attack cap)
+        // under their Crawlspace: two attackers, and two may attack
+        Player ai = setup();
+        List<Card> theirs = tapBoard(ai, 2, 2, 1, 4);
+        Card armorer = addCard("Veteran Armorer", opponent(ai));
+        addCard("Crawlspace", opponent(ai));
+        atMainOne(ai);
+        SpellAbility sa = spell(ai, CARD);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, sa));
+        assertTargetsAre(sa, List.of(theirs.get(0), armorer));
+    }
+
+    @Test
+    public void tapsBesideACreatureThatMayNotAttackAlone() throws ReflectiveOperationException {
+        // a Bear (2) and Mogg Flunkies (3) at 5 life against two Bears: the Bear attacks with the Flunkies
+        Player ai = setup();
+        List<Card> theirs = tapBoard(ai, 2, 1, 2, 5);
+        addCard("Mogg Flunkies", ai).setSickness(false);
+        atMainOne(ai);
+        SpellAbility sa = spell(ai, CARD);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, sa));
+        assertTargetsAre(sa, theirs);
+    }
+
+    @Test
+    public void tapsDespiteAPlaneswalkersOwnCap() throws ReflectiveOperationException {
+        // Board T with their The Eternal Wanderer: one creature may attack her each combat, any number may attack them
+        Player ai = setup();
+        List<Card> theirs = tapBoard(ai, 2, 2, 2, 4);
+        Card wanderer = addCard("The Eternal Wanderer", opponent(ai));
+        wanderer.setCounters(CounterEnumType.LOYALTY, 5);
+        atMainOne(ai);
+        AssertJUnit.assertTrue("setup: The Eternal Wanderer left play", wanderer.isInPlay());
+        SpellAbility sa = spell(ai, CARD);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, sa));
+        assertTargetsAre(sa, theirs);
     }
 
     @Test

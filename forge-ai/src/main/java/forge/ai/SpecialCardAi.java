@@ -42,6 +42,7 @@ import forge.game.GameType;
 import forge.game.ability.AbilityUtils;
 import forge.game.ability.ApiType;
 import forge.game.card.*;
+import forge.game.combat.AttackRestriction;
 import forge.game.combat.Combat;
 import forge.game.combat.CombatLki;
 import forge.game.combat.CombatUtil;
@@ -95,6 +96,7 @@ import forge.util.FileSection;
 import forge.util.IterableUtil;
 import forge.util.MyRandom;
 import forge.util.TextUtil;
+import forge.util.collect.FCollectionView;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.util.*;
@@ -55346,6 +55348,9 @@ public class SpecialCardAi {
                 if (!CombatUtil.canAttack(c, opp) || CombatUtil.getAttackCost(game, c, opp) != null) {
                     continue; // tapped, sick, unable, or taxed to attack (Open into Wonder's rule)
                 }
+                if (!ComputerUtilCombat.canAttackNextTurn(c, opp)) {
+                    return null; // it could attack, but our combat is skipped, or it must attack another (Gideon Jura)
+                }
                 final int d = ComputerUtilCombat.damageIfUnblocked(c, opp, null, true);
                 if (d > 0) {
                     attackers.add(c);
@@ -55369,6 +55374,9 @@ public class SpecialCardAi {
             if (total - stopped >= opp.getLife()) {
                 return null; // the attack kills through their blocks: no card needed
             }
+            if (!mayAttackTogether(ai, opp, attackers, blockers)) {
+                return null; // the sum sends them all at once, and so does the stock attack
+            }
             final Card first = blockers.get(0);
             if (first.hasKeyword(Keyword.WARD) || !sa.canTarget(first)) {
                 return null;
@@ -55379,6 +55387,25 @@ public class SpecialCardAi {
             }
             final Card other = ownSecond(ai, second, first);
             return other == null ? null : new Card[] { first, other };
+        }
+
+        // whether all of them may attack opp in one declaration once the cards in tapping are tapped: their number within
+        // every attack cap (Silent Arbiter, Crawlspace; Mirri, Weatherlight Duelist's starts when she is tapped) and no
+        // creature's own rule broken (Master of Cruelties attacks only alone, Mogg Flunkies never alone). The engine's
+        // own tests (AttackConstraints.countViolations); a cap on attacking a planeswalker alone does not count. Reads only
+        private static boolean mayAttackTogether(final Player ai, final Player opp, final CardCollection attackers,
+                final CardCollection tapping) {
+            final FCollectionView<GameEntity> defenders = CombatUtil.getAllPossibleDefenders(ai);
+            final Map<Card, GameEntity> attack = new HashMap<>();
+            for (final Card c : attackers) {
+                attack.put(c, opp);
+            }
+            return GlobalAttackRestrictions.getGlobalRestrictions(ai, defenders).isLegal(attack)
+                    && attackers.allMatch(c -> new AttackRestriction(c, defenders).canAttack(opp, attack))
+                    && !tapping.anyMatch(b -> b.getStaticAbilities().anyMatch(
+                            st -> st.checkMode(StaticAbilityMode.AttackRestrict)
+                                    && StaticAbilityAttackRestrict.attackRestrict(st, opp)
+                                    && StaticAbilityAttackRestrict.maxAttackers(st) < attackers.size()));
         }
 
         // a Fog they can use without our seeing a card: on their battlefield (Kami of False Hope) or castable from
