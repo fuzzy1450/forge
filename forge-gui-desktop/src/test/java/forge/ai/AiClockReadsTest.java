@@ -48,6 +48,9 @@ public class AiClockReadsTest {
      * each inert in a harness game for the reason on the line above it. A file that is not here reads nothing.
      */
     static final Map<String, Integer> ALLOWED = Map.of(
+            // the limit on choosing the creatures that stay home: three quarters of what the thread's limit has left,
+            // which is decades, or no limit at all, in a harness game and in its rollouts, so it never expires
+            "forge/ai/AiAttackController.java", 1,
             // the AI eval thread's wait: GameRunner gives every game no AI timeout, so its deadline is decades away
             "forge/ai/AiController.java", 1,
             // the GUI's actions sweep: only a human seat's controller runs it, and a harness game seats none

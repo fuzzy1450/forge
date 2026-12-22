@@ -880,7 +880,6 @@ public class ChangeZoneAi extends SpellAbilityAi {
         final String sourceName = ComputerUtilAbility.getAbilitySourceName(sa);
         final String aiLogic = sa.getParamOrDefault("AILogic", "");
         List<ZoneType> origin = null;
-        final Player opponent = AiAttackController.choosePreferredDefenderPlayer(ai);
         boolean activateForCost = ComputerUtil.activateForCost(sa, ai);
 
         if (sa.hasParam("Origin")) {
@@ -916,6 +915,7 @@ public class ChangeZoneAi extends SpellAbilityAi {
         final TargetRestrictions tgt = sa.getTargetRestrictions();
         if (tgt != null && tgt.canTgtPlayer()) {
             sa.resetTargets();
+            final Player opponent = AiAttackController.choosePreferredDefenderPlayer(ai);
             boolean isCurse = sa.isCurse();
             if (isCurse && sa.canTarget(opponent)) {
                 sa.getTargets().add(opponent);
@@ -1072,8 +1072,8 @@ public class ChangeZoneAi extends SpellAbilityAi {
         // if putting cards from hand to library and parent is drawing cards
         // make sure this will actually do something:
         final TargetRestrictions tgt = sa.getTargetRestrictions();
-        final Player opp = AiAttackController.choosePreferredDefenderPlayer(aiPlayer);
         if (tgt != null && tgt.canTgtPlayer() && !sa.getTargets().isTargetingAnyPlayer()) { // a player already chosen (the naming spells) stays
+            final Player opp = AiAttackController.choosePreferredDefenderPlayer(aiPlayer);
             boolean isCurse = sa.isCurse();
             if (isCurse && sa.canTarget(opp)) {
                 sa.getTargets().add(opp);

@@ -25,10 +25,10 @@ public class RepeatAi extends SpellAbilityAi {
         if (pact != null) {
             return new AiAbilityDecision(pact ? 100 : 0, pact ? AiPlayDecision.WillPlay : AiPlayDecision.CantPlayAi);
         }
-        final Player opp = AiAttackController.choosePreferredDefenderPlayer(ai);
         String logic = sa.getParamOrDefault("AILogic", "");
 
         if (sa.usesTargeting()) {
+            final Player opp = AiAttackController.choosePreferredDefenderPlayer(ai);
             if (!sa.canTarget(opp)) {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             }

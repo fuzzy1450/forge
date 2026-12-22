@@ -53,7 +53,6 @@ public class DigUntilAi extends SpellAbilityAi {
         }
 
         Player libraryOwner = ai;
-        Player opp = AiAttackController.choosePreferredDefenderPlayer(ai);
 
         if ("DontMillSelf".equals(logic)) {
             // A card that digs for specific things and puts everything revealed before it into graveyard
@@ -87,6 +86,7 @@ public class DigUntilAi extends SpellAbilityAi {
         }
 
         if (sa.usesTargeting()) {
+            final Player opp = AiAttackController.choosePreferredDefenderPlayer(ai);
             sa.resetTargets();
             if (!sa.canTarget(opp)) {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);

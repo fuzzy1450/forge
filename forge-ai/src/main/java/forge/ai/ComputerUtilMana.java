@@ -460,7 +460,7 @@ public class ComputerUtilMana {
         } else if (sa.hasParam("AIManaPref")) {
             manaSourceType = sa.getParam("AIManaPref");
         }
-        if (manaSourceType != "") {
+        if (!"".equals(manaSourceType)) {
             List<SpellAbility> filteredList = Lists.newArrayList(maList);
             switch (manaSourceType) {
                 case "Snow":
