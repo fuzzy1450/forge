@@ -30,7 +30,9 @@ import org.testng.annotations.Test;
  * fix. Red before the fix: the three blinks and the waiting cycle. Guards, green before and after: our stolen creature,
  * our creature waiting in a delayed return, Living Death below the blink, a cheap creature, our own turn, the exile-cast
  * window of batch 2, the decline's draws, the cycle outside the window, batch 4's end-step cycle (part 48A) and a return
- * whose card left exile. The seat plays the Default profile under Flat MC, as the stored games do.
+ * whose card left exile. Guards too, but for their positive controls, red before the fix: the two vetoes beside a blink
+ * worth answering (our stolen creature's blink, our own creature spell cast from exile). The seat plays the Default
+ * profile under Flat MC, as the stored games do.
  */
 public class DontBlinkReturnsAiTest extends AITest {
 
@@ -227,6 +229,60 @@ public class DontBlinkReturnsAiTest extends AITest {
         declines(ai);
     }
 
+    @Test
+    public void declinesTheirBlinkOfOursBesideTheirWorthyBlink() {
+        // a guard of the owner's veto (Returns.note): test 4's blink of our stolen Serra Angel, and above it their
+        // blink of a Serra Angel of their own. The second is worth answering, so nothing but the veto refuses; on test
+        // 4's board no return is worthy, and the cast is refused without the veto too
+        Player ai = setup();
+        Player opp = opponent(ai);
+        Game game = ai.getGame();
+        Card ours = createCard(ANGEL, ai);
+        ours.setGameTimestamp(game.getNextTimestamp());
+        ours.setController(opp, game.getNextTimestamp());
+        opp.getZone(ZoneType.Battlefield).add(ours);
+        AssertJUnit.assertSame(opp, ours.getController());
+        AssertJUnit.assertSame(ai, ours.getOwner());
+        castOntoStack(opp, "Momentary Blink", ours);
+        Card theirs = addCard(ANGEL, opp);
+        castOntoStack(opp, "Momentary Blink", theirs);
+        AssertJUnit.assertEquals(2, game.getStack().size());
+        declines(ai);
+
+        // the positive control, red before the fix: a second Serra Angel of theirs in our Angel's place, and the cast
+        // answers the same two blinks
+        Player twin = setup();
+        Player twinOpp = opponent(twin);
+        castOntoStack(twinOpp, "Momentary Blink", addCard(ANGEL, twinOpp));
+        castOntoStack(twinOpp, "Momentary Blink", addCard(ANGEL, twinOpp));
+        AssertJUnit.assertEquals(2, twin.getGame().getStack().size());
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, brains(twin).canPlaySa(cast(twin)));
+    }
+
+    @Test
+    public void declinesWhileOurExileCastCreatureIsOnTheStack() {
+        // a guard of the scan's own veto (Returns.scan): test 1's board with our Serra Angel, cast from exile, on the
+        // stack below the blink; the effect would shuffle it too. hasWorthyExileCast holds the same veto, but consider
+        // asks it only when no return is worthy
+        Player ai = setup();
+        Player opp = opponent(ai);
+        Card theirs = addCard(ANGEL, opp);
+        creatureSpellOnStack(ai, ZoneType.Exile);
+        castOntoStack(opp, "Momentary Blink", theirs);
+        AssertJUnit.assertEquals(2, ai.getGame().getStack().size());
+        declines(ai);
+
+        // the positive control, red before the fix: our Serra Angel cast from hand is out of the effect's reach, and
+        // the cast answers the blink above it
+        Player twin = setup();
+        Player twinOpp = opponent(twin);
+        Card twinTheirs = addCard(ANGEL, twinOpp);
+        creatureSpellOnStack(twin, ZoneType.Hand);
+        castOntoStack(twinOpp, "Momentary Blink", twinTheirs);
+        AssertJUnit.assertEquals(2, twin.getGame().getStack().size());
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, brains(twin).canPlaySa(cast(twin)));
+    }
+
     // ai: player 1 on the Default profile with Flat MC on, two untapped Islands and Don't Blink in hand, ten cards in
     // each library, in the opponent's (player 0's) Main 1
     private Player setup() {
@@ -273,7 +329,7 @@ public class DontBlinkReturnsAiTest extends AITest {
         return spell;
     }
 
-    // their Serra Angel spell on the stack, cast from `from`: castSA and castFrom set as a cast sets them
+    // `caster`'s Serra Angel spell on the stack, cast from `from`: castSA and castFrom set as a cast sets them
     private void creatureSpellOnStack(Player caster, ZoneType from) {
         SpellAbility spell = castOntoStack(caster, ANGEL, null);
         AssertJUnit.assertEquals(ApiType.PermanentCreature, spell.getApi());
