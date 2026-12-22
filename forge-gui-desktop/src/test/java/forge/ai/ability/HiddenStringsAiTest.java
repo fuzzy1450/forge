@@ -636,9 +636,9 @@ public class HiddenStringsAiTest extends AITest {
     @Test
     public void aStaleMarkIsDropped() {
         // Board U: consider approves (the positive control, red against the shell) and no chkDrawback follows, as when
-        // willPayCosts refuses after checkApiLogic (SpellAbilityAi.java:110-113); with Gaea's Cradle untapped (7 now, 8
-        // after: one extra activation) the next consider refuses and the sub's mark is gone. After one approval the mark
-        // is taken once. Kills a consider without its first JUDGED.remove()
+        // willPayCosts refuses after checkApiLogic in SpellAbilityAi.canPlayWithoutRestrict; with Gaea's Cradle untapped
+        // (7 now, 8 after: one extra activation) the next consider refuses and the sub's mark is gone. After one approval
+        // the mark is taken once. Kills a consider without its first JUDGED.remove()
         Player ai = setup();
         boardU(ai);
         atMainOne(ai);

@@ -18844,8 +18844,9 @@ public class SpecialCardAi {
     // cycling is the Draw API and stays with DrawAi)
     // EffectAi's no-AILogic fallthrough refused it every time. Reached from
     // EffectAi.checkApiLogic's name gate after the randomReturn roll (the card is unhinted, so
-    // the stock engine drew that roll before refusing); every check here is RNG-free, so a
-    // decline draws exactly what the stock path drew. Worth casting only against an opponent's
+    // the stock engine drew that roll before refusing) and, since batch 6, row 14, from
+    // DontBlinkCycling.heldForCast, which rolls nothing; every check here is RNG-free, so a
+    // decline draws exactly what the stock path drew. Worth casting against an opponent's
     // creature SPELL that was cast from exile (Nathan Drake's attack trigger, Hostage Taker,
     // cascade, discover, suspend, foretell, plot, Etali): the replacement's own
     // Creature.wasCastFromExile test (castFrom Exile and a castSA) on a stack item that is not a
@@ -18854,9 +18855,19 @@ public class SpecialCardAi {
     // shuffles it back. Declines whenever a creature spell of our own cast from exile is
     // anywhere on the stack (it would be shuffled too), and always on our own turn: the effect is
     // symmetric, and our own exile plays (Rassilon, Ensnared by the Mara) and Death in Heaven's
-    // chapter III return land on our turn. Blinks are not answered: their returns are read from
-    // sub-ability chains and delayed triggers, and "until leaves" exiles (Fiend Hunter, Hostage
-    // Taker) return our own creatures. Affordability last and only in the window, because an
+    // chapter III return land on our turn. Since dead-card batch 6, row 14 (round 2), blinks are
+    // answered too: Returns below reads the stack's returns from exile (a blink's two halves in one
+    // chain, a delayed or standalone return already on the stack, Fiend Hunter's leave trigger). A
+    // creature of ours in one of them (or one that would come back to us), any card of ours that a
+    // waiting delayed return remembers, or a return it cannot name vetoes. Not read, among others, so no veto even
+    // for ours: a return written Origin$ All (Cloudshift; Thassa, Deep-Dwelling; Conjurer's Closet),
+    // a delayed return not yet set up (Flickerwisp's trigger on the stack), a waiting one that
+    // remembers its card on the spell instead of on the trigger (Turn to Mist), and the end of an
+    // "until leaves" exile (Hostage Taker), which puts nothing on the stack. A permanent blinked in
+    // one chain is judged as it stands now, not as the card that comes back: a crewed Vehicle or an
+    // animated land of theirs can count as worthy although it returns as no creature, and a flipped
+    // planeswalker of ours, which returns as a creature, does not veto. Affordability last and only
+    // in the window, because an
     // approval goes on into canPayCost's mana-reservation rolls, which the stock refusal never
     // reached: the printed cost of the SA being cast against G2 (HonestMana, held sources
     // skipped, restrictions read on this sa), in total and in blue, never
@@ -18927,13 +18938,15 @@ public class SpecialCardAi {
 
         // What the stack, and the delayed returns waiting, would put onto the battlefield from exile (the replacement's
         // Origin$ Exile half). worthy: an opponent's nontoken creature returning under an opponent's control that evaluates
-        // at least MIN_VALUE. harmsUs: a card we own, one that would enter under our control, a return the scan cannot name
+        // at least MIN_VALUE. harmsUs: a nontoken creature we own or would control, a return the scan cannot name
         // (a hidden ChangeZone, a ChangeZoneAll from exile, a Remembered set an earlier part of the chain fills at
-        // resolution, an unreadable item), our own creature spell cast from exile anywhere on the stack, or a card of ours
-        // in any pending delayed return from exile, whatever turn it is set for (conservative: a return set for a later turn
-        // is outside the effect's turn, and its veto only withholds a cast). Each named card is read as it is now
-        // (Game.getCardState), so a remembered object counts only while the card is where the item moves it from. Reads
-        // only: parameters, targets, AbilityUtils.getDefinedCards, the delayed-trigger list, getCardState, evaluateCreature.
+        // resolution, an exile half moving its host unnamed, an unreadable item), our own creature spell cast from exile
+        // anywhere on the stack, or a card of ours that a pending delayed return from exile remembers, whatever turn it is
+        // set for (conservative: a return set for a later turn is outside the effect's turn, and its veto only withholds a
+        // cast). Each card an item on the stack names is read as it is now (Game.getCardState), so a remembered object
+        // counts only while the card is where the item moves it from; the cards a waiting delayed return remembers are not
+        // looked up, so ours vetoes wherever it is. Reads only: parameters, targets, AbilityUtils.getDefinedCards, the
+        // delayed-trigger list, getCardState, evaluateCreature.
         static final class Returns {
             boolean worthy, harmsUs;
 
@@ -19024,7 +19037,8 @@ public class SpecialCardAi {
                 }
             }
 
-            // a part's cards: its targets, else its Defined cards; null when it chooses at resolution
+            // a part's cards: its targets, else its Defined cards; null when it has neither: it chooses at resolution, or
+            // moves its host unnamed (Flickering Spirit; Ajani, Nacatl Pariah), which this scan does not judge (a veto)
             private static Iterable<Card> cardsOf(final SpellAbility part) {
                 if (part.usesTargeting()) {
                     return part.getTargets().getTargetCards();
@@ -19053,8 +19067,8 @@ public class SpecialCardAi {
 
     // Don't Blink, Cycling {2} (dead-card batch 4, row 48, part 48A). DrawAi.willPayCosts refused the self-discard
     // at every consult (ComputerUtil.isWorseThanDraw approves a 2-mana nonland card only at <= 1 land), so the
-    // card sat in hand in 386 of 390 held games: its cast (DontBlink above, batch 2 row 119, neither called nor
-    // edited here) answers only an opponent's creature spell cast from exile, a rare window the AI is
+    // card sat in hand in 386 of 390 held games: its cast (DontBlink above, batch 2 row 119) then answered only an
+    // opponent's creature spell cast from exile (batch 6 row 14 adds returns from exile), a rare window the AI is
     // nearly always tapped out for. Cycle it where it is a blank and the mana is free: the end step of the
     // opponent's turn right before ours (that turn's windows are over, and the mana untaps in our untap step;
     // in a pod only the opponent right before us), on an empty stack, with no opposing creature card waiting in
@@ -19098,9 +19112,11 @@ public class SpecialCardAi {
         // stack (DontBlink.consider approves: RNG-free), where the card is the answer. Census deal d92b51622682a T27: the
         // rollouts took the cycle's card over shuffling away a Goblin Electromancer cast from exile. Asked by
         // AiController.isLegalDiscovery for the cycle the heuristics refused; cycles' key (the root cycling ability of the
-        // paper card in its owner's hand). Reads only, and reads no activating player: DontBlink.consider judges for ai from
-        // the stack and the cast's printed cost, so the answer is the same whoever last stamped the cast (the engine's own
-        // list stamps it ai, Card.getAllPossibleAbilities 7909-7914).
+        // paper card in its owner's hand). Its only write is HonestMana's setActivatingPlayer on our mana abilities, and it
+        // reads no activating player of the cast: DontBlink.consider judges for ai from the stack and the cast's printed
+        // cost, so the answer is the same whoever last stamped the cast (the engine's own list stamps it ai, the last step
+        // of Card.getAllPossibleAbilities). Whether that cast is legal or taxed is not asked: under their Teferi, Time
+        // Raveler the cycle waits, while the worthy item is on the stack, for a cast that cannot be made.
         public static boolean heldForCast(final Player ai, final SpellAbility sa) {
             if (sa instanceof AbilitySub || !sa.isCycling()) {
                 return false;
@@ -54917,7 +54933,7 @@ public class SpecialCardAi {
     // 57, 58, 59, 60, 61, 63, 68, 69, 71, 73, 75, 76, 79, 80, 82, 83 and 84 and the extension's
     // rows 93, 101 and 111 and batch 4's rows 23, 51, 65, 15, 16, 28, 47, 58, 74, 53, 19, 40, 46, 24,
     // 25, 31, 30, 42, 49, 52, 66, 67, 20, 21, 35, 50, 34, 41, 45, 55, 56 and 12 and batch 5's rows 14, 19, 39, 18, 1,
-    // 13, 29, 40, 46, 5, 36, 28, 26, 53 and 16 and batch 6's rows 6, 8, 19, 22, 30, 35, 27 and 18, keepOff for batch
+    // 13, 29, 40, 46, 5, 36, 28, 26, 53 and 16 and batch 6's rows 6, 8, 19, 22, 30, 35, 27, 18 and 7, keepOff for batch
     // 2's row 68 (Trench Gorger; batch 3's row 68 is Sunbird Standard, a readmit).
     // A case must draw no random number and hold nothing, so that its false is exactly the old
     // filter.
@@ -55215,8 +55231,10 @@ public class SpecialCardAi {
     // our own main phase, an empty stack, real mana for {1}{U} (G1).
     // - TAP, our Main 1 in a duel: one or two untapped creatures of theirs can block our attack, its unblocked damage
     //   reaches their life while their chump blocks on our biggest attackers would stop it, we can win and they can
-    //   lose, no Fog they can use (doAssault's own sources), no Ward on a blocker: tap both (or tap the one and untap
-    //   our best tapped mana source). The stock attack (AiAttackController.doAssault) then swings for the kill.
+    //   lose, no Fog they can use (doAssault's sources less the revealed cards of their hand), no Ward on a blocker, and
+    //   the whole attack may be declared (no skipped combat, no creature that must attack something else; then
+    //   mayAttackTogether: caps on attackers, creatures that attack only alone or never alone): tap both (or tap the one
+    //   and untap our best tapped mana source). The stock attack (AiAttackController.doAssault) then swings for the kill.
     // - UNTAP, either main phase: our two tapped permanents whose untap makes the most mana (untapWorth: Dramatic
     //   Reversal's worth rule for a tapped source, a private copy, a pain sub excluded), when what they give back over
     //   the cost buys MIN_EXTRA_ACTIVATIONS or more extra activations of a card sink of ours (isCardSink: Thrasios,
@@ -55228,9 +55246,10 @@ public class SpecialCardAi {
     // window, Breath of Fury's idiom: the card goes first), TapOrUntapAi.checkApiLogic's name gate (consider: both
     // targets) and TapOrUntapAi.chkDrawback (takeJudged, the identity mark consider sets on the same thread). At
     // resolution PlayerControllerAi.chooseBinary's default taps an opponent's permanent and untaps our own.
-    // Reads only, draws nothing: CombatUtil, damageIfUnblocked's withoutAbilities form, HonestMana (G2), G1, test-mode
-    // calculateManaCost, zone scans. Writes: the targets, the mark, the memo, setActivatingPlayer on our own mana
-    // abilities (G2's) and on a sink (stamped and restored, ringUsable's B4-4 idiom).
+    // Reads only, draws nothing: CombatUtil, canAttackNextTurn, the engine's attack restrictions (mayAttackTogether),
+    // damageIfUnblocked's withoutAbilities form, HonestMana (G2), G1, test-mode calculateManaCost, zone scans. Writes:
+    // the targets, the mark, the memo, setActivatingPlayer on our own mana abilities (G2's) and on a sink (stamped and
+    // restored, ringUsable's B4-4 idiom).
     public static class HiddenStrings {
         public static final String NAME = "Hidden Strings";
         static final int MIN_EXTRA_ACTIVATIONS = 2; // the card spent comes back, and one more
@@ -55409,9 +55428,9 @@ public class SpecialCardAi {
         }
 
         // a Fog they can use without our seeing a card: on their battlefield (Kami of False Hope) or castable from
-        // another zone (Moment's Peace's flashback), doAssault's own sources (ComputerUtil.hasAFogEffect with
-        // checkingOther, AiAttackController.java:1109) without its cost test, which test-pays the opponent's cost.
-        // Reads only
+        // another zone (Moment's Peace's flashback): the sources of AiAttackController.doAssault's own test
+        // (ComputerUtil.hasAFogEffect with checkingOther) less the revealed cards of their hand, and without its
+        // filters, the last of which test-pays the opponent's cost. Reads only
         static boolean hasFog(final Player opp) {
             final CardCollection all = new CardCollection(opp.getCardsIn(ZoneType.Battlefield));
             all.addAll(opp.getCardsActivatableInExternalZones(true));
@@ -55559,7 +55578,7 @@ public class SpecialCardAi {
             return draws;
         }
 
-        // DramaticReversal.untapMana (SpecialCardAi.java:19588-19641), a private copy (B3-4: predicates of accepted
+        // DramaticReversal.untapMana, a private copy (B3-4: predicates of accepted
         // cards are not shared). Two more skips: an ability with a sub-ability (Ancient Tomb's 2 damage), and one with an
         // extra spending restriction
         static int untapWorth(final Player ai, final Card src, final int[] colours) {
@@ -77830,6 +77849,10 @@ public class SpecialCardAi {
     }
 
     // Tempt with Mayhem (dead-card batch 4, row 29)
+    // Since batch 6, row 20, the list below is batch 4's path alone. Our own spell, and what widerKind takes of an
+    // opponent's (a land search under mana value 3, a recursion, a self-mill chain), get the widened judgment (widened,
+    // OWN_WINDOW below). An opponent's chain of those kinds that shape turns down (null) falls to the list, which
+    // refuses it too.
     // "Tempting offer -- Choose target instant or sorcery spell. Each opponent may copy that spell and may choose
     // new targets for the copy they control. You copy that spell once plus an additional time for each opponent
     // who copied the spell this way. You may choose new targets for the copies you control." ({1}{R}{R}
@@ -78059,9 +78082,10 @@ public class SpecialCardAi {
 
         // dead-card batch 6, row 20 (Evan 2026-12-21: "other useful targets besides a card advantage spell. ie ramp
         // spells, recursion spells, etc."): a land search, or a recursion from its caster's own graveyard (a self-mill
-        // part allowed); an opponent's below batch 4's mana-value floor, ours at any mana value; a copy never touches the
-        // other side. OWN_WINDOW marks AiController's own-spell consult (the game thread; the walk runs on its own
-        // "Game AI Eval" thread, AiController 5108, and never sees it): consider answers our own spell there alone.
+        // part allowed); an opponent's plain land search only below batch 4's mana-value floor, the rest at any mana value;
+        // a copy never touches the other side. OWN_WINDOW marks AiController's own-spell consult (the game thread; the walk
+        // runs on its own "Game AI Eval" thread, made in AiController.chooseSpellAbilitiesToPlayFromList, and never sees
+        // it): consider answers our own spell there alone.
         public static final ThreadLocal<SpellAbility> OWN_WINDOW = new ThreadLocal<>();
         private static final EnumSet<ApiType> WIDE_ROOT = EnumSet.of(ApiType.Draw, ApiType.Dig, ApiType.ChangeZone, ApiType.Mill);
         private static final EnumSet<ApiType> WIDE_SUB = EnumSet.of(ApiType.Draw, ApiType.Dig, ApiType.ChangeZone,
@@ -78172,7 +78196,7 @@ public class SpecialCardAi {
                         }
                         if (part.usesTargeting()) {
                             // one target: a copy of a two-target recursion keeps the original's targets
-                            // (CopyTargets.awayFromTheOthers moves single-target copies only, CopyTargets.java:71)
+                            // (CopyTargets.awayFromTheOthers moves single-target copies only)
                             if (part.getTargetRestrictions().getMaxTargets(part.getHostCard(), part) != 1
                                     || !ownOnly(part.getTargetRestrictions().getValidTgts())) {
                                 return null;
@@ -78271,7 +78295,7 @@ public class SpecialCardAi {
             return !costsAHandSpell(ai, root, mana.total(), cost.getConvertedManaCost());
         }
 
-        // WildRicochet.consider's copy screen (77136-77157), which the widened kinds never reach, a private copy: a spell
+        // WildRicochet.consider's copy screen, which the widened kinds never reach, a private copy: a spell
         // that can't be copied, the AINoCopy and AI:RemoveDeck hints, an X in its cost (WildRicochet: a copy's X resets to
         // 0 when re-targeted), and a part or SVar reading the mana spent (not copied). Its mana-value floor and api
         // whitelist are the shape's business here. Reads only.
@@ -78311,10 +78335,10 @@ public class SpecialCardAi {
         // round 2 (the skeptic's finding 2): an opposing cast trigger that this cast of ours fires (Mangara, the Diplomat
         // on our second spell of a turn, census deal d87d928cbe7c8; Rhystic Study; Esper Sentinel on our first noncreature
         // spell; Kambal): the cast itself pays the opponents, which the value floors never count. LionsEyeDiamond.fires's
-        // match read as an answer (38903-38937), a private copy: the mode, the zone, the requirements and
+        // match read as an answer, a private copy plus SpellAbilityCast: the mode, the zone, the requirements and
         // ValidActivatingPlayer; a test of how a card was cast is undecidable before the cast and declines; then ValidCard
-        // and ValidSA; then ActivatorThisTurnCast against our casts this turn plus this one (TriggerSpellAbilityCastOrCopy
-        // 86-96 counts them so). A card with no controller counts as theirs. Reads only.
+        // and ValidSA; then ActivatorThisTurnCast against our casts this turn plus this one (as
+        // TriggerSpellAbilityCastOrCopy.performTest counts them). A card with no controller counts as theirs. Reads only.
         static boolean castFeedsThem(final Player ai, final SpellAbility cast) {
             final Game game = ai.getGame();
             final Card host = cast.getHostCard();
@@ -78352,7 +78376,7 @@ public class SpecialCardAi {
             return false;
         }
 
-        // LionsEyeDiamond.castState (38939-38947), a private copy: a trigger reading how a card was cast
+        // LionsEyeDiamond.castState, a private copy: a trigger reading how a card was cast
         private static boolean castState(final Trigger t) {
             for (final String p : new String[] {"ValidCard", "ValidSA", "ValidSAonCard"}) {
                 final String v = t.getParamOrDefault(p, "");
@@ -78462,7 +78486,7 @@ public class SpecialCardAi {
             return sum;
         }
 
-        // upstream's CopySpellAbilityAi.costsSpellsFromHand (238-253) on HonestMana: paying this card must not leave uncast
+        // upstream's CopySpellAbilityAi.costsSpellsFromHand on HonestMana: paying this card must not leave uncast
         // a spell we could otherwise still cast this turn (our turn: every nonland card in hand but this one, and our
         // commanders in the command zone at mana value plus tax; another turn: instants and flash cards)
         private static boolean costsAHandSpell(final Player ai, final SpellAbility root, final int total, final int cost) {

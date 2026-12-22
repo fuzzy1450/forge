@@ -56,7 +56,7 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
     @Test
     public void copiesOurOwnRampantGrowth() {
         // red before the fix: with our own spell on top and no CopySpellAbility SA in hand, getSpellAbilityToPlay passed
-        // (the return at AiController 3597) before any chooser ran
+        // (its return where getFirstCopySASpell finds none) before any chooser ran
         Player ai = setup(Window.OWN_MAIN1, 3, 1);
         SpellAbility growth = castOntoStack(ai, "Rampant Growth");
         assertCastsTemptAt(ai, growth);
@@ -265,7 +265,7 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
 
     @Test
     public void respondsToTheirRampantGrowth() throws ReflectiveOperationException {
-        // red before the fix: CantPlayAi at WildRicochet's mana-value floor (77137)
+        // red before the fix: CantPlayAi at WildRicochet's mana-value floor
         Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
         SpellAbility growth = castOntoStack(opponent(ai), "Rampant Growth");
         SpellAbility tempt = spell(ai);
@@ -295,7 +295,7 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
 
     @Test
     public void respondsToTheirRaiseDeadWhenOursIsBetter() throws ReflectiveOperationException {
-        // red before the fix: the targeted part refused at consider's mirror loop (77335). Their Raise Dead aims at their
+        // red before the fix: the targeted part refused at consider's mirror loop. Their Raise Dead aims at their
         // Grizzly Bears, the only card in their graveyard; our two copies take our two Serra Angels (612 against 0: the
         // original's own target is out of their list)
         Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);

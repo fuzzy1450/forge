@@ -3681,7 +3681,7 @@ public class AiController {
             // cast window. Both answer false for every card no row names: the filter as it was.
             // Under Flat MC a hinted card stays whatever its row answers, but the row is asked first all the same,
             // as with Flat MC off: a row's memo for the walk's sort is set here (ComputerUtilAbility's
-            // getSpellAbilityPriority: Breath of Fury, Cleansing Beam, Cruel Entertainment).
+            // getSpellAbilityPriority: Breath of Fury, Cleansing Beam, Cruel Entertainment, Hidden Strings).
             if (spellAbility.isLandAbility()) {
                 return true;
             }
