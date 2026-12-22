@@ -78104,6 +78104,13 @@ public class SpecialCardAi {
                     }
                 }
                 if (api == ApiType.ChangeZone) {
+                    // a condition is read for each copy's own controller as it resolves (SpellAbilityCondition), and
+                    // nothing here reads it for us: Gift of Estates finds nothing for a player who is not behind on lands
+                    for (final String key : part.getMapParams().keySet()) {
+                        if (key.startsWith("Condition")) {
+                            return null;
+                        }
+                    }
                     final String origin = part.getParam("Origin");
                     final String destination = part.getParam("Destination");
                     if ("Library".equals(origin)) {
@@ -78145,6 +78152,18 @@ public class SpecialCardAi {
                             }
                         } else if (!part.hasParam("ChangeType") || !ownOnly(part.getParam("ChangeType").split(","))
                                 || literal(part.getParamOrDefault("ChangeNum", "1")) < 1) {
+                            return null;
+                        }
+                        // an X in the filter is counted for each copy's own controller (Squirming Emergence: the
+                        // permanent cards in that player's graveyard); graveyardValues counts it for the caster alone
+                        final String filter = part.getParam(part.usesTargeting() ? "ValidTgts" : "ChangeType");
+                        if (filter == null || filter.contains("cmcLEX")) {
+                            return null;
+                        }
+                        // one recursion part a chain: a copy with several aimed parts is never moved off the original's
+                        // targets (CopyTargets.targetingPart), two hidden parts take from one graveyard (Blood for
+                        // Bones), and recursionPays values each part alone
+                        if (!s.recursions.isEmpty()) {
                             return null;
                         }
                         s.recursions.add(part);

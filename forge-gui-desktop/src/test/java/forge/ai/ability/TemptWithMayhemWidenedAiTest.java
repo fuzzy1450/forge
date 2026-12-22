@@ -40,6 +40,8 @@ import org.testng.annotations.Test;
  * copiesOurOwnRampantGrowth, copiesOurOwnGrappleAtTheirEndStep, respondsToTheirRampantGrowth,
  * respondsToTheirRaiseDeadWhenOursIsBetter and the positive controls of keepsTheManaForOurCommander and
  * declinesWhenOurMillsWouldReachTheLibraryMargin. Every other case is a guard or a pin, green before the fix and after.
+ * Part 20F (the wave check's three refusals): red before it are declinesOurOwnTwoPartRecursion,
+ * declinesOurOwnBloodForBones, declinesTheirGiftOfEstates and declinesTheirSquirmingEmergence.
  */
 public class TemptWithMayhemWidenedAiTest extends AITest {
 
@@ -188,6 +190,75 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
                 SpecialCardAi.TemptWithMayhem.responseCast(ai, grapple));
     }
 
+    @Test
+    public void declinesOurOwnTwoPartRecursion() {
+        // red before part 20F (a second recursion part): our Badlands Revival returns a creature card to the battlefield
+        // and a permanent card to our hand, its first part aimed at our Grizzly Bears, its second unaimed, four Serra
+        // Angels beside the Bears. CopyTargets moves no copy of a chain with two aimed parts, so our copies go for the
+        // same cards, where recursionPays counted a different card for each (612 against 0)
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        Card bears = addCardToZone("Grizzly Bears", ai, ZoneType.Graveyard);
+        graveyard(ai, "Serra Angel", "Serra Angel", "Serra Angel", "Serra Angel");
+        SpellAbility revival = castOntoStack(ai, "Badlands Revival", bears);
+        assertNoTemptCast(ai);
+        AssertJUnit.assertNull("the hook answered over two aimed recursion parts",
+                SpecialCardAi.TemptWithMayhem.responseCast(ai, revival));
+    }
+
+    @Test
+    public void declinesOurOwnBloodForBones() {
+        // red before part 20F (the same refusal): our Blood for Bones returns a creature card to the battlefield, then
+        // another to our hand, both hidden. The original alone returns the only two creature cards of our graveyard, so
+        // our copies add nothing, where gained counted the second card for them in each part (161 against 0)
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        graveyard(ai, "Serra Angel", "Grizzly Bears");
+        SpellAbility blood = castOntoStack(ai, "Blood for Bones");
+        assertNoTemptCast(ai);
+        AssertJUnit.assertNull("the hook answered over two hidden recursion parts",
+                SpecialCardAi.TemptWithMayhem.responseCast(ai, blood));
+    }
+
+    @Test
+    public void declinesARecursionFromAnyGraveyard() {
+        // a guard of ownOnly: our Disturbing Plot returns a creature card from any graveyard, aimed at our Grizzly
+        // Bears, two Serra Angels beside them (612 against 0); a copy of it could take a card of the other side's
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        Card bears = addCardToZone("Grizzly Bears", ai, ZoneType.Graveyard);
+        graveyard(ai, "Serra Angel", "Serra Angel");
+        SpellAbility plot = castOntoStack(ai, "Disturbing Plot", bears);
+        assertNoTemptCast(ai);
+        AssertJUnit.assertNull("the hook answered over a recursion from any graveyard",
+                SpecialCardAi.TemptWithMayhem.responseCast(ai, plot));
+    }
+
+    @Test
+    public void declinesWhenTheirUndeadAlchemistWatches() {
+        // a guard of theirMillPayoff: copiesOurOwnGrappleAtTheirEndStep's board with their Undead Alchemist in play
+        // before our Grapple is cast. Each creature card our copies mill would be exiled and make them a 2/2 Zombie
+        Player ai = setup(Window.OPPONENTS_END, 3, 0);
+        graveyard(ai, "Serra Angel", "Serra Angel");
+        graveyard(opponent(ai), "Grizzly Bears");
+        addCard("Undead Alchemist", opponent(ai));
+        ai.getGame().getAction().checkStateEffects(true);
+        SpellAbility grapple = castOntoStack(ai, "Grapple with the Past");
+        assertNoTemptCast(ai);
+        AssertJUnit.assertNull("the hook answered with Undead Alchemist in play",
+                SpecialCardAi.TemptWithMayhem.responseCast(ai, grapple));
+    }
+
+    @Test
+    public void declinesWhenTheirObNixilisPunishesSearches() {
+        // a guard of searchPunished: copiesOurOwnRampantGrowth's board with their Ob Nixilis, Unshackled in play before
+        // our Rampant Growth is cast. Each search of our library costs us a creature and 10 life
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        addCard("Ob Nixilis, Unshackled", opponent(ai));
+        ai.getGame().getAction().checkStateEffects(true);
+        SpellAbility growth = castOntoStack(ai, "Rampant Growth");
+        assertNoTemptCast(ai);
+        AssertJUnit.assertNull("the hook answered with Ob Nixilis in play",
+                SpecialCardAi.TemptWithMayhem.responseCast(ai, growth));
+    }
+
     // W1: an opponent's instant or sorcery on top
 
     @Test
@@ -265,6 +336,34 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
         SpellAbility tempt = spell(ai);
         AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, tempt));
         AssertJUnit.assertSame(harmonize, tempt.getTargets().getFirstTargetedSpell());
+    }
+
+    @Test
+    public void declinesTheirGiftOfEstates() throws ReflectiveOperationException {
+        // red before part 20F (a conditional search): their Gift of Estates finds up to three Plains cards if an opponent
+        // of its controller controls more lands. They control none and we control three, so the condition is true for
+        // them and false for our two copies, which would find nothing; our library's eight Plains cards passed
+        // landsToFind
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        for (int i = 0; i < 8; i++) {
+            addCardToZone("Plains", ai, ZoneType.Library);
+        }
+        castOntoStack(opponent(ai), "Gift of Estates");
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, spell(ai)));
+    }
+
+    @Test
+    public void declinesTheirSquirmingEmergence() throws ReflectiveOperationException {
+        // red before part 20F (an X in the filter): their Squirming Emergence returns a nonland permanent card with mana
+        // value at most the number of permanent cards in its controller's graveyard, five in theirs and two in ours.
+        // Neither of our Serra Angels (mana value 5) is a legal target for a copy of ours, where graveyardValues counted
+        // X for the caster on every side (612 against 0)
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        graveyard(ai, "Serra Angel", "Serra Angel");
+        Card bears = addCardToZone("Grizzly Bears", opponent(ai), ZoneType.Graveyard);
+        graveyard(opponent(ai), "Forest", "Forest", "Forest", "Forest");
+        castOntoStack(opponent(ai), "Squirming Emergence", bears);
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, spell(ai)));
     }
 
     // pins
