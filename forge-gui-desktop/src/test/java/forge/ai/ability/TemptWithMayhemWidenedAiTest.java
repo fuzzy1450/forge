@@ -37,8 +37,9 @@ import org.testng.annotations.Test;
  * copy screen passed and the spare mana kept for a hand spell we could still cast. The board: the AI (player 1, Default
  * profile, Flat MC on) with untapped Mountains (and a Forest where said), a library of ten Forests and ten Runeclaw
  * Bears and Tempt with Mayhem in hand; the spell on top put on the stack unpaid. Red before the fix:
- * copiesOurOwnRampantGrowth, copiesOurOwnGrappleAtTheirEndStep, respondsToTheirRampantGrowth and
- * respondsToTheirRaiseDeadWhenOursIsBetter. Every other case is a guard or a pin, green before the fix and after.
+ * copiesOurOwnRampantGrowth, copiesOurOwnGrappleAtTheirEndStep, respondsToTheirRampantGrowth,
+ * respondsToTheirRaiseDeadWhenOursIsBetter and the positive controls of keepsTheManaForOurCommander and
+ * declinesWhenOurMillsWouldReachTheLibraryMargin. Every other case is a guard or a pin, green before the fix and after.
  */
 public class TemptWithMayhemWidenedAiTest extends AITest {
 
@@ -78,6 +79,22 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
     }
 
     @Test
+    public void keepsTheManaForOurCommander() {
+        // a guard: copiesOurOwnRampantGrowth's board with our commander, Krenko, Mob Boss ({2}{R}{R}), in the command
+        // zone, castable with our four mana and not with the one Tempt leaves (costsAHandSpell's commanders)
+        Player ai = setup(Window.OWN_MAIN1, 3, 1);
+        commander(ai);
+        castOntoStack(ai, "Rampant Growth");
+        assertNoTemptCast(ai);
+
+        // the positive control, red before the fix: cast once before, he costs six with the tax, out of reach with or
+        // without Tempt
+        Player taxed = setup(Window.OWN_MAIN1, 3, 1);
+        taxed.incCommanderCast(commander(taxed));
+        assertCastsTemptAt(taxed, castOntoStack(taxed, "Rampant Growth"));
+    }
+
+    @Test
     public void declinesWhenTheirGraveyardHoldsTheBetterCard() {
         // a guard: two Memnites in ours, our copies add one (126), against their Serra Angel (306) (recursionPays)
         Player ai = setup(Window.OPPONENTS_END, 3, 0);
@@ -104,6 +121,25 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
         Player ai = board(Window.OWN_MAIN1, 3, 1, 2, 18, CARD);
         castOntoStack(ai, "Rampant Growth");
         assertNoTemptCast(ai);
+    }
+
+    @Test
+    public void declinesWhenOurMillsWouldReachTheLibraryMargin() {
+        // a guard of the library floor's mills: copiesOurOwnGrappleAtTheirEndStep's board with twelve cards in our
+        // library. Our two copies and our original mill three each, and 9 is not under 12 - LIBRARY_MARGIN (3)
+        Player ai = board(Window.OPPONENTS_END, 3, 0, 6, 6, CARD);
+        graveyard(ai, "Serra Angel", "Serra Angel");
+        graveyard(opponent(ai), "Grizzly Bears");
+        SpellAbility grapple = castOntoStack(ai, "Grapple with the Past");
+        assertNoTemptCast(ai);
+        AssertJUnit.assertNull("the hook answered with our library at the margin",
+                SpecialCardAi.TemptWithMayhem.responseCast(ai, grapple));
+
+        // the positive control, red before the fix: one card more in our library, and 9 is under 13 - 3
+        Player above = board(Window.OPPONENTS_END, 3, 0, 6, 7, CARD);
+        graveyard(above, "Serra Angel", "Serra Angel");
+        graveyard(opponent(above), "Grizzly Bears");
+        assertCastsTemptAt(above, castOntoStack(above, "Grapple with the Past"));
     }
 
     @Test
@@ -317,6 +353,13 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
         for (String name : names) {
             addCardToZone(name, owner, ZoneType.Graveyard);
         }
+    }
+
+    // Krenko, Mob Boss (mana value 4) in our command zone, our commander
+    private Card commander(Player ai) {
+        Card krenko = addCardToZone("Krenko, Mob Boss", ai, ZoneType.Command);
+        ai.addCommander(krenko);
+        return krenko;
     }
 
     // `name` cast by `caster` onto the stack unpaid, aimed at `targets`; answers the stack's top
