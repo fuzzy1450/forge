@@ -749,6 +749,14 @@ public class ComputerUtilAbility {
                 if (sa.isSpell() && SpecialCardAi.CruelEntertainment.NAME.equals(source.getName())) {
                     p += SpecialCardAi.CruelEntertainment.sortBonus(ai, sa);
                 }
+                // Hidden Strings (dead-card batch 6, row 7) keeps its hint (-10 above) for every other reader. Inside its
+                // own window (RemoveDeckFilter.readmit's memo for this hand SA, set on the game thread just before this
+                // sort) +10 restores its cost and +30 puts it ahead of every other spell: its taps win the attack after
+                // it, its untaps pay for the spells after it (SpecialCardAi.HiddenStrings). O(1) and fixed for the whole
+                // sort: the comparator stays transitive.
+                if (sa.isSpell() && SpecialCardAi.HiddenStrings.NAME.equals(source.getName())) {
+                    p += SpecialCardAi.HiddenStrings.sortBonus(ai, sa);
+                }
                 // try to use it before it's gone
                 if (source.isInPlay() && source.hasSVar("EndOfTurnLeavePlay")) {
                     p += 1;

@@ -55144,6 +55144,8 @@ public class SpecialCardAi {
                     return NomadsEnKor.readmit(ai, sa);
                 case RoarOfChallenge.NAME:               // batch 6, row 18
                     return RoarOfChallenge.readmit(ai, sa);
+                case HiddenStrings.NAME:                 // batch 6, row 7 (second round)
+                    return HiddenStrings.readmit(ai, sa);
                 default:
                     return false;
             }
@@ -55196,6 +55198,409 @@ public class SpecialCardAi {
             if (host == null) {
                 return null;
             }
+            final forge.card.CardRules rules = host.getRules();
+            return rules == null ? null : rules.getName();
+        }
+    }
+
+    // Hidden Strings (dead-card batch 6, row 7, second round; Temur Pittsburgh July 2026 Champion 840a1b68)
+    // "You may tap or untap target permanent, then you may tap or untap another target permanent." {1}{U} sorcery,
+    // Cipher, AI:RemoveDeck:All (upstream's hint, kept). Under Flat MC the hint made it a play for the rollouts alone
+    // (AiController.isFlatMcOnlyPlay) that discovery never offers (playKind OTHER), and the stock TapOrUntapAi aims
+    // both targets at opposing permanents. Evan, 2026-12-21: "it can untap any two permanents which is very strong.
+    // or tap any two permanents, as a versatile bonus." The heuristics' first approved play is kept unless a rollout
+    // beats it by FLAT_MC_HEURISTIC_BONUS, so each window is sure of its gain on its own. Both: the owner's hand cast,
+    // our own main phase, an empty stack, real mana for {1}{U} (G1).
+    // - TAP, our Main 1 in a duel: one or two untapped creatures of theirs can block our attack, its unblocked damage
+    //   reaches their life while their chump blocks on our biggest attackers would stop it, we can win and they can
+    //   lose, no Fog they can use (doAssault's own sources), no Ward on a blocker: tap both (or tap the one and untap
+    //   our best tapped mana source). The stock attack (AiAttackController.doAssault) then swings for the kill.
+    // - UNTAP, either main phase: our two tapped permanents whose untap makes the most mana (untapWorth: Dramatic
+    //   Reversal's worth rule for a tapped source, a private copy, a pain sub excluded), when what they give back over
+    //   the cost buys MIN_EXTRA_ACTIVATIONS or more extra activations of a card sink of ours (isCardSink: Thrasios,
+    //   whose activation is a card drawn or a land put onto the battlefield tapped), the library holds more than the
+    //   activations the mana buys plus DrawAi's margin, the hand has a free slot, and blue is left to us after the
+    //   cast (two blue now, or a source given back makes blue). Our main-phase activations are discovered plays the
+    //   rollouts choose; on the opponent's turn ScryAi approves them (at their end step without a roll).
+    // Routes: RemoveDeckFilter.readmit (the window and the sort's memo), ComputerUtilAbility's sort bonus (+40 in the
+    // window, Breath of Fury's idiom: the card goes first), TapOrUntapAi.checkApiLogic's name gate (consider: both
+    // targets) and TapOrUntapAi.chkDrawback (takeJudged, the identity mark consider sets on the same thread). At
+    // resolution PlayerControllerAi.chooseBinary's default taps an opponent's permanent and untaps our own.
+    // Reads only, draws nothing: CombatUtil, damageIfUnblocked's withoutAbilities form, HonestMana (G2), G1, test-mode
+    // calculateManaCost, zone scans. Writes: the targets, the mark, the memo, setActivatingPlayer on our own mana
+    // abilities (G2's) and on a sink (stamped and restored, ringUsable's B4-4 idiom).
+    public static class HiddenStrings {
+        public static final String NAME = "Hidden Strings";
+        static final int MIN_EXTRA_ACTIVATIONS = 2; // the card spent comes back, and one more
+        static final int LIBRARY_MARGIN = 3;        // DrawAi's own guard (numCards >= library - 3), OwnLibraryFloor.MARGIN's
+        static final int MAX_BLOCKERS = 2;          // a target each
+        static final int SORT_WINDOW = 10;          // undoes the hint's -10 inside the window
+        static final int SORT_FIRST = 30;           // ahead of every other spell: the taps win now, the untaps pay for the rest
+        private static final ThreadLocal<SpellAbility> JUDGED = new ThreadLocal<>();
+        private static final ThreadLocal<java.lang.ref.WeakReference<SpellAbility>> WINDOW = new ThreadLocal<>();
+
+        // word for word from 064e6aae6b9
+        public static boolean isOwnHandCast(final Player ai, final SpellAbility sa) {
+            final Card host = sa.getHostCard();
+            return host != null && sa.isSpell() && !sa.isCastFromPlayEffect() && NAME.equals(paperName(host))
+                    && host.isInZone(ZoneType.Hand) && ai.equals(host.getOwner());
+        }
+
+        // RemoveDeckFilter.readmit's case: the window. The candidate filter asks it on the game thread just before the
+        // walk's sort, which reads the memo (sortBonus); readmittedNow asks it again on the evaluation thread, where
+        // only predictSpellToCastInMain2's sort reads that thread's memo (it returns permanent spells only). Only our
+        // hand cast touches the memo
+        public static boolean readmit(final Player ai, final SpellAbility sa) {
+            if (!isOwnHandCast(ai, sa)) {
+                return false;
+            }
+            WINDOW.remove();
+            if (!inWindow(ai) || !CommanderCastCeiling.affordable(ai, sa) || pick(ai, sa) == null) {
+                return false;
+            }
+            WINDOW.set(new java.lang.ref.WeakReference<>(sa));
+            return true;
+        }
+
+        // ComputerUtilAbility.getSpellAbilityPriority's bonus: O(1) checks and the memo, fixed for the whole sort
+        public static int sortBonus(final Player ai, final SpellAbility sa) {
+            if (!isOwnHandCast(ai, sa) || !inWindow(ai)) {
+                return 0;
+            }
+            final java.lang.ref.WeakReference<SpellAbility> r = WINDOW.get();
+            return r != null && r.get() == sa ? SORT_WINDOW + SORT_FIRST : 0;
+        }
+
+        // TapOrUntapAi.checkApiLogic's name gate (it has matched isOwnHandCast): word for word from 064e6aae6b9
+        public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
+            JUDGED.remove();
+            sa.resetTargets();
+            final SpellAbility second = sa.getSubAbility();
+            if (second != null) {
+                second.resetTargets();
+            }
+            if (!inWindow(ai)) {
+                return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+            }
+            if (!CommanderCastCeiling.affordable(ai, sa)) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
+            }
+            final Card[] two = pick(ai, sa);
+            if (two == null || second == null || second.getApi() != ApiType.TapOrUntap) {
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            }
+            if (!sa.canTarget(two[0])) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            sa.getTargets().add(two[0]);
+            if (!second.canTarget(two[1])) {
+                sa.resetTargets();
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            second.getTargets().add(two[1]);
+            JUDGED.set(second);
+            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+        }
+
+        // word for word from 064e6aae6b9: consumed by TapOrUntapAi.chkDrawback in the same canPlayWithSubs chain; a
+        // mark that a later refusal of that chain leaves (willPayCosts, checkConditions) is cleared by the next consider
+        public static boolean takeJudged(final SpellAbility sub) {
+            if (sub == null || JUDGED.get() != sub) {
+                return false;
+            }
+            JUDGED.remove();
+            return true;
+        }
+
+        // word for word from 064e6aae6b9
+        static boolean inWindow(final Player ai) {
+            final Game game = ai.getGame();
+            final PhaseHandler ph = game.getPhaseHandler();
+            return ph.isPlayerTurn(ai) && ph.getPhase() != null && ph.getPhase().isMain() && game.getStack().isEmpty();
+        }
+
+        // the two targets, or null: the taps that let our attack kill, else the untaps that buy the extra activations
+        static Card[] pick(final Player ai, final SpellAbility sa) {
+            final SpellAbility second = sa.getSubAbility();
+            if (second == null) {
+                return null;
+            }
+            final Card[] taps = tapTargets(ai, sa, second);
+            return taps != null ? taps : untapTargets(ai, sa, second);
+        }
+
+        // TAP: their one or two possible blockers, when our attack kills only once they are tapped
+        static Card[] tapTargets(final Player ai, final SpellAbility sa, final SpellAbility second) {
+            final Game game = ai.getGame();
+            if (!game.getPhaseHandler().is(PhaseType.MAIN1, ai) || ai.getOpponents().size() != 1 || ai.cantWin()) {
+                return null;
+            }
+            final Player opp = ai.getOpponents().get(0);
+            if (!opp.canLoseLife() || opp.cantLoseForZeroOrLessLife() || hasFog(opp)) {
+                return null;
+            }
+            final CardCollection attackers = new CardCollection();
+            final List<Integer> damage = new ArrayList<>();
+            int total = 0;
+            for (final Card c : ai.getCreaturesInPlay()) {
+                if (!CombatUtil.canAttack(c, opp) || CombatUtil.getAttackCost(game, c, opp) != null) {
+                    continue; // tapped, sick, unable, or taxed to attack (Open into Wonder's rule)
+                }
+                final int d = ComputerUtilCombat.damageIfUnblocked(c, opp, null, true);
+                if (d > 0) {
+                    attackers.add(c);
+                    damage.add(d);
+                    total += d;
+                }
+            }
+            if (attackers.isEmpty() || total < opp.getLife()) {
+                return null;
+            }
+            final CardCollection blockers = CardLists.filter(opp.getCreaturesInPlay(),
+                    CardPredicates.UNTAPPED.and(CardPredicates.possibleBlockerForAtLeastOne(attackers)));
+            if (blockers.isEmpty() || blockers.size() > MAX_BLOCKERS) {
+                return null;
+            }
+            damage.sort(Comparator.reverseOrder());
+            int stopped = 0;
+            for (int i = 0; i < blockers.size() && i < damage.size(); i++) {
+                stopped += damage.get(i); // each blocker chumps one of our biggest attackers (doAssault's model)
+            }
+            if (total - stopped >= opp.getLife()) {
+                return null; // the attack kills through their blocks: no card needed
+            }
+            final Card first = blockers.get(0);
+            if (first.hasKeyword(Keyword.WARD) || !sa.canTarget(first)) {
+                return null;
+            }
+            if (blockers.size() == 2) {
+                final Card other = blockers.get(1);
+                return other.hasKeyword(Keyword.WARD) || !second.canTarget(other) ? null : new Card[] { first, other };
+            }
+            final Card other = ownSecond(ai, second, first);
+            return other == null ? null : new Card[] { first, other };
+        }
+
+        // a Fog they can use without our seeing a card: on their battlefield (Kami of False Hope) or castable from
+        // another zone (Moment's Peace's flashback), doAssault's own sources (ComputerUtil.hasAFogEffect with
+        // checkingOther, AiAttackController.java:1109) without its cost test, which test-pays the opponent's cost.
+        // Reads only
+        static boolean hasFog(final Player opp) {
+            final CardCollection all = new CardCollection(opp.getCardsIn(ZoneType.Battlefield));
+            all.addAll(opp.getCardsActivatableInExternalZones(true));
+            for (final Card c : all) {
+                for (final SpellAbility ab : c.getSpellAbilities()) {
+                    if (ab.getApi() == ApiType.Fog) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // the second target beside a lone blocker or a lone source: our best tapped mana source other than first,
+        // else any other permanent of ours the sub can target (untapping an untapped one changes nothing)
+        static Card ownSecond(final Player ai, final SpellAbility second, final Card first) {
+            Card best = null;
+            int worth = 0;
+            Card any = null;
+            for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+                if (c == first || !ai.equals(c.getController()) || !second.canTarget(c)) {
+                    continue;
+                }
+                if (any == null) {
+                    any = c;
+                }
+                if (c.isTapped()) {
+                    final int m = untapWorth(ai, c, new int[MagicColor.WUBRG.length]);
+                    if (m > worth) {
+                        best = c;
+                        worth = m;
+                    }
+                }
+            }
+            return best != null ? best : any;
+        }
+
+        // UNTAP: our two tapped permanents whose untap makes the most mana, when what they give back over the cost
+        // buys MIN_EXTRA_ACTIVATIONS or more extra activations of a card sink of ours
+        static Card[] untapTargets(final Player ai, final SpellAbility sa, final SpellAbility second) {
+            Card first = null;
+            Card next = null;
+            int a = 0;
+            int b = 0;
+            int[] colA = new int[MagicColor.WUBRG.length];
+            int[] colB = new int[MagicColor.WUBRG.length];
+            for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+                if (!c.isTapped() || !ai.equals(c.getController())) {
+                    continue;
+                }
+                final int[] col = new int[MagicColor.WUBRG.length];
+                final int m = untapWorth(ai, c, col);
+                if (m > a) {
+                    next = first;
+                    b = a;
+                    colB = colA;
+                    first = c;
+                    a = m;
+                    colA = col;
+                } else if (m > b) {
+                    next = c;
+                    b = m;
+                    colB = col;
+                }
+            }
+            if (first == null || !sa.canTarget(first)) {
+                return null;
+            }
+            if (next == null) {
+                next = ownSecond(ai, second, first); // one source: the second untap is a no-op
+                if (next == null) {
+                    return null;
+                }
+            } else if (!second.canTarget(next)) {
+                return null;
+            }
+            final int cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false)
+                    .getConvertedManaCost();
+            if (a + b <= cost) {
+                return null; // gives back no more than it costs
+            }
+            if (!ai.isUnlimitedHandSize() && ai.getCardsIn(ZoneType.Hand).size() - 1 >= ai.getMaxHandSize()) {
+                return null; // no free slot: a card the sink draws goes at our cleanup unless cast (a land hit needs none)
+            }
+            final int blue = index(MagicColor.BLUE);
+            if (HonestMana.of(ai, sa, false).colour(MagicColor.BLUE) < 2 && colA[blue] == 0 && colB[blue] == 0) {
+                return null; // cast first, it may take our only blue (the deck's instants want it) and give none back
+            }
+            return extraActivations(ai, cost, a + b) >= MIN_EXTRA_ACTIVATIONS ? new Card[] { first, next } : null;
+        }
+
+        // the most extra activations the mana given back buys of one card sink of ours, each sink's library guard met
+        static int extraActivations(final Player ai, final int spent, final int gained) {
+            final int library = ai.getCardsIn(ZoneType.Library).size();
+            int best = 0;
+            for (final Card c : ai.getCardsIn(ZoneType.Battlefield)) {
+                for (final SpellAbility ab : c.getSpellAbilities()) {
+                    if (!isCardSink(ab)) {
+                        continue;
+                    }
+                    final Player before = ab.getActivatingPlayer();
+                    ab.setActivatingPlayer(ai); // CostAdjustment.adjust reads the activator; restored below
+                    try {
+                        if (!ab.getRestrictions().canPlay(c, ab) || !ab.checkRestrictions(c, ai)) {
+                            continue;
+                        }
+                        final int each = Math.max(1, ComputerUtilMana.calculateManaCost(ab.getPayCosts(), ab, ai, true, 0,
+                                false).getConvertedManaCost()); // Training Grounds and Biomancer's Familiar read here
+                        final int now = HonestMana.of(ai, ab, false).total(); // Flat MC's payer ignores held sources
+                        final int then = now - spent + gained;
+                        if (library <= then / each + LIBRARY_MARGIN) {
+                            continue; // each activation takes a library card, drawn or put onto the battlefield
+                        }
+                        best = Math.max(best, then / each - now / each);
+                    } finally {
+                        ab.setActivatingPlayer(before);
+                    }
+                }
+            }
+            return best;
+        }
+
+        // a repeatable ability of ours whose cost is mana alone (no tap, no X, no activation limit) and that gives us
+        // alone a card: a Draw for us in its chain, no discard, no target (Thrasios, Triton Hero: Scry 1, then a land on
+        // top goes onto the battlefield tapped, otherwise we draw it); never Faerie Mastermind's "each player", never a
+        // looter
+        static boolean isCardSink(final SpellAbility ab) {
+            if (!ab.isActivatedAbility() || ab.isManaAbility() || ab.isPwAbility() || ab.getPayCosts() == null
+                    || ab.hasParam("ActivationLimit") || ab.hasParam("GameActivationLimit")) {
+                return false;
+            }
+            final List<CostPart> parts = ab.getPayCosts().getCostParts();
+            if (parts.size() != 1 || !(parts.get(0) instanceof CostPartMana) || ab.getPayCosts().hasXInAnyCostPart()) {
+                return false;
+            }
+            boolean draws = false;
+            for (SpellAbility n = ab; n != null; n = n.getSubAbility()) {
+                if (n.getApi() == ApiType.Discard || n.usesTargeting()) {
+                    return false;
+                }
+                if (n.getApi() == ApiType.Draw && "You".equals(n.getParamOrDefault("Defined", "You"))) {
+                    draws = true;
+                }
+            }
+            return draws;
+        }
+
+        // DramaticReversal.untapMana (SpecialCardAi.java:19588-19641), a private copy (B3-4: predicates of accepted
+        // cards are not shared). Two more skips: an ability with a sub-ability (Ancient Tomb's 2 damage), and one with an
+        // extra spending restriction
+        static int untapWorth(final Player ai, final Card src, final int[] colours) {
+            if (src.isCreature() && src.isSick()) {
+                return 0;
+            }
+            int best = 0;
+            final int[] bestColours = new int[colours.length];
+            for (final SpellAbility ma : src.getManaAbilities()) {
+                final forge.game.spellability.AbilityManaPart mp = ma.getManaPart();
+                final Cost pay = ma.getPayCosts();
+                if (mp == null || pay == null || !pay.hasTapCost() || pay.hasManaCost() || !pay.isReusuableResource()
+                        || !mp.getManaRestrictions().isEmpty()
+                        || (mp.getExtraManaRestriction() != null && !mp.getExtraManaRestriction().isEmpty())
+                        || ma.getSubAbility() != null
+                        || ma.getApi() == ApiType.ManaReflected || mp.isSpecialMana()) {
+                    continue;
+                }
+                ma.setActivatingPlayer(ai);
+                if (!ma.getRestrictions().canPlay(src, ma) || !ma.checkRestrictions(src, ai) || !ma.metConditions()) {
+                    continue;
+                }
+                final int amount = AbilityUtils.calculateAmount(src, ma.getParamOrDefault("Amount", "1"), ma);
+                if (amount <= 0) {
+                    continue;
+                }
+                final String produced = mp.getOrigProduced().trim();
+                final boolean choice = produced.isEmpty() || mp.isComboMana() || mp.isAnyMana() || produced.contains("Chosen");
+                best = Math.max(best, choice ? amount : amount * produced.split(" ").length);
+                final String letters;
+                if (mp.isComboMana()) {
+                    letters = mp.getComboColors(ma);
+                } else if (mp.isAnyMana()) {
+                    letters = "W U B R G";
+                } else if (produced.contains("Chosen")) {
+                    letters = produced.replace("Chosen", mp.getChosenColor(ma));
+                } else {
+                    letters = produced;
+                }
+                final int[] symbols = new int[colours.length];
+                for (final String t : letters.split(" ")) {
+                    final int i = t.length() == 1 ? index(MagicColor.fromName(t.charAt(0))) : -1;
+                    if (i >= 0) {
+                        symbols[i]++;
+                    }
+                }
+                final int each = produced.contains("AnyDifferent") ? Math.min(1, amount) : amount;
+                for (int i = 0; i < colours.length; i++) {
+                    final int made = choice ? (symbols[i] > 0 ? each : 0) : symbols[i] * amount;
+                    bestColours[i] = Math.max(bestColours[i], made);
+                }
+            }
+            for (int i = 0; i < colours.length; i++) {
+                colours[i] += bestColours[i];
+            }
+            return best;
+        }
+
+        private static int index(final byte colour) {
+            for (int i = 0; i < MagicColor.WUBRG.length; i++) {
+                if (MagicColor.WUBRG[i] == colour) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private static String paperName(final Card host) {
             final forge.card.CardRules rules = host.getRules();
             return rules == null ? null : rules.getName();
         }
