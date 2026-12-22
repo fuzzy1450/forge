@@ -38,10 +38,12 @@ import org.testng.annotations.Test;
  * profile, Flat MC on) with untapped Mountains (and a Forest where said), a library of ten Forests and ten Runeclaw
  * Bears and Tempt with Mayhem in hand; the spell on top put on the stack unpaid. Red before the fix:
  * copiesOurOwnRampantGrowth, copiesOurOwnGrappleAtTheirEndStep, respondsToTheirRampantGrowth,
- * respondsToTheirRaiseDeadWhenOursIsBetter and the positive controls of keepsTheManaForOurCommander and
- * declinesWhenOurMillsWouldReachTheLibraryMargin. Every other case is a guard or a pin, green before the fix and after.
+ * respondsToTheirRaiseDeadWhenOursIsBetter, respondsToTheirHelpingHand and the positive controls of
+ * keepsTheManaForOurCommander, declinesWhenOurMillsWouldReachTheLibraryMargin and declinesTheirBloodForBones. Every
+ * other case is a guard or a pin, green before the fix and after.
  * Part 20F (the wave check's three refusals): red before it are declinesOurOwnTwoPartRecursion,
- * declinesOurOwnBloodForBones, declinesTheirGiftOfEstates and declinesTheirSquirmingEmergence.
+ * declinesOurOwnBloodForBones, declinesTheirGiftOfEstates, declinesTheirSquirmingEmergence and
+ * declinesTheirBloodForBones.
  */
 public class TemptWithMayhemWidenedAiTest extends AITest {
 
@@ -306,6 +308,21 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
     }
 
     @Test
+    public void respondsToTheirHelpingHand() throws ReflectiveOperationException {
+        // red before the fix (a targeted part, refused at consider's mirror loop), and a guard of part 20F's refusal of
+        // an X in the filter: a fixed cap on the mana value (Creature.cmcLE3+YouOwn) reads the same for every copy.
+        // Their Helping Hand aims at their Grizzly Bears, the only card in their graveyard; our two copies take our two
+        // Grizzly Bears (322 against 0)
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        graveyard(ai, "Grizzly Bears", "Grizzly Bears");
+        Card aim = addCardToZone("Grizzly Bears", opponent(ai), ZoneType.Graveyard);
+        SpellAbility hand = castOntoStack(opponent(ai), "Helping Hand", aim);
+        SpellAbility tempt = spell(ai);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(ai, tempt));
+        AssertJUnit.assertSame(hand, tempt.getTargets().getFirstTargetedSpell());
+    }
+
+    @Test
     public void declinesTheirRaiseDeadWhenTheirsIsBetter() throws ReflectiveOperationException {
         // a guard of recursionPays with an opposing caster: their graveyard holds the target and a Serra Angel, ours two
         // Memnites (252 against 306)
@@ -364,6 +381,30 @@ public class TemptWithMayhemWidenedAiTest extends AITest {
         graveyard(opponent(ai), "Forest", "Forest", "Forest", "Forest");
         castOntoStack(opponent(ai), "Squirming Emergence", bears);
         AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, spell(ai)));
+    }
+
+    @Test
+    public void declinesTheirBloodForBones() throws ReflectiveOperationException {
+        // red before part 20F (a second recursion part, here in an opponent's spell): their Blood for Bones with four
+        // Serra Angels in their graveyard and two Grizzly Bears in ours. recursionPays passes each part alone (322
+        // against 306, the Angel after the one their original takes), but our first copy returns both Bears and our
+        // second finds nothing, while their copy returns two more Angels
+        Player ai = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        graveyard(ai, "Grizzly Bears", "Grizzly Bears");
+        graveyard(opponent(ai), "Serra Angel", "Serra Angel", "Serra Angel", "Serra Angel");
+        castOntoStack(opponent(ai), "Blood for Bones");
+        AssertJUnit.assertEquals(AiPlayDecision.CantPlayAi, canPlayAndPayFor(ai, spell(ai)));
+
+        // the positive control, red before the fix: the same graveyards under their Raise Dead, one recursion part,
+        // aimed at one of the Angels (322 against 306)
+        Player onePart = setup(Window.OPPONENTS_MAIN1, 3, 0);
+        graveyard(onePart, "Grizzly Bears", "Grizzly Bears");
+        Card aim = addCardToZone("Serra Angel", opponent(onePart), ZoneType.Graveyard);
+        graveyard(opponent(onePart), "Serra Angel", "Serra Angel", "Serra Angel");
+        SpellAbility raise = castOntoStack(opponent(onePart), "Raise Dead", aim);
+        SpellAbility tempt = spell(onePart);
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay, canPlayAndPayFor(onePart, tempt));
+        AssertJUnit.assertSame(raise, tempt.getTargets().getFirstTargetedSpell());
     }
 
     // pins
