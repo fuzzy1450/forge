@@ -884,19 +884,6 @@ public class CountersPutAi extends CountersAi {
                 sa.getTargets().add(choice);
             }
         } else {
-            if ("WorstOwnBestOpp".equals(aiLogic) && sa.getTargetRestrictions().isForEachPlayer()
-                    && (mandatory || SpecialCardAi.TurfWar.gambleOpen(ai))) {
-                // Turf War (dead-card batch 6, row 9): one target land of each player; the counter costs its holder that
-                // land to the next creature that connects, so ours is our least valuable land and each opponent's the one
-                // the stock picker prefers (null: a player has no target and the trigger is mandatory, the stock loop
-                // below picks what it can). The cast-time dry run (not mandatory) approves only in the gamble's window
-                // (SpecialCardAi.TurfWar.gambleOpen); closed, the stock loop below declines as it did before; the real
-                // trigger is mandatory and always takes these targets
-                final AiAbilityDecision eachPlayer = targetWorstOwnBestOpp(ai, sa, mandatory);
-                if (eachPlayer != null) {
-                    return eachPlayer;
-                }
-            }
             if ("Fight".equals(aiLogic) || "PowerDmg".equals(aiLogic)) {
                 int nPump = 0;
                 if (type.equals("P1P1")) {
@@ -999,35 +986,6 @@ public class CountersPutAi extends CountersAi {
         }
 
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
-    }
-
-    /**
-     * AILogic$ WorstOwnBestOpp on a TargetsForEachPlayer counter (Turf War's contested counter): one target per player,
-     * our least valuable land (ComputerUtilCard.getWorstLand) and each opponent's preferred one (getBestLandAI). Null
-     * when the targets are short and the trigger is mandatory, so the stock loop picks what it can; a trigger that is
-     * not mandatory declines.
-     */
-    private static AiAbilityDecision targetWorstOwnBestOpp(final Player ai, final SpellAbility sa, final boolean mandatory) {
-        sa.resetTargets();
-        final CardCollection targetables = CardLists.getTargetableCards(ai.getGame().getCardsIn(ZoneType.Battlefield), sa);
-        for (final Player p : ai.getGame().getPlayers()) {
-            if (!sa.canAddMoreTarget()) {
-                break;
-            }
-            final CardCollection theirs = CardLists.filter(CardLists.filterControlledBy(targetables, p), c -> sa.canTarget(c));
-            if (theirs.isEmpty()) {
-                continue;
-            }
-            final Card choice = p.isOpponentOf(ai) ? ComputerUtilCard.getBestLandAI(theirs) : ComputerUtilCard.getWorstLand(theirs);
-            if (choice != null) {
-                sa.getTargets().add(choice);
-            }
-        }
-        if (!sa.getTargets().isEmpty() && sa.isTargetNumberValid()) {
-            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
-        }
-        sa.resetTargets();
-        return mandatory ? null : new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
     }
 
     @Override

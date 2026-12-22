@@ -9,8 +9,6 @@ import forge.game.ability.AbilityFactory;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CardLists;
-import forge.game.phase.PhaseHandler;
-import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
 import forge.game.staticability.StaticAbility;
@@ -74,21 +72,6 @@ public class PermanentNoncreatureAi extends PermanentAi {
             }
         }
         return decision;
-    }
-
-    // Dead-card batch 6, row 9 (round 2): Turf War. Its gamble pays the side whose creatures connect first and most, so
-    // its owner's paid cast is offered in our own Main 1, before our attack, while SpecialCardAi.TurfWar.gambleOpen holds
-    // (our creatures at least twice as strong as each opponent's, one of them able to attack now for free) and real mana
-    // pays it (G1, CommanderCastCeiling.affordable, called not edited). Everywhere else the inherited Main 2 wait answers,
-    // as it did for every Main 1 evaluation in A; the window's reads draw nothing. A name compare first: inert for every
-    // other card.
-    @Override
-    protected boolean checkPhaseRestrictions(final Player ai, final SpellAbility sa, final PhaseHandler ph) {
-        if (SpecialCardAi.TurfWar.isOwnPaidCast(sa) && ph.is(PhaseType.MAIN1, ai)
-                && SpecialCardAi.TurfWar.gambleOpen(ai) && SpecialCardAi.CommanderCastCeiling.affordable(ai, sa)) {
-            return true;
-        }
-        return super.checkPhaseRestrictions(ai, sa, ph);
     }
 
     /**

@@ -1474,20 +1474,6 @@ public class AiController {
             return AiPlayDecision.CantAfford;
         }
 
-        // Dead-card batch 6, row 9 (round 2): Turf War. CountersPutAi.doTriggerNoCost approves its enters dry run in the
-        // gamble's window (AILogic$ WorstOwnBestOpp and SpecialCardAi.TurfWar.gambleOpen), so canPlaySa can approve where
-        // A answered CantPlayAi (the Main 1 wait) or BadEtbEffects. PermanentNoncreatureAi lifts the wait only with real
-        // mana (G1), but castPermanentInMain1's own Main 1 reasons (a prowess creature of ours, a BuffedBy permanent,
-        // floating mana) reach that dry run without it, and canPayCost below would then draw in a window that cannot pay.
-        // Binds only where A vetoed (neither simulation, trigger not disabled); refuses first, drawing nothing. Own paid
-        // casts; a Play-effect cast never comes here. A name compare: inert for every other SA.
-        if (sa.isSpell() && host != null && SpecialCardAi.TurfWar.NAME.equals(host.getName())
-                && !sa.isCastFromPlayEffect() && !usesFullSimulation() && !usesHybridSimulation()
-                && !SpecialCardAi.TurfWar.triggerDisabled(host)
-                && !SpecialCardAi.CommanderCastCeiling.affordable(player, sa)) {
-            return AiPlayDecision.CantAfford;
-        }
-
         // Dead-card batch 5, row 15: Genesis Effect. In A its Destroy sub (DestroyAi.checkApiLogicStock reads opponents'
         // cards only) refused every consult inside canPlaySa, so canPayCost never ran for it; with the sub's own-land rule
         // canPlaySa approves wherever DamageDealAi does, and canPayCost's isManaSourceReserved rolls would now run in
