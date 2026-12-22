@@ -40,8 +40,10 @@ import org.testng.annotations.Test;
  * sub's. Red before the fix, against a shell (isOwnHandCast real; readmit false, sortBonus 0, consider CantPlayAi,
  * takeJudged false; no readmit case, no sort line, TapOrUntapAi unchanged): the first ten tests, the canPlayAndPayFor
  * assertion of the five tap guards (refusesATapTheAttackDoesNotNeed to refusesATapThroughWard), and the positive
- * controls of readsTheSinksReducedCost, sortsLastOutsideItsWindow and aStaleMarkIsDropped, which assert the fix's own
- * answer. The rest are green before and after. The stock answers are printed in the messages of the red cases.
+ * controls of refusesATapThroughTheLoneBlockersWard, readsTheSinksReducedCost, refusesALibraryAtTheMargin,
+ * refusesAFullHand (readmitsWithOneFreeHandSlot), sortsLastOutsideItsWindow and aStaleMarkIsDropped, which assert the
+ * fix's own answer. The rest are green before and after. The stock answers are printed in the messages of the red
+ * cases.
  */
 public class HiddenStringsAiTest extends AITest {
 
@@ -312,6 +314,24 @@ public class HiddenStringsAiTest extends AITest {
     // ---- guards, green before and after (but for the positive controls named in the class comment) ----
 
     @Test
+    public void refusesATapThroughTheLoneBlockersWard() throws ReflectiveOperationException {
+        // Hamlet Vanguard (1/1, Ward 2) alone: its chump block stops 2 of our 4 at 4 life, so the tap is needed, and
+        // the Vanguard is the first target (refusesATapThroughWard's is the second)
+        Player ai = setup();
+        tapBoard(ai, 4, 2, 0, 4);
+        addCard("Hamlet Vanguard", opponent(ai));
+        atMainOne(ai);
+        assertRefused("a tap through the lone blocker's Ward", ai);
+
+        // the positive control (red against the shell): Grizzly Bears in the Vanguard's place, the second target an
+        // untapped permanent of ours (we have no tapped source to untap)
+        Player bears = setup();
+        tapBoard(bears, 4, 2, 1, 4);
+        atMainOne(bears);
+        AssertJUnit.assertTrue("not readmitted with a lone blocker without Ward", readmit(bears, spell(bears, CARD)));
+    }
+
+    @Test
     public void refusesOneExtraActivation() {
         // Board U with a tapped Island in Gaea's Cradle's place: Mana Vault 3 + Island 1 back for 2 is 4 mana after the
         // cast against 2 now, one extra activation at {4}
@@ -363,6 +383,21 @@ public class HiddenStringsAiTest extends AITest {
     }
 
     @Test
+    public void refusesALibraryAtTheMargin() {
+        // Board U with five cards in the library: exactly the 2 activations the mana buys plus DrawAi's 3
+        Player ai = setup();
+        untapBoard(ai, TWO_ISLANDS, CRADLE_AND_VAULT, SINK_AND_FOUR_BEARS, 5);
+        atMainOne(ai);
+        assertNotReadmitted("a library at the margin", ai);
+
+        // the positive control (red against the shell): one card more
+        Player above = setup();
+        untapBoard(above, TWO_ISLANDS, CRADLE_AND_VAULT, SINK_AND_FOUR_BEARS, 6);
+        atMainOne(above);
+        AssertJUnit.assertTrue("not readmitted with a library above the margin", readmit(above, spell(above, CARD)));
+    }
+
+    @Test
     public void refusesAFullHand() {
         // Board U with seven more cards in hand: after the cast the hand is at its maximum, seven
         Player ai = setup();
@@ -372,6 +407,21 @@ public class HiddenStringsAiTest extends AITest {
         }
         atMainOne(ai);
         assertNotReadmitted("a full hand", ai);
+    }
+
+    @Test
+    public void readmitsWithOneFreeHandSlot() {
+        // refusesAFullHand's positive control (red against the shell): Board U with six more cards in hand, seven with
+        // the spell; the cast frees one slot of the seven (deal d0e08edb29ddf casts with seven cards in hand)
+        Player ai = setup();
+        boardU(ai);
+        for (int i = 0; i < 6; i++) {
+            addCardToZone(ISLAND, ai, ZoneType.Hand);
+        }
+        atMainOne(ai);
+        AssertJUnit.assertEquals("setup: the hand with the spell is not at its maximum", ai.getMaxHandSize(),
+                ai.getCardsIn(ZoneType.Hand).size());
+        AssertJUnit.assertTrue("not readmitted with a free hand slot", readmit(ai, spell(ai, CARD)));
     }
 
     @Test
