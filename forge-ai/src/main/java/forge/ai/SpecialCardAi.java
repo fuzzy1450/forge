@@ -18869,7 +18869,10 @@ public class SpecialCardAi {
             if (game.getPhaseHandler().isPlayerTurn(ai) || game.getStack().isEmpty()) { // the common case: O(1) out
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             }
-            if (!hasWorthyExileCast(ai, game)) {
+            // dead-card batch 6, row 14 (Evan 2026-12-21: "it also cares about blinking a creature"): the returns from exile
+            // the stack holds, read first, so that one of ours vetoes before anything counts as worthy
+            final Returns returns = Returns.scan(ai, game);
+            if (returns.harmsUs || (!returns.worthy && !hasWorthyExileCast(ai, game))) {
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             }
             // judge the SA being cast, not host.getFirstSpellAbility() (row 77): a free
@@ -18919,6 +18922,131 @@ public class SpecialCardAi {
             }
             return worthy;
         }
+
+        // What the stack, and the delayed returns waiting, would put onto the battlefield from exile (the replacement's
+        // Origin$ Exile half). worthy: an opponent's nontoken creature returning under an opponent's control that evaluates
+        // at least MIN_VALUE. harmsUs: a card we own, one that would enter under our control, a return the scan cannot name
+        // (a hidden ChangeZone, a ChangeZoneAll from exile, a Remembered set an earlier part of the chain fills at
+        // resolution, an unreadable item), our own creature spell cast from exile anywhere on the stack, or a card of ours
+        // in any pending delayed return from exile, whatever turn it is set for (conservative: a return set for a later turn
+        // is outside the effect's turn, and its veto only withholds a cast). Each named card is read as it is now
+        // (Game.getCardState), so a remembered object counts only while the card is where the item moves it from. Reads
+        // only: parameters, targets, AbilityUtils.getDefinedCards, the delayed-trigger list, getCardState, evaluateCreature.
+        static final class Returns {
+            boolean worthy, harmsUs;
+
+            static Returns scan(final Player ai, final Game game) {
+                final Returns r = new Returns();
+                for (final SpellAbilityStackInstance si : game.getStack()) {
+                    try {
+                        final SpellAbility item = si.getSpellAbility();
+                        if (item == null) {
+                            continue;
+                        }
+                        if (si.isSpell() && ai.equals(item.getActivatingPlayer()) && !item.isCopied()
+                                && item.getApi() == ApiType.PermanentCreature && castFromExile(item.getHostCard())) {
+                            r.harmsUs = true;
+                        }
+                        r.read(ai, item);
+                    } catch (final RuntimeException e) {
+                        r.harmsUs = true;
+                    }
+                }
+                for (final Trigger t : game.getTriggerHandler().getDelayedTriggersView()) {
+                    try {
+                        final SpellAbility o = t.getOverridingAbility();
+                        if (o == null || !returnsFromExile(o)) {
+                            continue;
+                        }
+                        for (final Object x : t.getTriggerRemembered()) {
+                            if (x instanceof Card c && ai.equals(c.getOwner())) {
+                                r.harmsUs = true; // ours comes back from exile, maybe this turn: the effect would shuffle it
+                            }
+                        }
+                    } catch (final RuntimeException e) {
+                        r.harmsUs = true;
+                    }
+                }
+                return r;
+            }
+
+            private void read(final Player ai, final SpellAbility item) {
+                SpellAbility exiling = null;
+                boolean remembers = false;
+                for (SpellAbility part = item; part != null; part = part.getSubAbility()) {
+                    final ApiType api = part.getApi();
+                    final String origin = part.getParamOrDefault("Origin", "");
+                    final String destination = part.getParamOrDefault("Destination", "");
+                    final boolean returning = origin.contains("Exile") && "Battlefield".equals(destination);
+                    if (api == ApiType.ChangeZoneAll && returning) {
+                        harmsUs = true; // a mass return (Death in Heaven III): ours may be among them
+                    } else if (api == ApiType.ChangeZone && "Battlefield".equals(origin) && "Exile".equals(destination)) {
+                        exiling = part;     // a blink's first half
+                    } else if (api == ApiType.ChangeZone && returning) {
+                        final String defined = part.getParamOrDefault("Defined", "");
+                        final Iterable<Card> moving;
+                        if (exiling != null) {
+                            moving = cardsOf(exiling);
+                        } else if (remembers && (defined.startsWith("Remembered") || defined.startsWith("DirectRemembered"))) {
+                            moving = null; // Living Death's return: the set is filled at resolution
+                        } else {
+                            moving = cardsOf(part);
+                        }
+                        if (moving == null) {
+                            harmsUs = true;
+                        } else {
+                            note(ai, moving, part.hasParam("GainControl") ? part.getActivatingPlayer() : null,
+                                    exiling != null ? ZoneType.Battlefield : ZoneType.Exile);
+                        }
+                    }
+                    remembers |= part.hasParam("RememberChanged") || part.hasParam("RememberTargets")
+                            || part.hasParam("RememberLKI");
+                }
+            }
+
+            private void note(final Player ai, final Iterable<Card> moving, final Player taker, final ZoneType now) {
+                final Game game = ai.getGame();
+                for (final Card named : moving) {
+                    final Card c = named == null ? null : game.getCardState(named); // the card as it is now
+                    if (c == null || c.isToken() || !c.isCreature() || !c.isInZone(now)) {
+                        continue; // a token does not come back; a card already gone is not this item's
+                    }
+                    final Player owner = c.getOwner();
+                    final Player controller = taker != null ? taker : owner;
+                    if (ai.equals(owner) || ai.equals(controller)) {
+                        harmsUs = true;
+                    } else if (owner != null && owner.isOpponentOf(ai) && controller != null && controller.isOpponentOf(ai)
+                            && ComputerUtilCard.evaluateCreature(c) >= MIN_VALUE) {
+                        worthy = true;
+                    }
+                }
+            }
+
+            // a part's cards: its targets, else its Defined cards; null when it chooses at resolution
+            private static Iterable<Card> cardsOf(final SpellAbility part) {
+                if (part.usesTargeting()) {
+                    return part.getTargets().getTargetCards();
+                }
+                return part.hasParam("Defined")
+                        ? AbilityUtils.getDefinedCards(part.getHostCard(), part.getParam("Defined"), part) : null;
+            }
+
+            private static boolean returnsFromExile(final SpellAbility o) {
+                for (SpellAbility part = o; part != null; part = part.getSubAbility()) {
+                    if ((part.getApi() == ApiType.ChangeZone || part.getApi() == ApiType.ChangeZoneAll)
+                            && part.getParamOrDefault("Origin", "").contains("Exile")
+                            && "Battlefield".equals(part.getParam("Destination"))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            private static boolean castFromExile(final Card c) {
+                return c != null && c.getCastSA() != null && c.getCastFrom() != null
+                        && c.getCastFrom().getZoneType() == ZoneType.Exile;
+            }
+        }
     }
 
     // Don't Blink, Cycling {2} (dead-card batch 4, row 48, part 48A). DrawAi.willPayCosts refused the self-discard
@@ -18962,6 +19090,30 @@ public class SpecialCardAi {
                 return false;
             }
             return CommanderCastCeiling.affordable(ai, sa);
+        }
+
+        // Dead-card batch 6, row 14: the cycle is not offered to Flat MC's rollouts while the card's own cast answers the
+        // stack (DontBlink.consider approves: RNG-free), where the card is the answer. Census deal d92b51622682a T27: the
+        // rollouts took the cycle's card over shuffling away a Goblin Electromancer cast from exile. Asked by
+        // AiController.isLegalDiscovery for the cycle the heuristics refused; cycles' key (the root cycling ability of the
+        // paper card in its owner's hand). Reads only, and reads no activating player: DontBlink.consider judges for ai from
+        // the stack and the cast's printed cost, so the answer is the same whoever last stamped the cast (the engine's own
+        // list stamps it ai, Card.getAllPossibleAbilities 7909-7914).
+        public static boolean heldForCast(final Player ai, final SpellAbility sa) {
+            if (sa instanceof AbilitySub || !sa.isCycling()) {
+                return false;
+            }
+            final Card host = sa.getHostCard();
+            if (host == null || host.getRules() == null || !NAME.equals(host.getRules().getName())
+                    || !host.isInZone(ZoneType.Hand) || !ai.equals(host.getOwner())) {
+                return false;
+            }
+            for (final SpellAbility cast : host.getSpells()) {
+                if (cast.isSpell() && cast.getApi() == ApiType.Effect && !cast.isCastFromPlayEffect()) {
+                    return DontBlink.consider(ai, cast).willingToPlay();
+                }
+            }
+            return false;
         }
 
         // an opposing creature card in exile that an opponent may still cast: a MayPlay grant to an

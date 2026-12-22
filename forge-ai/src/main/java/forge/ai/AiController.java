@@ -4757,6 +4757,12 @@ public class AiController {
             return false;
         }
 
+        if (SpecialCardAi.DontBlinkCycling.heldForCast(player, sa)) {
+            // Dead-card batch 6, row 14: Don't Blink's cycle waits while its cast answers the stack; the rollouts compare
+            // that approved cast with passing
+            return false;
+        }
+
         // Dead-card batch 5, row 35, part 35C: Phyrexian Reclamation's activation keeps 12 life (AILifeThreshold$ 12).
         // canPlaySa refuses a payment below it (CantPlayAi, from checkAiSpecificRestrictions or checkLifeCost), but a
         // CantPlayAi opinion passes the refusal switch below, so under Flat MC the activation was discovered and the
