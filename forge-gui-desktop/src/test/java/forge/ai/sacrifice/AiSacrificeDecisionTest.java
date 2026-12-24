@@ -1,8 +1,10 @@
 package forge.ai.sacrifice;
 
 import forge.ai.AITest;
+import forge.ai.AiPlayDecision;
 import forge.ai.ComputerUtil;
 import forge.ai.LobbyPlayerAi;
+import forge.ai.PlayerControllerAi;
 import forge.ai.SpellApiToAi;
 import forge.game.Game;
 import forge.game.ability.AbilityFactory;
@@ -13,6 +15,7 @@ import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CounterEnumType;
 import forge.game.keyword.Keyword;
+import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.replacement.ReplacementEffect;
 import forge.game.spellability.SpellAbility;
@@ -488,5 +491,36 @@ public class AiSacrificeDecisionTest extends AITest {
                 expectedCounters, host.getCounters(CounterEnumType.P1P1));
         AssertJUnit.assertEquals(lands == 0 ? 0 : lands - expectedSacrifices, ai.getLandsInPlay().size());
         AssertJUnit.assertTrue(ai.getCreaturesInPlay().contains(ineligible));
+    }
+
+    @DataProvider
+    public Object[][] fodderTokens() {
+        return new Object[][] {
+            // an effect as the creature enters, judged before the cast
+            {"Feasting Hobbit", "Forest", "c_a_food_sac"},
+            {"Feasting Hobbit", "Forest", "c_a_pizza_sac"},
+            {"Malevolent Witchkite", "Swamp", "c_a_treasure_sac"},
+            // a cost
+            {"Deadly Dispute", "Swamp", "c_a_food_sac"},
+            {"Deadly Dispute", "Swamp", "c_a_treasure_sac"}
+        };
+    }
+
+    @Test(dataProvider = "fodderTokens")
+    public void castsACardThatItsTokensCanFeed(final String name, final String land, final String token) {
+        final Game game = initAndCreateGame();
+        final Player ai = game.getPlayers().get(1);
+        // without a profile every token counts as expendable
+        ((LobbyPlayerAi) ai.getLobbyPlayer()).setAiProfile("Default");
+        // creatures wait for the second main phase
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN2, ai);
+        addCards(land, 6, ai);
+        addTokens(token, 2, ai);
+        fillLibrary(ai, 10);
+        final SpellAbility cast = addCardToZone(name, ai, ZoneType.Hand).getFirstSpellAbility();
+        cast.setActivatingPlayer(ai);
+
+        AssertJUnit.assertEquals(AiPlayDecision.WillPlay,
+                ((PlayerControllerAi) ai.getController()).getAi().canPlaySa(cast));
     }
 }
