@@ -1037,6 +1037,10 @@ public class CardProperty {
             if (!card.isUntapped()) {
                 return false;
             }
+        } else if (property.startsWith("isAbilitySick")) {
+            if (!card.isAbilitySick()) {
+                return false;
+            }
         } else if (property.startsWith("faceDown")) {
             if (!card.isFaceDown()) {
                 return false;
