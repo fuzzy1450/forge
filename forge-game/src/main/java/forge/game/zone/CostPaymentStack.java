@@ -3,6 +3,7 @@ package forge.game.zone;
 import java.util.Iterator;
 import java.util.Stack;
 
+import forge.game.card.CardCollection;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPayment;
 
@@ -35,6 +36,15 @@ public class CostPaymentStack implements Iterable<CostPaymentStack.Entry> {
 
     public void clear() {
         stack.clear();
+    }
+
+    /** What the payments under way have chosen to sacrifice, so that none of them uses up a permanent of another. */
+    public CardCollection getChosenSacrifices() {
+        final CardCollection result = new CardCollection();
+        for (final Entry entry : stack) {
+            result.addAll(entry.payment().getChosenSacrifices());
+        }
+        return result;
     }
 
     @Override

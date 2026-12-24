@@ -21,6 +21,7 @@ import forge.card.CardType;
 import forge.game.Game;
 import forge.game.ability.AbilityKey;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
 import forge.game.card.CardLists;
 import forge.game.card.CardPredicates;
@@ -57,6 +58,11 @@ public class CostSacrifice extends CostPartWithList {
 
     @Override
     public Integer getMaxAmountX(SpellAbility ability, Player payer, final boolean effect) {
+        return getMaxAmountX(ability, payer, effect, CardCollection.EMPTY);
+    }
+
+    /** As above, not counting the permanents that are gone by the time this part is paid. */
+    public Integer getMaxAmountX(SpellAbility ability, Player payer, final boolean effect, final CardCollectionView gone) {
         final Card source = ability.getHostCard();
 
         String type = getType();
@@ -70,7 +76,7 @@ public class CostSacrifice extends CostPartWithList {
         if (!type.contains("X")) {
             typeList = CardLists.getValidCards(typeList, type.split(";"), payer, source, ability);
         }
-        typeList = CardLists.filter(typeList, CardPredicates.canBeSacrificedBy(ability, effect));
+        typeList = CardLists.filter(typeList, CardPredicates.canBeSacrificedBy(ability, effect).and(c -> !gone.contains(c)));
         if (differentNames) {
             return CardLists.getDifferentNamesCount(typeList);
         }

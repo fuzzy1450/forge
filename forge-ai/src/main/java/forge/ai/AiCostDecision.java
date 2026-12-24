@@ -555,6 +555,8 @@ public class AiCostDecision extends CostDecisionMakerBase {
         // "paid" with a permanent that is already gone.
         final AiController aic = ((PlayerControllerAi)player.getController()).getAi();
         final CardCollection exclude = new CardCollection(sacrificed);
+        // nor, for a mana ability, with what the cost it pays for is about to sacrifice
+        exclude.addAll(player.getGame().costPaymentStack.getChosenSacrifices());
         if (ability.getParamOrDefault("AILogic", "").startsWith("AristocratCounters")) {
             exclude.add(source);
         }

@@ -471,21 +471,13 @@ public class ComputerUtilCost {
                     continue;
                 }
 
-                final CardCollection sacList = new CardCollection();
                 CardCollection typeList = CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), type.split(";"), source.getController(), source, sourceAbility);
 
                 // don't sacrifice the card we're pumping
                 typeList = paymentChoicesWithoutTargets(typeList, sourceAbility, ai);
 
-                int count = 0;
-                while (count < amount) {
-                    Card prefCard = ComputerUtil.getCardPreference(ai, source, "SacCost", typeList);
-                    if (prefCard == null) {
-                        return false;
-                    }
-                    sacList.add(prefCard);
-                    typeList.remove(prefCard);
-                    count++;
+                if (getPreferredSacrifices(ai, source, typeList, amount, null, isOwnCost(cost, sourceAbility) ? sourceAbility : null, false).size() < amount) {
+                    return false;
                 }
             }
         }
@@ -572,14 +564,8 @@ public class ComputerUtilCost {
                 // don't sacrifice the card we're pumping
                 typeList = paymentChoicesWithoutTargets(typeList, sourceAbility, ai);
 
-                int count = 0;
-                while (count < amount) {
-                    Card prefCard = ComputerUtil.getCardPreference(ai, source, "SacCost", typeList, sourceAbility);
-                    if (prefCard == null) {
-                        return false;
-                    }
-                    typeList.remove(prefCard);
-                    count++;
+                if (getPreferredSacrifices(ai, source, typeList, amount, sourceAbility, isOwnCost(cost, sourceAbility) ? sourceAbility : null, false).size() < amount) {
+                    return false;
                 }
             }
         }
@@ -597,6 +583,112 @@ public class ComputerUtilCost {
      */
     public static boolean checkSacrificeCost(final Player ai, final Cost cost, final Card source, final SpellAbility sourceAbility) {
         return checkSacrificeCost(ai, cost, source, sourceAbility, true);
+    }
+
+    private static boolean isOwnCost(final Cost cost, final SpellAbility sa) {
+        return sa != null && cost == sa.getPayCosts();
+    }
+
+    /**
+     * What the AI is glad to give up of these permanents, at most {@code max}, and none that it needs for the mana of the
+     * same cost.
+     *
+     * @param preferenceFor
+     *            the ability the preference is asked for, or null
+     * @param paidFor
+     *            the ability whose own cost this is, or null
+     */
+    private static CardCollection getPreferredSacrifices(final Player ai, final Card source, final CardCollection typeList, final int max,
+            final SpellAbility preferenceFor, final SpellAbility paidFor, final boolean effect) {
+        final CardCollection preferred = getPreferredSacrifices(ai, source, typeList, max, preferenceFor);
+        final CardCollection usedUp = getUsedUpForMana(ai, paidFor, effect, preferred, null);
+        if (usedUp.isEmpty()) {
+            return preferred;
+        }
+        return getPreferredSacrifices(ai, source, CardLists.filter(typeList, c -> !usedUp.contains(c)), max, preferenceFor);
+    }
+
+    private static CardCollection getPreferredSacrifices(final Player ai, final Card source, final CardCollection typeList, final int max, final SpellAbility preferenceFor) {
+        final CardCollection rest = new CardCollection(typeList);
+        final CardCollection preferred = new CardCollection();
+        while (preferred.size() < max) {
+            final Card prefCard = ComputerUtil.getCardPreference(ai, source, "SacCost", rest, preferenceFor);
+            if (prefCard == null) {
+                break;
+            }
+            preferred.add(prefCard);
+            rest.remove(prefCard);
+        }
+        return preferred;
+    }
+
+    /**
+     * Mana is paid before the rest of a cost. What is used up for it (a Treasure, the creature given to Phyrexian Altar)
+     * is gone by then and can't be sacrificed for the same cost as well (Deadly Dispute).
+     *
+     * @param chosen
+     *            what the AI would sacrifice for the cost of this ability
+     * @param before
+     *            what it has chosen for other parts of that cost, or null
+     * @return empty when the mana can be paid without these, else what the AI uses up for it
+     */
+    static CardCollection getUsedUpForMana(final Player ai, final SpellAbility sa, final boolean effect, final CardCollectionView chosen, final CardCollectionView before) {
+        if (chosen == null || chosen.isEmpty() || sa == null || sa.isManaAbility() || !ai.isAI() || sa.getPayCosts() == null
+                || !sa.getPayCosts().hasSpecificCostType(CostSacrifice.class) || !hasSacrificeMana(ai)) {
+            return new CardCollection();
+        }
+        final CardCollection others = before == null ? new CardCollection() : new CardCollection(before);
+        final CardCollection kept = new CardCollection(others);
+        kept.addAll(chosen);
+        final CardCollection tapped = AiAttackController.remembered(ai, MemorySet.PAYS_TAP_COST);
+        final CardCollection sacrificed = AiAttackController.remembered(ai, MemorySet.PAYS_SAC_COST);
+        try {
+            if (ComputerUtilMana.canPayManaCostKeeping(kept, sa.getPayCosts(), sa, ai, 0, effect)
+                    || !ComputerUtilMana.canPayManaCostKeeping(others, sa.getPayCosts(), sa, ai, 0, effect)) {
+                return new CardCollection();
+            }
+            return AiAttackController.remembered(ai, MemorySet.PAYS_SAC_COST);
+        } finally {
+            AiAttackController.restore(ai, MemorySet.PAYS_TAP_COST, tapped);
+            AiAttackController.restore(ai, MemorySet.PAYS_SAC_COST, sacrificed);
+        }
+    }
+
+    private static boolean hasSacrificeMana(final Player ai) {
+        return ai.getCardsIn(ZoneType.Battlefield).anyMatch(c -> c.getManaAbilities().anyMatch(
+                ma -> ma.getPayCosts() != null && ma.getPayCosts().hasSpecificCostType(CostSacrifice.class)));
+    }
+
+    /**
+     * Whether the AI finds what the cost sacrifices besides what the mana of that cost uses up.
+     *
+     * @param usedUp
+     *            what the test payment of the mana would use up
+     */
+    private static boolean canSacrificeBesidesMana(final Cost cost, final SpellAbility sa, final Player payer, final int extraMana,
+            final boolean effect, final CardCollection usedUp) {
+        if (!payer.isAI() || usedUp.isEmpty()) {
+            return true;
+        }
+        final List<CostSacrifice> parts = Lists.newArrayList();
+        for (final CostPart part : cost.getCostParts()) {
+            if (part instanceof CostSacrifice sac && !sac.payCostFromSource() && !sac.getType().equals("OriginalHost") && !sac.getAmount().equals("All")) {
+                parts.add(sac);
+            }
+        }
+        if (parts.stream().allMatch(sac -> sac.getMaxAmountX(sa, payer, effect, usedUp) >= sac.getAbilityAmount(sa))) {
+            return true;
+        }
+        // the test payment takes a Treasure before a filter land: other mana may do as well
+        final CardCollection chosen = new CardCollection();
+        for (final CostSacrifice sac : parts) {
+            final CardCollection list = ComputerUtil.chooseSacrificeType(payer, sac.getType(), sa, sa.getTargetCard(), effect, sac.getAbilityAmount(sa), chosen);
+            if (list == null) {
+                return false;
+            }
+            chosen.addAll(list);
+        }
+        return ComputerUtilMana.canPayManaCostKeeping(chosen, cost, sa, payer, extraMana, effect);
     }
 
     public static boolean isSacrificeSelfCost(final Cost cost) {
@@ -858,8 +950,12 @@ public class ComputerUtilCost {
         }
 
         // TODO both of these call CostAdjustment.adjust, try to reuse instead
-        return ComputerUtilMana.canPayManaCost(cost, sa, payer, extraManaNeeded, effect)
-                && CostPayment.canPayAdditionalCosts(cost, sa, effect, payer);
+        if (!ComputerUtilMana.canPayManaCost(cost, sa, payer, extraManaNeeded, effect)) {
+            return false;
+        }
+        final CardCollection usedUp = AiAttackController.remembered(payer, MemorySet.PAYS_SAC_COST);
+        return CostPayment.canPayAdditionalCosts(cost, sa, effect, payer)
+                && canSacrificeBesidesMana(cost, sa, payer, extraManaNeeded, effect, usedUp);
     }
 
     /**
@@ -982,16 +1078,7 @@ public class ComputerUtilCost {
 
                     final CardCollection typeList = CardLists.getValidCards(ai.getCardsIn(ZoneType.Battlefield), part.getType().split(";"), source.getController(), source, sa);
 
-                    int count = 0;
-                    while (count < val) {
-                        Card prefCard = ComputerUtil.getCardPreference(ai, source, "SacCost", typeList);
-                        if (prefCard == null) {
-                            break;
-                        }
-                        typeList.remove(prefCard);
-                        count++;
-                    }
-                    val = ObjectUtils.min(val, count);
+                    val = getPreferredSacrifices(ai, source, typeList, val, null, root, effect).size();
                 }
             }
         }

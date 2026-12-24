@@ -748,6 +748,19 @@ public class ComputerUtil {
     }
 
     public static CardCollection chooseSacrificeType(final Player ai, String type, final SpellAbility ability, final Card target, final boolean effect, final int amount, final CardCollectionView exclude) {
+        final CardCollection chosen = chooseSacrificeType(ai, type, ability, effect, amount, exclude);
+        final CardCollection usedUp = ComputerUtilCost.getUsedUpForMana(ai, ability, effect, chosen, exclude);
+        if (usedUp.isEmpty()) {
+            return chosen;
+        }
+        // the mana needs one of those: choose from the rest
+        if (exclude != null) {
+            usedUp.addAll(exclude);
+        }
+        return chooseSacrificeType(ai, type, ability, effect, amount, usedUp);
+    }
+
+    private static CardCollection chooseSacrificeType(final Player ai, String type, final SpellAbility ability, final boolean effect, final int amount, final CardCollectionView exclude) {
         final Card source = ability.getHostCard();
         boolean differentNames = false;
         if (type.contains("+WithDifferentNames")) {

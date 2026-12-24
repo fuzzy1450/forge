@@ -25,6 +25,7 @@ import forge.game.Game;
 import forge.game.ability.AbilityKey;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
+import forge.game.card.CardCollectionView;
 import forge.game.card.CardZoneTable;
 import forge.game.mana.*;
 import forge.game.player.Player;
@@ -48,6 +49,7 @@ public class CostPayment extends ManaConversionMatrix {
     private Cost adjustedCost;
     private final SpellAbility ability;
     private final List<CostPart> paidCostParts = Lists.newArrayList();
+    private final CardCollection chosenSacrifices = new CardCollection();
 
     /**
      * <p>
@@ -62,6 +64,11 @@ public class CostPayment extends ManaConversionMatrix {
 
     public final SpellAbility getAbility() {
         return this.ability;
+    }
+
+    /** What payComputerCosts has chosen to sacrifice: it chooses for every part before it pays the first one, the mana. */
+    public final CardCollectionView getChosenSacrifices() {
+        return this.chosenSacrifices;
     }
 
     /**
@@ -204,6 +211,9 @@ public class CostPayment extends ManaConversionMatrix {
                 game.costPaymentStack.pop(); // cost is either paid or deferred
             }
             decisions.put(part, decision);
+            if (part instanceof CostSacrifice) {
+                chosenSacrifices.addAll(decision.cards);
+            }
         }
 
         for (final CostPart part : parts) {

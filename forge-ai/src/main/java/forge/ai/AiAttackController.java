@@ -257,12 +257,12 @@ public class AiAttackController {
         }
     }
 
-    private static CardCollection remembered(final Player player, final AiCardMemory.MemorySet set) {
+    static CardCollection remembered(final Player player, final AiCardMemory.MemorySet set) {
         final Set<Card> cards = AiCardMemory.getMemorySet(player, set);
         return cards == null ? new CardCollection() : new CardCollection(cards);
     }
 
-    private static void restore(final Player player, final AiCardMemory.MemorySet set, final Iterable<Card> cards) {
+    static void restore(final Player player, final AiCardMemory.MemorySet set, final Iterable<Card> cards) {
         AiCardMemory.clearMemorySet(player, set);
         for (final Card card : cards) {
             AiCardMemory.rememberCard(player, card, set);
