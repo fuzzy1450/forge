@@ -2096,10 +2096,7 @@ public class AiController {
         }
         Card spellHost = card;
         if (sa.isSpell()) {
-            spellHost = CardCopyService.getLKICopy(spellHost);
-            spellHost.setLKICMC(-1); // to reset the cmc
-            spellHost.setLastKnownZone(game.getStackZone()); // need to add to stack to make check Restrictions respect stack cmc
-            spellHost.setCastFrom(card.getZone());
+            spellHost = ComputerUtilAbility.asCastFromCurrentZone(card);
         }
         if (!sa.checkRestrictions(spellHost, player)) {
             return AiPlayDecision.AnotherTime;
@@ -4143,7 +4140,7 @@ public class AiController {
                     continue; // without discovery only a ramp deck's key card gets this far
                 }
                 try {
-                    if (counter.checkRestrictions(player) && counter.canPlay() && counter.canTargetSpellAbility(top)) {
+                    if (ComputerUtilAbility.checkRestrictions(counter, player) && counter.canPlay() && counter.canTargetSpellAbility(top)) {
                         // aim first: a cost that depends on the target (a discard of its mana value) cannot be checked before
                         counter.resetTargets();
                         counter.getTargets().add(top);
@@ -4799,7 +4796,7 @@ public class AiController {
             return false;
         }
 
-        if (!sa.checkRestrictions(player)) {
+        if (!ComputerUtilAbility.checkRestrictions(sa, player)) {
             return false;
         }
 
@@ -4911,7 +4908,7 @@ public class AiController {
     boolean isStillCastable(final SpellAbility sa) {
         sa.setActivatingPlayer(player);
         try {
-            return sa.checkRestrictions(player) && sa.canPlay() && ComputerUtilCost.canPayCost(sa, player, false);
+            return ComputerUtilAbility.checkRestrictions(sa, player) && sa.canPlay() && ComputerUtilCost.canPayCost(sa, player, false);
         } catch (final RuntimeException e) {
             return false;
         }
