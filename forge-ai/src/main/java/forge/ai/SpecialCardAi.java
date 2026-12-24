@@ -22,6 +22,7 @@ import com.google.common.collect.Table;
 import forge.StaticData;
 import forge.ai.ability.AnimateAi;
 import forge.ai.ability.CannotPlayAi;
+import forge.ai.ability.DestroyAllAi;
 import forge.ai.ability.FightAi;
 import forge.ai.ability.ProtectAi;
 import forge.ai.ability.SacrificeWorth;
@@ -26945,7 +26946,7 @@ public class SpecialCardAi {
         private static final int LONE_NET = 6;      // ...or a swing this big (a bomb, a token swarm)
 
         private static boolean destroyable(final Card c) {
-            return !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || c.hasSVar("SacMe"));
+            return !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || DestroyAllAi.isNoLoss(c));
         }
 
         private static int pieces(final Card c) { // a mutated pile dies as every card in it
@@ -39313,7 +39314,7 @@ public class SpecialCardAi {
 
         // DestroyAllAi's private predicate (DestroyAllAi.java:20), mirrored as MandateOfAbaddon does.
         private static boolean destroyable(final Card c) {
-            return !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || c.hasSVar("SacMe"));
+            return !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || DestroyAllAi.isNoLoss(c));
         }
 
         public static AiAbilityDecision consider(final Player ai, final SpellAbility sa) {
@@ -40849,7 +40850,7 @@ public class SpecialCardAi {
 
         // DestroyAllAi's private predicate (DestroyAllAi.java:20), mirrored.
         private static boolean destroyable(final Card c) {
-            return !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || c.hasSVar("SacMe"));
+            return !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || DestroyAllAi.isNoLoss(c));
         }
     }
 
@@ -79412,7 +79413,7 @@ public class SpecialCardAi {
         // caller) and DestroyAllAi's private destroyable predicate (:20)
         private static boolean affected(final Card c) {
             return (c.isArtifact() || c.isCreature() || c.isEnchantment())
-                    && !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || c.hasSVar("SacMe"));
+                    && !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || DestroyAllAi.isNoLoss(c));
         }
 
         // T -> net, over the opposing mana values <= tCap (between two of them only our side

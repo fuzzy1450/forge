@@ -17,7 +17,15 @@ import java.util.function.Predicate;
 
 public class DestroyAllAi extends SpellAbilityAi {
 
-    private static final Predicate<Card> predicate = c -> !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || c.hasSVar("SacMe"));
+    private static final Predicate<Card> predicate = c -> !(c.hasKeyword(Keyword.INDESTRUCTIBLE) || c.getCounters(CounterEnumType.SHIELD) > 0 || isNoLoss(c));
+
+    /**
+     * Whether a permanent marked as sacrifice fodder (SacMe) counts for nothing in a board wipe. A Treasure, Food or Clue
+     * token still counts: its mark only says that it is given up before other permanents.
+     */
+    public static boolean isNoLoss(final Card c) {
+        return c.hasSVar("SacMe") && (c.isCreature() || !c.isToken());
+    }
 
     /* (non-Javadoc)
      * @see forge.card.abilityfactory.SpellAiLogic#doTriggerAINoCost(forge.game.player.Player, java.util.Map, forge.card.spellability.SpellAbility, boolean)
