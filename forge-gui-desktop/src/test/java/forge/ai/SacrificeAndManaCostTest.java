@@ -14,6 +14,7 @@ import forge.ai.AiCardMemory.MemorySet;
 import forge.ai.simulation.ActivationGuard;
 import forge.game.Game;
 import forge.game.card.Card;
+import forge.game.card.CounterEnumType;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -364,7 +365,7 @@ public class SacrificeAndManaCostTest extends AITest {
         addCard("Swamp", ai);
         final List<Card> treasures = addTokens(TREASURE, 5, ai);
         final Card bear = addCard("Runeclaw Bear", game.getPlayers().get(0));
-        bear.setSVar("DestroyWhenDamaged", "True"); // as under Frozen Solid; -1/-1 is no damage
+        bear.setSVar("DestroyWhenDamaged", "True"); // as under Mortal Wound; -1/-1 is no damage
         final SpellAbility sa = ability(creature("Grim Hireling"));
 
         assertEquals(AiPlayDecision.WillPlay, judge(sa));
@@ -373,6 +374,27 @@ public class SacrificeAndManaCostTest extends AITest {
         playUntilStackClear(game);
         game.getAction().checkStateEffects(true);
         assertFalse(bear.isInPlay());
+    }
+
+    @Test
+    public void xIsTheToughnessWhereLethalDamageCountsPower() {
+        start(0);
+        addCard("Swamp", ai);
+        final List<Card> treasures = addTokens(TREASURE, 5, ai);
+        final Player opponent = game.getPlayers().get(0);
+        final Card turtle = addCard("Horned Turtle", opponent);
+        // 12/8, more than five Treasures can kill
+        addCard("Zilortha, Strength Incarnate", opponent).addCounterInternal(CounterEnumType.P1P1, 5, opponent, false, null, null);
+        game.getAction().checkStaticAbilities();
+        final SpellAbility sa = ability(creature("Grim Hireling"));
+
+        assertEquals(AiPlayDecision.WillPlay, judge(sa));
+        assertEquals(turtle, sa.getTargetCard());
+        assertTrue(cast(sa));
+        assertEquals("1/4 without damage: its power is not enough", 1, left(treasures));
+        playUntilStackClear(game);
+        game.getAction().checkStateEffects(true);
+        assertFalse(turtle.isInPlay());
     }
 
     // other decisions read what the last test payment would tap and use up

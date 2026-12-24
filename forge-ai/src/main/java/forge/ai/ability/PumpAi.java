@@ -615,7 +615,8 @@ public class PumpAi extends PumpAiBase {
     /** The least X for which -X/-X kills this creature: its toughness, or less where damage is on it already. */
     private static int getXToKill(final Card c) {
         final int toughness = c.getNetToughness();
-        return Math.max(1, c.hasKeyword(Keyword.INDESTRUCTIBLE) ? toughness : Math.min(toughness, c.getLethalDamage()));
+        final boolean damaged = c.getDamage() > 0 && !c.hasKeyword(Keyword.INDESTRUCTIBLE);
+        return Math.max(1, damaged ? Math.min(toughness, c.getLethalDamage()) : toughness);
     }
 
     private boolean pumpTgtAI(final Player ai, final SpellAbility sa, final int defense, final int attack, final boolean mandatory,
