@@ -324,6 +324,57 @@ public class SacrificeAndManaCostTest extends AITest {
         assertTrue(ironworks.isInPlay());
     }
 
+    @Test
+    public void xIsNoMoreTreasuresThanTheKillTakes() {
+        start(0);
+        addCard("Swamp", ai);
+        final List<Card> treasures = addTokens(TREASURE, 5, ai);
+        final Card bear = addCard("Runeclaw Bear", game.getPlayers().get(0));
+        final SpellAbility sa = ability(creature("Grim Hireling"));
+
+        assertEquals(AiPlayDecision.WillPlay, judge(sa));
+        assertEquals(2, (int) sa.getXManaCostPaid());
+        assertTrue(cast(sa));
+        assertEquals(3, left(treasures));
+        playUntilStackClear(game);
+        game.getAction().checkStateEffects(true);
+        assertFalse(bear.isInPlay());
+    }
+
+    @Test
+    public void damageAlreadyDoneLowersX() {
+        start(0);
+        addCard("Swamp", ai);
+        final List<Card> treasures = addTokens(TREASURE, 5, ai);
+        final Card giant = addCard("Hill Giant", game.getPlayers().get(0));
+        giant.setDamage(2);
+        final SpellAbility sa = ability(creature("Grim Hireling"));
+
+        assertEquals(AiPlayDecision.WillPlay, judge(sa));
+        assertTrue(cast(sa));
+        assertEquals(4, left(treasures));
+        playUntilStackClear(game);
+        game.getAction().checkStateEffects(true);
+        assertFalse(giant.isInPlay());
+    }
+
+    @Test
+    public void xIsTheToughnessWhereAnyDamageDestroys() {
+        start(0);
+        addCard("Swamp", ai);
+        final List<Card> treasures = addTokens(TREASURE, 5, ai);
+        final Card bear = addCard("Runeclaw Bear", game.getPlayers().get(0));
+        bear.setSVar("DestroyWhenDamaged", "True"); // as under Frozen Solid; -1/-1 is no damage
+        final SpellAbility sa = ability(creature("Grim Hireling"));
+
+        assertEquals(AiPlayDecision.WillPlay, judge(sa));
+        assertTrue(cast(sa));
+        assertEquals(3, left(treasures));
+        playUntilStackClear(game);
+        game.getAction().checkStateEffects(true);
+        assertFalse(bear.isInPlay());
+    }
+
     // other decisions read what the last test payment would tap and use up
 
     @Test

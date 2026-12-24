@@ -9,6 +9,7 @@ import forge.game.ability.ApiType;
 import forge.game.card.*;
 import forge.game.combat.CombatUtil;
 import forge.game.cost.Cost;
+import forge.game.cost.CostSacrifice;
 import forge.game.cost.CostTapType;
 import forge.game.keyword.Keyword;
 import forge.game.phase.PhaseHandler;
@@ -596,10 +597,25 @@ public class PumpAi extends PumpAiBase {
             return SpecialCardAi.FriendlyRivalry.consider(ai, sa);
         }
         if (stockTargeted) {
+            if (sa.isCurse() && defense < 0 && root.getXManaCostPaid() != null && root.getXManaCostPaid() == -defense
+                    && sa.getTargetCard() != null && sacrificesX(root.getPayCosts())) {
+                // the permanents given up for X are gone for good (Grim Hireling's Treasures): no more than the kill takes
+                root.setXManaCostPaid(Math.min(-defense, getXToKill(sa.getTargetCard())));
+            }
             return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
         }
 
         return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+    }
+
+    private static boolean sacrificesX(final Cost cost) {
+        return cost != null && cost.getCostParts().stream().anyMatch(part -> part instanceof CostSacrifice && part.getAmount().equals("X"));
+    }
+
+    /** The least X for which -X/-X kills this creature: its toughness, or less where damage is on it already. */
+    private static int getXToKill(final Card c) {
+        final int toughness = c.getNetToughness();
+        return Math.max(1, c.hasKeyword(Keyword.INDESTRUCTIBLE) ? toughness : Math.min(toughness, c.getLethalDamage()));
     }
 
     private boolean pumpTgtAI(final Player ai, final SpellAbility sa, final int defense, final int attack, final boolean mandatory,
