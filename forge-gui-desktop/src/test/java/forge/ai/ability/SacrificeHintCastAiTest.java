@@ -8,7 +8,6 @@ import forge.ai.LobbyPlayerAi;
 import forge.ai.PlayerControllerAi;
 import forge.game.Game;
 import forge.game.card.Card;
-import forge.game.card.CardCollection;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -16,6 +15,9 @@ import forge.game.zone.ZoneType;
 import org.testng.AssertJUnit;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Script hints (AIPreference SacCost) for five cards whose own effect sacrifices a permanent. SacrificeAi.sacrificeTgtAI
@@ -25,8 +27,10 @@ import org.testng.annotations.Test;
  * <li>Roiling Regrowth, Entish Restoration, Planar Engineering and Cycle of Renewal named only a tapped basic land, so
  * they waited for a turn in which one was tapped already. An untapped basic is now the second choice.</li>
  * <li>Korvold, Fae-Cursed King had no hint: without a small creature or a marked token the AI kept its commander in the
- * command zone. It now gives up a token, else a basic land, a tapped one first.</li>
+ * command zone. Any token or a basic land is now enough.</li>
  * </ul>
+ * The hint only opens the cast. What is given up is chosen when the effect resolves, by the marks and without the hint
+ * (ComputerUtil.choosePermanentsToSacrifice): a marked token, and among lands a tapped basic first.
  * The AI is player 1 on the Default profile, in its own second main phase: a creature waits for it.
  */
 public class SacrificeHintCastAiTest extends AITest {
@@ -47,23 +51,25 @@ public class SacrificeHintCastAiTest extends AITest {
     }
 
     @Test(dataProvider = "landRamp")
-    public void givesUpATappedBasicFirst(final String name, final int lands) {
-        // a guard: the first choice is what it was
+    public void givesUpABasicThatPaidForIt(final String name, final int lands) {
         final Player ai = setup();
-        addCards("Forest", lands, ai);
-        final Card tapped = addCard("Forest", ai);
-        tapped.setTapped(true);
-        AssertJUnit.assertSame(tapped, preferred(ai, inHand(name, ai)));
+        final List<Card> board = new ArrayList<>(addCards("Forest", lands, ai));
+        board.add(addCard("Karplusan Forest", ai));
+        final SpellAbility cast = inHand(name, ai);
+        AssertJUnit.assertTrue(ComputerUtil.handlePlayingSpellAbility(ai, cast, null));
+        final List<Card> paid = board.stream().filter(Card::isTapped).toList();
+        playUntilStackClear(ai.getGame());
+        final List<Card> gone = board.stream().filter(c -> !c.isInPlay()).toList();
+        AssertJUnit.assertEquals(name.equals("Planar Engineering") ? 2 : 1, gone.size());
+        AssertJUnit.assertTrue(gone.stream().allMatch(c -> c.isBasicLand() && paid.contains(c)));
     }
 
     @Test(dataProvider = "landRamp")
-    public void keepsNonbasicLands(final String name, final int lands) {
-        // a guard: no basic land, nothing given up, no cast
+    public void waitsForABasicLand(final String name, final int lands) {
+        // a guard: with nonbasic lands only it is not cast
         final Player ai = setup();
         addCards("Karplusan Forest", lands, ai);
-        final SpellAbility cast = inHand(name, ai);
-        AssertJUnit.assertNull(preferred(ai, cast));
-        AssertJUnit.assertFalse(brains(ai).canPlaySa(cast).willingToPlay());
+        AssertJUnit.assertFalse(brains(ai).canPlaySa(inHand(name, ai)).willingToPlay());
     }
 
     @Test
@@ -75,15 +81,21 @@ public class SacrificeHintCastAiTest extends AITest {
     }
 
     @Test
-    public void korvoldGivesUpATokenBeforeALand() {
+    public void korvoldGivesUpALand() {
         final Player ai = setup();
-        korvoldLands(ai);
-        final Card tapped = addCard("Forest", ai);
-        tapped.setTapped(true);
-        final SpellAbility cast = inHand("Korvold, Fae-Cursed King", ai);
-        AssertJUnit.assertSame(tapped, preferred(ai, cast));
+        final List<Card> lands = korvoldLands(ai);
+        castKorvold(ai);
+        AssertJUnit.assertEquals(1, lands.stream().filter(c -> !c.isInPlay()).count());
+    }
+
+    @Test
+    public void korvoldGivesUpAMarkedTokenBeforeALand() {
+        final Player ai = setup();
+        final List<Card> lands = korvoldLands(ai);
         final Card token = addToken("c_a_treasure_sac", ai);
-        AssertJUnit.assertSame(token, preferred(ai, cast));
+        castKorvold(ai);
+        AssertJUnit.assertFalse(token.isInPlay());
+        AssertJUnit.assertTrue(lands.stream().allMatch(Card::isInPlay));
     }
 
     private Player setup() {
@@ -97,10 +109,21 @@ public class SacrificeHintCastAiTest extends AITest {
         return ai;
     }
 
-    private void korvoldLands(final Player ai) {
-        addCards("Swamp", 2, ai);
-        addCards("Mountain", 2, ai);
-        addCards("Forest", 2, ai);
+    private List<Card> korvoldLands(final Player ai) {
+        final List<Card> lands = new ArrayList<>(addCards("Swamp", 2, ai));
+        lands.addAll(addCards("Mountain", 2, ai));
+        lands.addAll(addCards("Forest", 2, ai));
+        return lands;
+    }
+
+    private void castKorvold(final Player ai) {
+        final Game game = ai.getGame();
+        AssertJUnit.assertTrue(ComputerUtil.handlePlayingSpellAbility(ai, inHand("Korvold, Fae-Cursed King", ai), null));
+        playUntilStackClear(game);
+        while (!game.isGameOver() && game.getStack().addAllTriggeredAbilitiesToStack()) {
+            playUntilStackClear(game);
+        }
+        AssertJUnit.assertEquals(1, countCardsWithName(game, "Korvold, Fae-Cursed King"));
     }
 
     private SpellAbility inHand(final String name, final Player ai) {
@@ -108,11 +131,6 @@ public class SacrificeHintCastAiTest extends AITest {
         cast.setActivatingPlayer(ai);
         ai.getGame().getAction().checkStateEffects(true);
         return cast;
-    }
-
-    private static Card preferred(final Player ai, final SpellAbility cast) {
-        return ComputerUtil.getCardPreference(ai, cast.getHostCard(), "SacCost",
-                new CardCollection(ai.getCardsIn(ZoneType.Battlefield)), cast);
     }
 
     private static AiController brains(final Player ai) {
