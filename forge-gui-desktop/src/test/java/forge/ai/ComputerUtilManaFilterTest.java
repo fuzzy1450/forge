@@ -2,7 +2,9 @@ package forge.ai;
 
 import forge.game.Game;
 import forge.game.card.Card;
+import forge.game.card.CounterEnumType;
 import forge.game.mana.ManaCostBeingPaid;
+import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
@@ -14,6 +16,7 @@ import java.util.List;
 /**
  * Mana abilities that cost mana themselves ("{1}, {T}: Add {W}{U}" on the Signets, "{W/U}, {T}: Add {W}{W}, {W}{U},
  * or {U}{U}" on the Shadowmoor filter lands) used to be invisible to ComputerUtilMana, for the AI and for the human's auto-pay.
+ * So was the one that costs {0}, Vivi Ornitier's.
  */
 public class ComputerUtilManaFilterTest extends AITest {
 
@@ -289,5 +292,93 @@ public class ComputerUtilManaFilterTest extends AITest {
         Card wurmcoil = addCardToZone("Wurmcoil Engine", ai, ZoneType.Hand); // {6}
 
         AssertJUnit.assertTrue(payForReal(wurmcoil, ai));
+    }
+
+    // {0}: Add X mana in any combination of {U} and/or {R}, where X is its power. Only during your turn, once each turn
+    private Card addVivi(Player ai, int power) {
+        Card vivi = addCard("Vivi Ornitier", ai); // 0/3
+        vivi.setCounters(CounterEnumType.P1P1, power);
+        AssertJUnit.assertEquals(power, vivi.getNetPower());
+        return vivi;
+    }
+
+    @Test
+    public void abilityThatCostsZeroPaysForASpell() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+
+        addVivi(ai, 3);
+        Card divination = addCardToZone("Divination", ai, ZoneType.Hand); // {2}{U}
+
+        AssertJUnit.assertTrue(payForReal(divination, ai));
+    }
+
+    @Test
+    public void abilityThatCostsZeroPaysForBothColors() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+
+        addVivi(ai, 2);
+        Card charm = addCardToZone("Izzet Charm", ai, ZoneType.Hand); // {U}{R}
+
+        AssertJUnit.assertTrue(payForReal(charm, ai));
+    }
+
+    @Test
+    public void abilityForYourOwnTurnDoesNotPayOnTheOpponentsTurn() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+        Player opponent = game.getPlayers().get(0);
+
+        addVivi(ai, 3);
+        Card charm = addCardToZone("Izzet Charm", ai, ZoneType.Hand); // {U}{R}
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN1, opponent);
+
+        SpellAbility sa = charm.getFirstSpellAbility();
+        sa.setActivatingPlayer(ai);
+        AssertJUnit.assertFalse(ComputerUtilMana.canPayManaCost(sa, ai, 0, false));
+    }
+
+    @Test
+    public void abilityForOnceATurnDoesNotPayForASecondSpell() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+
+        addVivi(ai, 3);
+        Card divination = addCardToZone("Divination", ai, ZoneType.Hand); // {2}{U}
+        Card charm = addCardToZone("Izzet Charm", ai, ZoneType.Hand); // {U}{R}
+
+        AssertJUnit.assertTrue(payForReal(divination, ai));
+        SpellAbility sa = charm.getFirstSpellAbility();
+        sa.setActivatingPlayer(ai);
+        AssertJUnit.assertFalse(ComputerUtilMana.canPayManaCost(sa, ai, 0, false));
+    }
+
+    @Test(timeOut = 60_000)
+    public void abilityThatCostsZeroAndMakesNothingDoesNotPay() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+
+        addVivi(ai, 0);
+        Card flyingMen = addCardToZone("Flying Men", ai, ZoneType.Hand); // {U}
+
+        SpellAbility sa = flyingMen.getFirstSpellAbility();
+        sa.setActivatingPlayer(ai);
+        AssertJUnit.assertFalse(ComputerUtilMana.canPayManaCost(sa, ai, 0, false));
+
+        addCard("Island", ai);
+        AssertJUnit.assertTrue("the Island still pays", payForReal(flyingMen, ai));
+    }
+
+    @Test
+    public void abilityThatCostsXIsNotUsed() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+
+        Card rockets = addCard("Wizard's Rockets", ai); // {X}, {T}, Sacrifice: Add X mana in any combination of colors
+        AssertJUnit.assertFalse(rockets.isTapped());
+        AssertJUnit.assertEquals(1, rockets.getManaAbilities().size());
+
+        AssertJUnit.assertTrue(ComputerUtilMana.getAIPlayableMana(rockets).isEmpty());
     }
 }

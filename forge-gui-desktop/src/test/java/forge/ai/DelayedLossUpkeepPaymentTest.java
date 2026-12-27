@@ -693,6 +693,47 @@ public class DelayedLossUpkeepPaymentTest extends AITest {
         assertRows(rows, seen, taps, List.of(allowedPaid, allowedPaid), Set.of());
     }
 
+    /**
+     * {@link #payBoard} for Pact of Negation in the opponent's first main phase, with {@code lands} and Vivi Ornitier
+     * with that many +1/+1 counters, its power, on the AI's battlefield (below 0: no Vivi).
+     */
+    private List<Object> payWithVivi(final List<String> lands, final int power) {
+        final List<String> battlefield = new ArrayList<>(lands);
+        if (power >= 0) {
+            battlefield.add("Vivi Ornitier");
+        }
+        return payBoard("Pact of Negation", battlefield, List.of(), new ArrayList<>(), (game, ai) -> {
+            for (final Card c : ai.getCreaturesInPlay()) {
+                c.setCounters(CounterEnumType.P1P1, power);
+            }
+            game.getPhaseHandler().devModeSet(PhaseType.MAIN1, opponentOf(game, ai));
+        }, new ArrayList<>());
+    }
+
+    /**
+     * Vivi Ornitier's mana ({0}: X mana in any combination of {U} and/or {R}, X its power, only on its controller's own
+     * turn and only once each turn) for Pact of Negation's {3}{U}{U}. The next upkeep is in the AI's own turn, so the
+     * count takes that mana into account, and the payment has to make it. Allowed, and paid: two Islands and two
+     * Mountains with Vivi at power 3 or 1, four Mountains with Vivi at power 2, whose mana both blue pips need, and
+     * Vivi alone at power 5. Refused, and the AI loses once the Pact has resolved all the same: each four lands without
+     * Vivi. Refused though paid: the first four with Vivi at power 0. The Pact is a noncreature spell, so its cast puts
+     * a counter on Vivi, and that makes the fifth mana; the count reads the power before the cast.
+     * [the count's verdict, the AI lost by the end of its upkeep] per row.
+     */
+    @Test(timeOut = 300_000)
+    public void viviOrnitiersManaPaysTheDebtTheCountAllows() {
+        final List<String> twoAndTwo = List.of("Island", "Island", "Mountain", "Mountain");
+        final List<String> mountains = List.of("Mountain", "Mountain", "Mountain", "Mountain");
+        final List<Object> paid = Arrays.asList(null, false);
+        final List<Object> refused = Arrays.asList(DelayedLoss.PACT_UNPAYABLE, true);
+        final List<Object> refusedThoughPaid = Arrays.asList(DelayedLoss.PACT_UNPAYABLE, false);
+        AssertJUnit.assertEquals("[the count's verdict, the AI lost] per row",
+                List.of(paid, paid, paid, paid, refused, refused, refusedThoughPaid),
+                List.of(payWithVivi(twoAndTwo, 3), payWithVivi(twoAndTwo, 1), payWithVivi(mountains, 2),
+                        payWithVivi(List.of(), 5), payWithVivi(twoAndTwo, -1), payWithVivi(mountains, -1),
+                        payWithVivi(twoAndTwo, 0)));
+    }
+
     /** The count of these cards on the AI's battlefield in its first main phase, nothing in its hand. */
     private DelayedLoss.Mana countOf(final List<String> battlefield, final DelayedLoss.Due due) {
         final Game game = initAndCreateGame();

@@ -1044,9 +1044,9 @@ public final class DelayedLoss {
      * M27 and M29(c)), the removal's cards and life left out. Only renewable mana its own upkeep payment would use:
      * <ul>
      *   <li>the base is {@code ComputerUtilMana.getAIPlayableMana}; an ability counts only with cost parts that are a
-     *       tap, a life payment or a filter's mana, no restricted mana on any part of its chain (B5), none of the
-     *       timing words or limits the upkeep's own {@code canPlay()} refuses (M9), and its zone and state
-     *       restrictions met on today's board (M22); Mox Opal's metalcraft only from artifacts that stay;</li>
+     *       tap, a life payment, {0} (Vivi Ornitier) or a filter's mana, no restricted mana on any part of its chain
+     *       (B5), none of the timing words or limits the upkeep's own {@code canPlay()} refuses (M9), and its zone and
+     *       state restrictions met on today's board (M22); Mox Opal's metalcraft only from artifacts that stay;</li>
      *   <li>{@link Due#NEXT}: a source that untaps for certain (the read of 1.5, which builds nothing), the land drop
      *       still to come, and the pain budget {@code life - threat};</li>
      *   <li>{@link Due#NOW}: a source untapped now, but no summoning-sick creature's tap (M20), no land drop, the pain
