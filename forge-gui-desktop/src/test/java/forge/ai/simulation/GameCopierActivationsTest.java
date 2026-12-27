@@ -15,6 +15,7 @@ import forge.ai.ComputerUtilMana;
 import forge.ai.RunawayLoop;
 import forge.card.CardStateName;
 import forge.game.Game;
+import forge.game.ability.ApiType;
 import forge.game.card.ActivationTable;
 import forge.game.card.Card;
 import forge.game.card.CardFactory;
@@ -140,6 +141,31 @@ public class GameCopierActivationsTest extends SimulationTest {
         assertEquals(copied.size(), 2);
         assertTrue(copied.get(0).canPlay(), "the first is free in the copy as it is in the game");
         assertFalse(copied.get(1).canPlay(), "the second is used up");
+    }
+
+    /**
+     * Goddric has an ability of his own while two permanents entered this turn, and the copy does not know what entered:
+     * the use of the ability it lacks is not taken for a use of the next one.
+     */
+    @Test
+    public void theUseOfAnAbilityTheCopyLacksIsNotCountedForTheNextOne() {
+        setUp();
+        addCards("Forest", 3, ai);
+        addCards("Mountain", 3, ai);
+        final Card goddric = addCard("Goddric, Cloaked Reveler", ai);
+        final Card touch = addCardToZone("Touch of Vitae", ai, ZoneType.Hand);
+        moveToMain2(game, ai);
+        enter(addCardToZone("Ornithopter", ai, ZoneType.Hand));
+        enter(addCardToZone("Ornithopter", ai, ZoneType.Hand));
+        play(ai, spellAt(touch, ai, goddric));
+        assertEquals(abilities(goddric, ai).get(0).getApi(), ApiType.PumpAll, "his own comes first");
+        play(ai, abilities(goddric, ai).get(0));
+        assertTrue(ability(goddric, ai, ApiType.Untap).canPlay(), "the one Touch of Vitae gave him is free");
+
+        final GameCopier copier = copy(game);
+        final SpellAbility copied = ability(copier.find(goddric), copier.find(ai), ApiType.Untap);
+        assertEquals(copied.getActivationsThisTurn(), 0);
+        assertTrue(copied.canPlay(), "in the copy too");
     }
 
     /** Activate only once: a use on an earlier turn, which the turn's own count no longer has. */
@@ -563,6 +589,10 @@ public class GameCopierActivationsTest extends SimulationTest {
         return abilities(c, p).get(0);
     }
 
+    private static SpellAbility ability(final Card c, final Player p, final ApiType api) {
+        return abilities(c, p).stream().filter(sa -> sa.getApi() == api).findFirst().orElseThrow();
+    }
+
     private static SpellAbility spellOf(final Card c, final Player p) {
         final SpellAbility sa = c.getFirstSpellAbility();
         sa.setActivatingPlayer(p);
@@ -587,10 +617,10 @@ public class GameCopierActivationsTest extends SimulationTest {
         GameSimulator.resolveStack(p.getGame(), p.getWeakestOpponent());
     }
 
-    /** The land enters, and what that triggers resolves. */
-    private static void enter(final Card land) {
-        final Player p = land.getOwner();
-        p.getGame().getAction().moveToPlay(land, null, null);
+    /** The card enters, and what that triggers resolves. */
+    private static void enter(final Card c) {
+        final Player p = c.getOwner();
+        p.getGame().getAction().moveToPlay(c, null, null);
         GameSimulator.resolveStack(p.getGame(), p.getWeakestOpponent());
     }
 }
