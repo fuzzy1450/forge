@@ -457,8 +457,8 @@ public final class ComboPlan {
 
     /**
      * The life a kill has to take in the game of this player: 40 in a Commander game, 20 in every other. The rules are
-     * asked, not {@link Player#getStartingLife()}: a simulation copy registers its players anew, with 20 life in every
-     * format, and a deck has to read the same in the game and in its copies.
+     * asked, not {@link Player#getStartingLife()}: a deck has to read the same in every game of a format, and what a
+     * player starts at depends on more than that (a Vanguard avatar, being the Archenemy).
      */
     public static int lifeToTake(final Player player) {
         return player.getGame().getRules().hasAppliedVariant(GameType.Commander) ? 40 : 20;

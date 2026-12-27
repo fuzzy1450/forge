@@ -212,17 +212,18 @@ public class TutorStormKillTest extends AITest {
     }
 
     /**
-     * A simulation copy reads the deck as its game does. It registers its players anew, so their starting life is 20
-     * there in every format, enough for Grapeshot: the life has to come from the rules, which both games share.
+     * A simulation copy reads the deck as its game does: the life a kill has to take comes from the rules, which both
+     * games share.
      */
     @Test
     public void aCopyOfACommanderGameReadsTheDeckAsTheGameDoes() {
         commanderGame(GRAPESHOT);
         final Player copy = new GameSimulator(game, ai).getSimulatedAiPlayer();
         assertEquals("the starting life in the game", 40, ai.getStartingLife());
-        assertEquals("the starting life in its copy", 20, copy.getStartingLife());
+        assertEquals("the starting life in its copy", 40, copy.getStartingLife());
         assertSame(game.getRules(), copy.getGame().getRules());
 
+        copy.setStartingLife(20); // where Grapeshot is a kill: the scan asks the rules, not the player
         assertFalse(ComboPlan.scan(copy).summary(), isTutorStorm(copy));
     }
 

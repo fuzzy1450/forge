@@ -128,10 +128,12 @@ public class GameCopier {
             Player origPlayer = origGame.getPlayers().get(i);
             Player newPlayer = newGame.getPlayer(origPlayer.getId());
             newPlayer.setTeam(origPlayer.getTeam());
+            newPlayer.setStartingLife(origPlayer.getStartingLife()); // sets the life total too
             newPlayer.setLife(origPlayer.getLife(), null);
             newPlayer.setLifeLostLastTurn(origPlayer.getLifeLostLastTurn());
             newPlayer.setLifeLostThisTurn(origPlayer.getLifeLostThisTurn());
             newPlayer.setLifeGainedThisTurn(origPlayer.getLifeGainedThisTurn());
+            newPlayer.setLifeGainedTimesThisTurn(origPlayer.getLifeGainedTimesThisTurn());
             newPlayer.setCommitedCrimeThisTurn(origPlayer.getCommittedCrimeThisTurn());
             newPlayer.setDilemmasFacedThisTurn(origPlayer.getDilemmasFacedThisTurn());
             newPlayer.setLifeStartedThisTurnWith(origPlayer.getLifeStartedThisTurnWith());
@@ -195,6 +197,8 @@ public class GameCopier {
             if (ArrivalProbe.watching()) {
                 ArrivalProbe.descendCopied(copyPlayer, origPlayer, oldCopierCount, origPlayer.getDescended());
             }
+            // setLife counted a life total above the starting life as a gain, for the player's whole team
+            copyPlayer.addLifeGainedByTeamThisTurn(origPlayer.getLifeGainedByTeamThisTurn() - copyPlayer.getLifeGainedByTeamThisTurn());
         }
         final IEntityMap lenient = lenientMap(newGame);
 

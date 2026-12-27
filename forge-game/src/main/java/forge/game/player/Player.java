@@ -437,7 +437,7 @@ public class Player extends GameEntity implements Comparable<Player> {
         return startingLife;
     }
     public final void setStartingLife(final int startLife) {
-        //Should only be called from newGame().
+        //Should only be called from newGame(), and for the players of a copy of the game.
         startingLife = startLife;
         life = startLife;
         view.updateLife(this);
@@ -2433,6 +2433,9 @@ public class Player extends GameEntity implements Comparable<Player> {
 
     public final int getLifeGainedTimesThisTurn() {
         return lifeGainedTimesThisTurn;
+    }
+    public final void setLifeGainedTimesThisTurn(final int n) {
+        lifeGainedTimesThisTurn = n;
     }
 
     public final int getLifeLostThisTurn() {
