@@ -57,11 +57,12 @@ public class MergeStormHoldsTest extends AITest {
 
     /** The interplay review's P5 board: three tutors and eight cheap mana cards, Sensei's Divining Top, Dark Ritual and
      *  Lotus Petal in hand, a Swamp and an Island on the battlefield, in the AI's own Main 2 of a Commander game. With
-     *  a storm finisher in the slot, Brain Freeze, the list reads as a tutor storm; with Counterspell there, as no combo.
+     *  a storm finisher that can kill in the slot, Tendrils of Agony, the list reads as a tutor storm; with Counterspell
+     *  there, as no combo.
      *  P5's own slot card, {@code Flusterstorm}, was a finisher by its Storm keyword until upstream's af7df3488ea
      *  (#12606) left counterspells out of the storm finishers ({@link #flusterstormNoLongerMakesTheListATutorStorm}). */
     private void commanderBoard(final boolean storm) {
-        commanderBoard(storm ? "Brain Freeze" : "Counterspell", storm);
+        commanderBoard(storm ? TENDRILS : "Counterspell", storm);
     }
 
     private void commanderBoard(final String slot, final boolean tutorStorm) {
@@ -203,10 +204,12 @@ public class MergeStormHoldsTest extends AITest {
     /** P5's own list, Flusterstorm in the slot, re-pinned: it read as a tutor storm and a rollout held its hand (null,
      *  {@link #aRolloutHolds} at 3384f8bba2a); since upstream's af7df3488ea (#12606) a counterspell with storm copies
      *  itself and wins nothing, so it is no storm finisher, the list reads as no tutor storm, and a rollout plays
-     *  Lotus Petal as it does for the Counterspell list. */
+     *  Lotus Petal as it does for the Counterspell list. The card is asked itself, too: its copies take no life, so the
+     *  list would be no tutor storm with it as a finisher either. */
     @Test(timeOut = 120_000)
     public void flusterstormNoLongerMakesTheListATutorStorm() {
         commanderBoard("Flusterstorm", false);
+        assertFalse(ComboPlan.isStormFinisher(createCard("Flusterstorm", ai)));
         game.markAsSimulationCopy();
 
         assertEquals("Lotus Petal", decide());

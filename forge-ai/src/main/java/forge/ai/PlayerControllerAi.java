@@ -2054,7 +2054,7 @@ public class PlayerControllerAi extends PlayerController {
                     }
                 }
             }
-            pieces = ComboPlan.scan(cards).pieceNames();
+            pieces = ComboPlan.scan(cards, ComboPlan.lifeToTake(player)).pieceNames();
         } catch (final RuntimeException e) {
             return complaints;
         }
