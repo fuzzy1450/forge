@@ -702,11 +702,23 @@ public class DelayedLossUpkeepPaymentTest extends AITest {
         if (power >= 0) {
             battlefield.add("Vivi Ornitier");
         }
+        return payOnTheirTurn(battlefield, power, null);
+    }
+
+    /**
+     * {@link #payBoard} for Pact of Negation in the opponent's first main phase, with that many +1/+1 counters on each
+     * creature of the AI and {@code lock} on the opponent's battlefield (null: nothing there).
+     */
+    private List<Object> payOnTheirTurn(final List<String> battlefield, final int counters, final String lock) {
         return payBoard("Pact of Negation", battlefield, List.of(), new ArrayList<>(), (game, ai) -> {
             for (final Card c : ai.getCreaturesInPlay()) {
-                c.setCounters(CounterEnumType.P1P1, power);
+                c.setCounters(CounterEnumType.P1P1, counters);
             }
-            game.getPhaseHandler().devModeSet(PhaseType.MAIN1, opponentOf(game, ai));
+            final Player opponent = opponentOf(game, ai);
+            if (lock != null) {
+                addCard(lock, opponent);
+            }
+            game.getPhaseHandler().devModeSet(PhaseType.MAIN1, opponent);
         }, new ArrayList<>());
     }
 
@@ -734,6 +746,25 @@ public class DelayedLossUpkeepPaymentTest extends AITest {
                         payWithVivi(twoAndTwo, 0)));
     }
 
+    /**
+     * Mana that a permanent of the opponent locks is none the upkeep's payment can make: Cursed Totem stops Vivi
+     * Ornitier's, as every creature's, and Null Rod stops Sol Ring's, as every artifact's. The payer asks that of each
+     * ability, so the count has to ask it too. Pact of Negation's {3}{U}{U} with two Islands, two Mountains and Vivi at
+     * power 3, and with three Islands and Sol Ring. Beside the lock: refused, and the AI loses once the Pact has
+     * resolved all the same. Without it: allowed, and paid.
+     * [the count's verdict, the AI lost by the end of its upkeep] per row.
+     */
+    @Test(timeOut = 300_000)
+    public void manaThatTheOpponentLocksPaysNoDebt() {
+        final List<String> withVivi = List.of("Island", "Island", "Mountain", "Mountain", "Vivi Ornitier");
+        final List<String> withSolRing = List.of("Island", "Island", "Island", "Sol Ring");
+        final List<Object> paid = Arrays.asList(null, false);
+        final List<Object> refused = Arrays.asList(DelayedLoss.PACT_UNPAYABLE, true);
+        AssertJUnit.assertEquals("[the count's verdict, the AI lost] per row", List.of(refused, paid, refused, paid),
+                List.of(payOnTheirTurn(withVivi, 3, "Cursed Totem"), payOnTheirTurn(withVivi, 3, null),
+                        payOnTheirTurn(withSolRing, 0, "Null Rod"), payOnTheirTurn(withSolRing, 0, null)));
+    }
+
     /** The count of these cards on the AI's battlefield in its first main phase, nothing in its hand. */
     private DelayedLoss.Mana countOf(final List<String> battlefield, final DelayedLoss.Due due) {
         final Game game = initAndCreateGame();
@@ -745,6 +776,19 @@ public class DelayedLossUpkeepPaymentTest extends AITest {
         }
         game.getAction().checkStateEffects(true);
         return DelayedLoss.count(ai, due, DelayedLoss.Removal.NONE);
+    }
+
+    /**
+     * An ability that works once each turn may have been used already in the upkeep the AI is in, so it pays no debt
+     * that is due now; a debt of the next upkeep is paid in a turn of its own. Pact of Negation's {3}{U}{U} with two
+     * Islands, two Mountains and Vivi Ornitier at power 1, from Glorious Anthem.
+     */
+    @Test(timeOut = 300_000)
+    public void anAbilityThatWorksOnceEachTurnPaysNoDebtDueNow() {
+        final DelayedLoss.Debt debt = DelayedLoss.Debt.of("3 U U");
+        final List<String> board = List.of("Island", "Island", "Mountain", "Mountain", "Glorious Anthem", "Vivi Ornitier");
+        AssertJUnit.assertFalse("due now", countOf(board, DelayedLoss.Due.NOW).pays(debt));
+        AssertJUnit.assertTrue("due at the next upkeep", countOf(board, DelayedLoss.Due.NEXT).pays(debt));
     }
 
     /**

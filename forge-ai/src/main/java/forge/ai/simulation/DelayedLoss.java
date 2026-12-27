@@ -1045,8 +1045,9 @@ public final class DelayedLoss {
      * <ul>
      *   <li>the base is {@code ComputerUtilMana.getAIPlayableMana}; an ability counts only with cost parts that are a
      *       tap, a life payment, {0} (Vivi Ornitier) or a filter's mana, no restricted mana on any part of its chain
-     *       (B5), none of the timing words or limits the upkeep's own {@code canPlay()} refuses (M9), and its zone and
-     *       state restrictions met on today's board (M22); Mox Opal's metalcraft only from artifacts that stay;</li>
+     *       (B5), none of the timing words or limits the upkeep's own {@code canPlay()} refuses (M9), its zone and
+     *       state restrictions met on today's board (M22), and no effect that locks it there (Cursed Totem, Null Rod);
+     *       Mox Opal's metalcraft only from artifacts that stay;</li>
      *   <li>{@link Due#NEXT}: a source that untaps for certain (the read of 1.5, which builds nothing), the land drop
      *       still to come, and the pain budget {@code life - threat};</li>
      *   <li>{@link Due#NOW}: a source untapped now, but no summoning-sick creature's tap (M20), no land drop, the pain
@@ -1407,6 +1408,9 @@ public final class DelayedLoss {
             return null; // M20: a creature that came under the AI's control this turn cannot tap for a debt due now
         }
         ManaConversion.withActivator(ma);
+        if (!ma.checkRestrictions(c, ai)) {
+            return null; // locked by an effect the payer asks for too: an opponent's Cursed Totem or Null Rod
+        }
         if (r != null && (!r.checkZoneRestrictions(c, ma) || !r.checkOtherRestrictions(c, ma, ai)
                 || r.isMetalcraft() && lasting.get() < 3)) {
             return null; // M22: zone and state restrictions on today's board; Opal's metalcraft from lasting artifacts
