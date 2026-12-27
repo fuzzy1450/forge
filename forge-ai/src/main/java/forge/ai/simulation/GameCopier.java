@@ -38,6 +38,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 public class GameCopier {
     private static final ZoneType[] ZONES = new ZoneType[] {
@@ -231,7 +232,7 @@ public class GameCopier {
                     }
                 }
             }
-            for (SpellAbility sa : abilitiesOfAllStates(c)) {
+            for (SpellAbility sa : ofAllStates(c, CardState::getSpellAbilities)) {
                 Player activatingPlayer = sa.getActivatingPlayer();
                 if (activatingPlayer != null && activatingPlayer.getGame() != newGame) {
                     sa.setActivatingPlayer(gameObjectMap.map(activatingPlayer));
@@ -264,6 +265,10 @@ public class GameCopier {
         }
 
         newGame.getAction().checkStateEffects(true); //ensure state based effects and triggers are updated
+        // only now does the copy have the abilities that static abilities grant
+        for (Map.Entry<Card, Card> entry : cardMap.entrySet()) {
+            copyActivations(entry.getKey(), entry.getValue());
+        }
         SicknessProbe.afterCopy(origGame, cardMap::get); // print-only, off unless -Dflatmc.sicknessprobe is set
         keepHasteTheCopyLost();
         newGame.getTriggerHandler().resetActiveTriggers();
@@ -309,6 +314,65 @@ public class GameCopier {
         }
     }
 
+    /**
+     * Copies how often each ability of a card was used this turn and this game, and how often it resolved this turn, on
+     * the faces that are not up as well. Without the counts, what works only once each turn would work again in every copy.
+     */
+    private void copyActivations(Card origCard, Card newCard) {
+        if (origCard.getAbilityActivatedThisTurn().isEmpty() && origCard.getAbilityActivatedThisGame().isEmpty()
+                && origCard.getAbilityResolvedThisTurn().isEmpty()) {
+            return;
+        }
+        List<SpellAbility> newAbilities = Lists.newArrayList(ofAllStates(newCard, CardState::getSpellAbilities));
+        for (SpellAbility origSa : ofAllStates(origCard, CardState::getSpellAbilities)) {
+            copyActivations(origCard, origSa, newCard, takeCounterpart(origSa, newAbilities));
+        }
+        List<Trigger> newTriggers = Lists.newArrayList(ofAllStates(newCard, CardState::getTriggers));
+        for (Trigger origTrigger : ofAllStates(origCard, CardState::getTriggers)) {
+            Trigger newTrigger = takeCounterpart(origTrigger, newTriggers);
+            if (newTrigger != null) {
+                // a trigger's uses are counted for its overriding ability
+                copyActivations(origCard, origTrigger.getOverridingAbility(), newCard, newTrigger.getOverridingAbility());
+            }
+        }
+    }
+
+    private void copyActivations(Card origCard, SpellAbility origSa, Card newCard, SpellAbility newSa) {
+        if (origSa == null || newSa == null) {
+            return;
+        }
+        copyActivators(origCard.getAbilityActivatedThisTurn(), origSa, newCard.getAbilityActivatedThisTurn(), newSa);
+        copyActivators(origCard.getAbilityActivatedThisGame(), origSa, newCard.getAbilityActivatedThisGame(), newSa);
+        copyActivators(origCard.getAbilityResolvedThisTurn(), origSa, newCard.getAbilityResolvedThisTurn(), newSa);
+    }
+
+    private void copyActivators(ActivationTable origTable, SpellAbility origSa, ActivationTable newTable, SpellAbility newSa) {
+        Multiset<Player> origActivators = origTable.getActivators(origSa);
+        if (origActivators.isEmpty()) {
+            return;
+        }
+        Multiset<Player> newActivators = HashMultiset.create();
+        for (Multiset.Entry<Player> e : origActivators.entrySet()) {
+            // most triggers have no activating player: null stays null
+            newActivators.add(playerMap.get(e.getElement()), e.getCount());
+        }
+        newTable.setActivators(newSa, newActivators);
+    }
+
+    /**
+     * Takes the first ability or trigger that comes from the same script line off the list. Asked in the original card's
+     * order, this keeps apart what reads alike (Necrotic Ooze with two copies of one card in the graveyards).
+     */
+    private static <T extends CardTraitBase> T takeCounterpart(T orig, List<T> candidates) {
+        for (T candidate : candidates) {
+            if (candidate.getOriginalMapParams().equals(orig.getOriginalMapParams())) {
+                candidates.remove(candidate);
+                return candidate;
+            }
+        }
+        return null;
+    }
+
     private void copyStack(Game origGame, Game newGame, IEntityMap map) {
         // The stack is listed from the top; copy it from the bottom up, because a spell that targets another spell
         // (a counterspell) can only be pointed at the copy of that spell once the copy exists.
@@ -342,13 +406,14 @@ public class GameCopier {
     }
 
     /**
-     * The abilities of every state of a card, including the faces that are not up and those under or over a copy effect.
+     * The abilities or the triggers of every state of a card, each once: first of the state that is up, then of the other
+     * faces and of those under or over a copy effect. A card and its copy have them in the same order, for takeCounterpart.
      * Unlike Card.getAllSpellAbilities this avoids Card.getState, which gives a card that is a copy any face it lacks.
      */
-    private static Iterable<SpellAbility> abilitiesOfAllStates(final Card c) {
+    private static <T> Iterable<T> ofAllStates(final Card c, final Function<CardState, Iterable<T>> traits) {
         // Nearly every card has a single state, and copying is a hot path, so that case collects nothing twice.
         if (c.getCloneStates().isEmpty() && c.getStates().size() == 1 && c.getCurrentStateName() == CardStateName.Original) {
-            return c.getSpellAbilities();
+            return traits.apply(c.getCurrentState());
         }
         final Set<CardState> states = Sets.newLinkedHashSet();
         states.add(c.getCurrentState());
@@ -358,10 +423,15 @@ public class GameCopier {
         for (final CardCloneStates clone : c.getCloneStates().values()) {
             states.addAll(clone.values());
         }
-        // by identity: SpellAbility equality goes by id, which last known information copies share
-        final Set<SpellAbility> result = Collections.newSetFromMap(new IdentityHashMap<>());
+        final List<T> result = new ArrayList<>();
+        // by identity: equality goes by id, which last known information copies share
+        final Set<T> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (final CardState state : states) {
-            state.getSpellAbilities().forEach(result::add);
+            for (final T trait : traits.apply(state)) {
+                if (seen.add(trait)) {
+                    result.add(trait);
+                }
+            }
         }
         return result;
     }
@@ -752,19 +822,7 @@ public class GameCopier {
             if (c.isSuspected()) {
                 newCard.setSuspected(true);
             }
-            if (c.isPlaneswalker()) {
-                for (SpellAbility sa : c.getAllSpellAbilities()) {
-                    int active = sa.getActivationsThisTurn();
-                    if (sa.isPwAbility() && active > 0) {
-                        SpellAbility newSa = findSAInCard(sa, newCard);
-                        if (newSa != null) {
-                            for (int i = 0; i < active; i++) {
-                                newCard.addAbilityActivated(newSa);
-                            }
-                        }
-                    }
-                }
-            }
+            newCard.setPlaneswalkerAbilityActivated(c.getPlaneswalkerAbilityActivated(), c.planeswalkerActivationLimitUsed());
 
             newCard.setFlipped(c.isFlipped());
             for (Map.Entry<Long, CardCloneStates> e : c.getCloneStates().entrySet()) {

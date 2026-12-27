@@ -1935,6 +1935,11 @@ public class ComputerUtil {
             return false;
         }
 
+        // the roll is a brake for the real game: a copy has the game's uses, and RunawayLoop stops it after five of its own
+        if (sa.getHostCard().getGame().isSimulationCopy()) {
+            return false;
+        }
+
         // Combo-aware AI, piece 2 (spec 2026-10-29-combo-aware-ai-loops-design.md section 6.8, amended): lifted for the
         // rest of a turn in which the activating player's loop driver acted for the abilities whose counts its go-off
         // inflates, Walking Ballista's, Thrasios's and Kinnan's dig, so they meet no random refusal; no draw then, a

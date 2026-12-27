@@ -8393,6 +8393,11 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
         return planeswalkerActivationLimitUsed;
     }
 
+    public void setPlaneswalkerAbilityActivated(int activated, boolean limitUsed) {
+        planeswalkerAbilityActivated = activated;
+        planeswalkerActivationLimitUsed = limitUsed;
+    }
+
     public void resetActivationsPerTurn() {
         planeswalkerAbilityActivated = 0;
         planeswalkerActivationLimitUsed = false;

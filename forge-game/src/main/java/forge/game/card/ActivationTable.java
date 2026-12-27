@@ -46,6 +46,15 @@ public class ActivationTable extends ForwardingTable<SpellAbility, Optional<Stat
         }
     }
 
+    public void setActivators(SpellAbility sa, Multiset<Player> activators) {
+        SpellAbility root = sa.getRootAbility();
+        SpellAbility original = getOriginal(sa);
+
+        if (original != null) {
+            delegate().put(original, Optional.ofNullable(root.getGrantorStatic()), activators);
+        }
+    }
+
     public int get(SpellAbility sa) {
         return getActivators(sa).size();
     }
