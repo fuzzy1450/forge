@@ -37,12 +37,26 @@ import forge.util.SimScope;
  * evaluation is inside the walk, the test cancels the scope. The evaluation must then end at the walk's own check(),
  * which only the fix can do. Without it, the GameAbandoned can only come from a later random draw, so the thrower
  * names the fix.
+ * <p>
+ * The decision's first prediction is a small one, and its makeGangBlocks is over in a few milliseconds. Now and then
+ * (one run in thirty) the test sees that one, and by the time it cancels, the evaluation is in the long prediction's
+ * makeGoodBlocks, whose check() answers. Such a run says nothing about the search, so it is played again, up to five
+ * times in all.
  */
 public class AiStallCancelTest extends AITest {
     private static final String BLOCKS = "forge.ai.AiBlockController";
 
     @Test(timeOut = 300_000)
     public void aDecisionStalledInTheGangBlockSearchEndsAtTheSearchsCheckOnceItsGameIsCancelled() throws Exception {
+        String answered = null;
+        for (int run = 0; run < 5 && !(BLOCKS + ".makeGangBlocks").equals(answered); run++) {
+            answered = cancelInTheGangBlockSearch();
+        }
+        Assert.assertEquals(answered, BLOCKS + ".makeGangBlocks", "the check() of the search it stalled in");
+    }
+
+    /** One stalled decision, cancelled once its evaluation is seen in makeGangBlocks: the method whose check() ended it. */
+    private String cancelInTheGangBlockSearch() throws InterruptedException {
         final SimScope scope = new SimScope(11L);
         final Set<Thread> evaluationsBefore = evaluationThreads();
         final AtomicReference<Throwable> ended = new AtomicReference<>();
@@ -88,10 +102,9 @@ public class AiStallCancelTest extends AITest {
                 "forge.util.SimScope.checkCancelled", "thrown by the cancel point, not by a later draw");
         Assert.assertEquals(thrower[1].getClassName() + "." + thrower[1].getMethodName(),
                 "forge.util.AITimeoutTracker.check", "reached through check()");
-        Assert.assertEquals(thrower[2].getClassName() + "." + thrower[2].getMethodName(), BLOCKS + ".makeGangBlocks",
-                "the check() of the search it stalled in");
         evaluation.join(5_000);
         Assert.assertFalse(evaluation.isAlive(), "its evaluation thread ended too");
+        return thrower[2].getClassName() + "." + thrower[2].getMethodName();
     }
 
     private static Set<Thread> evaluationThreads() {
