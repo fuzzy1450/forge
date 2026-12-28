@@ -713,7 +713,11 @@ public class CountersPutAi extends CountersAi {
 
         // a solved Case has nothing else to do: it is cashed in as soon as there is something to animate (Case of the Filched Falcon, #12058)
         final boolean cashInCase = sacSelf && source.getType().hasSubtype("Case");
-        if (!ComputerUtilCost.checkSacrificeCost(ai, abCost, source, sa, immediately || cashInCase)) {
+        // neither has a Mutagen token: it is used up with the mana that is left after the spells of the second main phase (it sorts last)
+        final boolean useUpMutagen = sacSelf && source.getType().hasSubtype("Mutagen") && ph.is(PhaseType.MAIN2, ai)
+                && !ComputerUtilCard.isUselessCreature(ai, sa.getTargetCard()) && !sa.getTargetCard().hasSVar("EndOfTurnLeavePlay")
+                && hasManaLeftOver(ai, sa);
+        if (!ComputerUtilCost.checkSacrificeCost(ai, abCost, source, sa, immediately || cashInCase || useUpMutagen)) {
             return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
         }
 
@@ -736,6 +740,23 @@ public class CountersPutAi extends CountersAi {
         }
 
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * Whether the {1} of the ability would be lost at the end of the turn: only sources that can be used again would pay
+     * for it, not a Treasure, and no instant in hand needs them on the opponent's turn. Mana in the pool is lost anyway.
+     */
+    private static boolean hasManaLeftOver(final Player ai, final SpellAbility sa) {
+        final CardCollection payers = ComputerUtilMana.getManaSourcesToPayCost(
+                ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false), sa, ai, false);
+        final CardCollection sources = ComputerUtilMana.getManaSourcesForNextTurn(ai);
+        if (payers == null || !sources.containsAll(payers)) {
+            return false;
+        }
+        final int left = CardLists.count(ComputerUtilMana.getAvailableManaSources(ai, true), sources::contains) - payers.size();
+        final int mana = ComputerUtilMana.getAvailableManaEstimate(ai);
+        return payers.isEmpty() || ai.getCardsIn(ZoneType.Hand).stream()
+                .noneMatch(c -> (c.isInstant() || c.hasKeyword(Keyword.FLASH)) && c.getCMC() > left && c.getCMC() <= mana);
     }
 
     @Override
