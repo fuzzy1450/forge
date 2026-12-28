@@ -5,6 +5,7 @@ import java.util.*;
 import forge.ai.ComputerUtilCard;
 import forge.ai.ComputerUtilCost;
 import forge.card.mana.ManaCost;
+import forge.game.GameType;
 import forge.game.ability.ApiType;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
@@ -46,7 +47,7 @@ import forge.game.zone.ZoneType;
  *       is worth it;</li>
  *   <li>{@link Kind#REANIMATOR}: reanimation spells and big creatures that are better in the graveyard than in hand;</li>
  *   <li>{@link Kind#STORM}: a storm payoff and the rituals and cantrips that feed it;</li>
- *   <li>{@link Kind#TUTOR_STORM}: a storm finisher that is found by tutors (Infernal Tutor, Beseech the Mirror,
+ *   <li>{@link Kind#TUTOR_STORM}: a storm finisher that can kill, found by tutors (Infernal Tutor, Beseech the Mirror,
  *       Wishes, Wishclaw Talisman) and cast with fast mana (rituals, moxen, Lotus Petal, Lion's Eye Diamond); the finisher
  *       is held until the storm count makes it lethal;</li>
  *   <li>{@link Kind#CREATURE_COPY}: Splinter Twin or Kiki-Jiki with a creature that untaps or copies;</li>
@@ -93,6 +94,8 @@ public final class ComboPlan {
 
     /** A deck with fewer spells than this is never read for combos. */
     static final int MIN_SPELLS = 12;
+    /** About the most spells of one storm turn: a storm card that needs more of them to kill cannot kill. */
+    private static final int STORM_TURN_SPELLS = 20;
     /** Bounds for the progress bonus, in evaluator points. */
     private static final int TERM_MAX = 500;
     private static final int TERM_MIN = -300;
@@ -446,10 +449,19 @@ public final class ComboPlan {
     /** Reads the deck of this player (every card it owns in a game zone, the sideboard excluded) once. */
     public static ComboPlan scan(final Player player) {
         try {
-            return scan(deckCards(player));
+            return scan(deckCards(player), lifeToTake(player));
         } catch (final RuntimeException e) {
             return EMPTY; // a refinement only: never let it break a game
         }
+    }
+
+    /**
+     * The life a kill has to take in the game of this player: 40 in a Commander game, 20 in every other. The rules are
+     * asked, not {@link Player#getStartingLife()}: a simulation copy registers its players anew, with 20 life in every
+     * format, and a deck has to read the same in the game and in its copies.
+     */
+    public static int lifeToTake(final Player player) {
+        return player.getGame().getRules().hasAppliedVariant(GameType.Commander) ? 40 : 20;
     }
 
     /** The cards that make up the player's deck right now, wherever they are. */
@@ -457,11 +469,17 @@ public final class ComboPlan {
         return CardCollection.combine(player.getCardsIn(DECK_ZONES), player.getCardsIn(ZoneType.Stack));
     }
 
+    /** Reads a list of cards that belongs to no game, as a deck for a game of 20 life. */
+    public static ComboPlan scan(final Iterable<Card> cards) {
+        return scan(cards, 20);
+    }
+
     /**
      * Reads a list of cards once and keeps the strongest combos (at most {@link #MAX_COMBOS}). The returned plan
      * always reports {@link #isScanComplete()}: every card was looked at, whether or not a combo was found.
+     * {@code life} is what a kill has to take, see {@link #lifeToTake}.
      */
-    public static ComboPlan scan(final Iterable<Card> cards) {
+    public static ComboPlan scan(final Iterable<Card> cards, final int life) {
         final List<Card> spells = new ArrayList<>();
         final List<Card> lands = new ArrayList<>();
         int scanned = 0;
@@ -483,7 +501,7 @@ public final class ComboPlan {
         addIfFound(found, massReanimation(spells));
         addIfFound(found, reanimator(spells));
         addIfFound(found, storm(spells));
-        addIfFound(found, tutorStorm(spells));
+        addIfFound(found, tutorStorm(spells, life));
         addIfFound(found, creatureCopy(spells));
         addIfFound(found, cascadePayoff(spells));
         addIfFound(found, cheatFatty(spells));
@@ -2575,9 +2593,16 @@ public final class ComboPlan {
         }
         return false;
     }
-    private static Combo tutorStorm(final List<Card> spells) {
+
+    /**
+     * The deck keeps its fast mana for the kill, so one of its finishers has to be able to kill: its copies take
+     * {@code life} within {@link #STORM_TURN_SPELLS} spells. Brain Freeze and Empty the Warrens take none, and
+     * Grapeshot takes too little when the opponent starts at 40.
+     */
+    private static Combo tutorStorm(final List<Card> spells, final int life) {
         final Set<String> payoffs = new LinkedHashSet<>();
         final Set<String> enablers = new LinkedHashSet<>();
+        boolean kills = false;
         int finishers = 0;
         int mana = 0;
         int tutors = 0;
@@ -2586,6 +2611,7 @@ public final class ComboPlan {
             if (isStormFinisher(c)) {
                 payoffs.add(c.getName());
                 finishers++;
+                kills |= perCopyDamage(c) * STORM_TURN_SPELLS >= life;
             } else if (isLibraryTutor(c)) {
                 enablers.add(c.getName());
                 tutors++;
@@ -2597,7 +2623,7 @@ public final class ComboPlan {
                 mana++;
             }
         }
-        if (finishers < 1 || tutors < 3 || mana < 8) {
+        if (!kills || tutors < 3 || mana < 8) {
             return null;
         }
         final int strength = 25 + 4 * Math.min(mana, 8) + 3 * Math.min(tutors, 6) + 8 * Math.min(finishers, 3)

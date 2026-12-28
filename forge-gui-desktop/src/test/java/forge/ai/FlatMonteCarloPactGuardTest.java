@@ -369,18 +369,24 @@ public class FlatMonteCarloPactGuardTest extends AITest {
         AssertJUnit.assertEquals("pact-unpayable", verdict(ai, onTheirTurn(game, ai, "Pact of Negation")));
     }
 
-    /** Mirrors stored game 3685600: Vivi Ornitier's {0} ability is no filter, and the payment never uses it. */
+    /**
+     * Vivi Ornitier's {0} ability works on its controller's own turn only, and the next upkeep is in one: the payment
+     * uses it there (DelayedLossUpkeepPaymentTest pays such a debt with it). With no power it makes no mana.
+     */
     @Test
-    public void viviOrnitierDoesNotPay() {
+    public void viviOrnitierPays() {
         final Game game = initAndCreateGame();
         final Player ai = game.getPlayers().get(1);
         addCards("Island", 2, ai);
         addCards("Mountain", 2, ai);
         final Card vivi = addCard("Vivi Ornitier", ai);
         vivi.setSickness(false);
+        AssertJUnit.assertEquals("Vivi has power 0", 0, vivi.getNetPower());
+        AssertJUnit.assertEquals("four lands for {3}{U}{U}", "pact-unpayable",
+                verdict(ai, onTheirTurn(game, ai, "Pact of Negation")));
         vivi.setCounters(CounterEnumType.P1P1, 3);
         AssertJUnit.assertEquals("Vivi has power 3", 3, vivi.getNetPower());
-        AssertJUnit.assertEquals("pact-unpayable", verdict(ai, onTheirTurn(game, ai, "Pact of Negation")));
+        assertAllowed("Vivi's mana beside the four lands", verdict(ai, onTheirTurn(game, ai, "Pact of Negation")));
     }
 
     /** Mirrors stored game 3686108: The Cabbage Merchant taps two Foods, not itself. */

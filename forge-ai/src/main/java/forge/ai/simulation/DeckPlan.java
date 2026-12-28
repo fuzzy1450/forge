@@ -129,7 +129,7 @@ public final class DeckPlan {
                 }
             });
 
-    /** The deck as a sorted list of card names: the same list, wherever its cards are, gives the same key. */
+    /** The deck as a sorted list of card names: within one format the same list gives the same key, wherever its cards are. */
     private static String deckKey(final Player player) {
         final List<String> names = new ArrayList<>();
         for (final Card c : player.getAllCards()) {
@@ -138,9 +138,10 @@ public final class DeckPlan {
             }
         }
         Collections.sort(names);
-        // the same list is a different deck in a Commander game, where the commander is part of it
+        // the same list is a different deck in a Commander game, where the commander is part of it, and in a format with
+        // more life to take, where fewer cards can kill
         final boolean cmd = !player.getCommanders().isEmpty();
-        return (cmd ? "cmd#" : "") + String.join("|", names);
+        return (cmd ? "cmd#" : "") + ComboPlan.lifeToTake(player) + "#" + String.join("|", names);
     }
 
     /** The plan for a profile setting: "off", "auto" or the name of an archetype. */

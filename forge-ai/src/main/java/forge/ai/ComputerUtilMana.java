@@ -2921,9 +2921,9 @@ public class ComputerUtilMana {
             if (api != ApiType.Mana && api != ApiType.ManaReflected && api != ApiType.ChooseColor && api != ApiType.ChoosePlayer) {
                 continue;
             }
-            // a mana ability that itself costs mana is only usable if it's a filter
+            // a mana ability that itself costs mana is only usable if it costs {0} (Vivi Ornitier) or is a filter
             final Cost cost = a.getPayCosts();
-            if (cost.hasManaCost() && !isFilterManaAbility(a)) {
+            if (cost.hasManaCost() && !cost.getTotalMana().isZero() && !isFilterManaAbility(a)) {
                 continue;
             }
 
@@ -2989,7 +2989,7 @@ public class ComputerUtilMana {
     /**
      * A "filter" mana ability produces at least as much mana as it costs, such as a Signet, a filter land or Chromatic Star.
      * Its only other costs are a tap or sacrificing a noncreature source.
-     * These are the only mana abilities with a mana cost that the AI can pay for.
+     * Besides those that cost {0}, these are the only mana abilities with a mana cost that the AI can pay for.
      */
     private static boolean isFilterManaAbility(final SpellAbility ma) {
         // an exhaust ability works only once per game
