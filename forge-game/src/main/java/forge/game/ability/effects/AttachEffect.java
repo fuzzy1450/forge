@@ -116,6 +116,11 @@ public class AttachEffect extends SpellAbilityEffect {
             attachTo = chooser.getController().chooseSingleEntityForEffect(choices, sa, title, params);
         } else {
             FCollection<GameEntity> targets = new FCollection<>(getDefinedEntitiesOrTargeted(sa, "Defined"));
+            if (targets.size() > 1) {
+                // Remembered also finds the players that a remembered creature remembers itself (Sower of Discord)
+                final CardCollectionView toAttach = attachments;
+                targets.removeIf(e -> toAttach.stream().noneMatch(a -> e.canBeAttached(a, sa)));
+            }
             if (targets.isEmpty()) {
                 return;
             }
