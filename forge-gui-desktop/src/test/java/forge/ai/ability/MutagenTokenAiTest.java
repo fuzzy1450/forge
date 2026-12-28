@@ -145,8 +145,8 @@ public class MutagenTokenAiTest extends AITest {
 
     @DataProvider
     public Object[][] sourcesNotToCountOn() {
-        // it came this turn; it needs five lands; it would be used up
-        return new Object[][] { {"Llanowar Elves"}, {"Temple of the False God"}, {"Lotus Petal"} };
+        // it came this turn; it needs five lands; it would be used up; its mana is for its controller's own turn
+        return new Object[][] { {"Llanowar Elves"}, {"Temple of the False God"}, {"Lotus Petal"}, {"Vivi Ornitier"} };
     }
 
     @Test(dataProvider = "sourcesNotToCountOn")

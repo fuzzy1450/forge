@@ -753,7 +753,10 @@ public class CountersPutAi extends CountersAi {
         if (payers == null || !sources.containsAll(payers)) {
             return false;
         }
-        final int left = CardLists.count(ComputerUtilMana.getAvailableManaSources(ai, true), sources::contains) - payers.size();
+        // what is left for the opponent's turn; mana for its controller's own turn (Vivi Ornitier) is not
+        final int left = CardLists.count(ComputerUtilMana.getAvailableManaSources(ai, true),
+                c -> sources.contains(c) && !payers.contains(c)
+                        && ComputerUtilMana.getAIPlayableMana(c).stream().anyMatch(ma -> !ma.hasParam("PlayerTurn")));
         final int mana = ComputerUtilMana.getAvailableManaEstimate(ai);
         return payers.isEmpty() || ai.getCardsIn(ZoneType.Hand).stream()
                 .noneMatch(c -> (c.isInstant() || c.hasKeyword(Keyword.FLASH)) && c.getCMC() > left && c.getCMC() <= mana);
