@@ -743,8 +743,8 @@ public class CountersPutAi extends CountersAi {
     }
 
     /**
-     * Whether the {1} of the ability would be lost at the end of the turn: only sources that untap again would pay for it,
-     * not a Treasure, and no instant in hand needs all of those on the opponent's turn. Mana in the pool is lost anyway.
+     * Whether the {1} of the ability would be lost at the end of the turn: only sources that can be used again would pay
+     * for it, not a Treasure, and no instant in hand needs them on the opponent's turn. Mana in the pool is lost anyway.
      */
     private static boolean hasManaLeftOver(final Player ai, final SpellAbility sa) {
         final CardCollection payers = ComputerUtilMana.getManaSourcesToPayCost(
@@ -753,10 +753,10 @@ public class CountersPutAi extends CountersAi {
         if (payers == null || !sources.containsAll(payers)) {
             return false;
         }
-        final int untapped = sources.filter(Card::isUntapped).size();
+        final int left = CardLists.count(ComputerUtilMana.getAvailableManaSources(ai, true), sources::contains) - payers.size();
         final int mana = ComputerUtilMana.getAvailableManaEstimate(ai);
         return payers.isEmpty() || ai.getCardsIn(ZoneType.Hand).stream()
-                .noneMatch(c -> (c.isInstant() || c.hasKeyword(Keyword.FLASH)) && c.getCMC() >= untapped && c.getCMC() <= mana);
+                .noneMatch(c -> (c.isInstant() || c.hasKeyword(Keyword.FLASH)) && c.getCMC() > left && c.getCMC() <= mana);
     }
 
     @Override

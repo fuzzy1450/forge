@@ -42,18 +42,18 @@ public class MutagenTokenAiTest extends AITest {
     }
 
     @Test
-    public void aTurnCastsTheSpellAndThenUsesTheTokens() {
-        // red before the rule: the tokens are still there
+    public void aTurnCastsTheSpellAndThenUsesATokenWithTheRest() {
+        // red before the rule: both tokens are still there
         final Player ai = setup(PhaseType.MAIN1);
         final Game game = ai.getGame();
-        addCards("Forest", 4, ai);
+        addCards("Forest", 3, ai);
         addCard("Hill Giant", ai);
         addCardToZone("Grizzly Bears", ai, ZoneType.Hand);
         final List<Card> tokens = addTokens(MUTAGEN, 2, ai);
         playTurn(game);
         AssertJUnit.assertEquals(1, countCardsWithName(game, "Grizzly Bears"));
-        AssertJUnit.assertTrue(tokens.stream().noneMatch(Card::isInPlay));
-        AssertJUnit.assertEquals(2, ai.getCreaturesInPlay().stream().mapToInt(c -> c.getCounters(CounterEnumType.P1P1)).sum());
+        AssertJUnit.assertEquals(1, tokens.stream().filter(Card::isInPlay).count());
+        AssertJUnit.assertEquals(1, ai.getCreaturesInPlay().stream().mapToInt(c -> c.getCounters(CounterEnumType.P1P1)).sum());
     }
 
     @Test
@@ -88,7 +88,7 @@ public class MutagenTokenAiTest extends AITest {
 
     @Test
     public void aTurnUsesFourTokensBesideAnInstant() {
-        // the search compares with holding the mana for the instant, which five of the six lands leave castable
+        // one land is enough for the instant and four pay for the tokens; the search compares that with holding the mana
         final Player ai = setup(PhaseType.MAIN2);
         final Game game = ai.getGame();
         addCards("Forest", 6, ai);
@@ -97,6 +97,19 @@ public class MutagenTokenAiTest extends AITest {
         final List<Card> tokens = addTokens(MUTAGEN, 4, ai);
         playTurn(game);
         AssertJUnit.assertEquals(0, tokens.stream().filter(Card::isInPlay).count());
+    }
+
+    @Test
+    public void aTurnKeepsTheOnlyLandForAnInstant() {
+        // a guard: the search does not bring back a use that the rule refused
+        final Player ai = setup(PhaseType.MAIN2);
+        final Game game = ai.getGame();
+        addCard("Forest", ai);
+        addCard("Hill Giant", ai);
+        addCardToZone("Giant Growth", ai, ZoneType.Hand);
+        final Card token = addToken(MUTAGEN, ai);
+        playTurn(game);
+        AssertJUnit.assertTrue(token.isInPlay());
     }
 
     @Test
@@ -125,6 +138,38 @@ public class MutagenTokenAiTest extends AITest {
         final Player ai = setup(PhaseType.MAIN2);
         addCards("Forest", lands, ai);
         addCard("Forest", ai).setTapped(true);
+        addCard("Grizzly Bears", ai);
+        addCardToZone(name, ai, ZoneType.Hand);
+        AssertJUnit.assertEquals(leftOver, decision(counters(addToken(MUTAGEN, ai), ai)).willingToPlay());
+    }
+
+    @DataProvider
+    public Object[][] sourcesNotToCountOn() {
+        // it came this turn; it needs five lands; it would be used up
+        return new Object[][] { {"Llanowar Elves"}, {"Temple of the False God"}, {"Lotus Petal"} };
+    }
+
+    @Test(dataProvider = "sourcesNotToCountOn")
+    public void anInstantKeepsTheOnlyLandToCountOn(final String name) {
+        final Player ai = setup(PhaseType.MAIN2);
+        addCard("Forest", ai);
+        addCard(name, ai);
+        addCard("Grizzly Bears", ai);
+        addCardToZone("Giant Growth", ai, ZoneType.Hand);
+        AssertJUnit.assertFalse(decision(counters(addToken(MUTAGEN, ai), ai)).willingToPlay());
+    }
+
+    @DataProvider
+    public Object[][] besideSuppressionField() {
+        return new Object[][] { {"Giant Growth", true}, {"Naturalize", false} };
+    }
+
+    @Test(dataProvider = "besideSuppressionField")
+    public void everyLandThatPaysIsMissingForAnInstant(final String name, final boolean leftOver) {
+        // the ability costs {3}: three of the four lands
+        final Player ai = setup(PhaseType.MAIN2);
+        addCard("Suppression Field", ai.getSingleOpponent());
+        addCards("Forest", 4, ai);
         addCard("Grizzly Bears", ai);
         addCardToZone(name, ai, ZoneType.Hand);
         AssertJUnit.assertEquals(leftOver, decision(counters(addToken(MUTAGEN, ai), ai)).willingToPlay());
