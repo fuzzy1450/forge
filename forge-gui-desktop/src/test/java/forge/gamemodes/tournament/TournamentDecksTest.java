@@ -83,7 +83,8 @@ public class TournamentDecksTest extends AITest {
         assertEquals(read, saved);
         TournamentDecks loaded = TournamentDecks.fromSaved(t, read);
         assertEquals(loaded.deck(0).getName(), "Entered");
-        assertEquals(loaded.deck(1).getMain(), deck.getMain());
+        // This fork's pools keep the order cards were added in, and a saved deck comes back in the file's: compared as pools
+        assertTrue(loaded.deck(1).getMain().equals(deck.getMain()));
         assertEquals(loaded.deck(1).get(DeckSection.Sideboard), deck.get(DeckSection.Sideboard));
     }
 }
