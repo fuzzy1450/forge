@@ -767,6 +767,9 @@ public class Game {
         age = GameStage.GameOver;
 
         for (Player p : getPlayers()) {
+            if (reason == GameEndReason.Draw && p.getOutcome() == null) {
+                p.intentionalDraw();
+            }
             p.onGameOver();
         }
 

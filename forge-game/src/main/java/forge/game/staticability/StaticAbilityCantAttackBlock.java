@@ -279,6 +279,9 @@ public class StaticAbilityCantAttackBlock {
     }
 
     public static boolean cantBlockBy(final Card attacker, final Card blocker) {
+        if (attacker.isDiving()) {
+            return true;
+        }
         final Game game = attacker.getGame();
         if (!game.mayHaveStaticAbilityMode(StaticAbilityMode.CantBlockBy)
                 && (blocker == null || blocker.getGame() == game)) {

@@ -242,14 +242,14 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
                 write("{ai}'s spells cast this turn 0 -> 1", () -> game.getStack().getSpellsCastThisTurn().add(two.get(0))),
 
                 write("{ai}'s Library zone, card 1: {forest} -> {mountain}",
-                        () -> ai.getZone(ZoneType.Library).reorder(mountain, 0)),
+                        () -> reorder(ai.getZone(ZoneType.Library), mountain, 0)),
                 write("{ai}'s Library zone, card 2: {island} -> {mountain}",
-                        () -> ai.getZone(ZoneType.Library).reorder(mountain, 1)),
+                        () -> reorder(ai.getZone(ZoneType.Library), mountain, 1)),
                 write("{opp}'s Graveyard zone, card 1: {shock} -> {bolt}",
-                        () -> opp.getZone(ZoneType.Graveyard).reorder(bolt, 0)),
+                        () -> reorder(opp.getZone(ZoneType.Graveyard), bolt, 0)),
                 write("{ai}'s Battlefield zone, card 5: {bear} -> {giant}",
-                        () -> ai.getZone(ZoneType.Battlefield).reorder(giant, 4)),
-                write("stack zone, card 1: {opt} -> {ponder}", () -> game.getStackZone().reorder(ponder, 0)),
+                        () -> reorder(ai.getZone(ZoneType.Battlefield), giant, 4)),
+                write("stack zone, card 1: {opt} -> {ponder}", () -> reorder(game.getStackZone(), ponder, 0)),
 
                 write("{bear} tapped false -> true", () -> bear.setTapped(true)),
                 write("{bear} damage 0 -> 1", () -> bear.setDamage(1)),
@@ -279,7 +279,7 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
         final long t = game.getTimestamp();
         assertEquals(wrote(() -> {
             bear.setTapped(true);
-            ai.getZone(ZoneType.Library).reorder(mountain, 0);
+            reorder(ai.getZone(ZoneType.Library), mountain, 0);
             opp.setStartingLife(13);
             game.setMonarch(ai);
             game.getNextTimestamp();
@@ -365,7 +365,7 @@ public class FlatMcRolloutCheckTest extends FlatMcTestBase {
                 final Card first = put("Shock", p, z);
                 final Card second = put("Opt", p, z);
                 final int at = zone.size() - 2;
-                assertEquals(wrote(() -> zone.reorder(second, at)), WROTE + p + "'s " + z.name() + " zone, card "
+                assertEquals(wrote(() -> reorder(zone, second, at)), WROTE + p + "'s " + z.name() + " zone, card "
                         + (at + 1) + ": " + told(first) + " -> " + told(second));
                 assertEquals(wrote(() -> zone.remove(first)), WROTE + p + "'s " + z.name() + " zone " + (at + 2) + " -> "
                         + (at + 1));

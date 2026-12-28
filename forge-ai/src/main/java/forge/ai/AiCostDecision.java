@@ -49,7 +49,6 @@ public class AiCostDecision extends CostDecisionMakerBase {
     @Override
     public PaymentDecision visit(CostAddMana cost) {
         int c = cost.getAbilityAmount(ability);
-
         return PaymentDecision.number(c);
     }
 
@@ -117,8 +116,8 @@ public class AiCostDecision extends CostDecisionMakerBase {
             return PaymentDecision.card(fitting);
         }
         if (type.equals("Hand")) {
-            if (hand.size() > 1 && ability.getActivatingPlayer() != null) {
-                hand = ability.getActivatingPlayer().getController().orderMoveToZoneList(hand, ZoneType.Graveyard, ability);
+            if (hand.size() > 1) {
+                hand = player.getController().orderMoveToZoneList(hand, ZoneType.Graveyard, ability);
             }
             return PaymentDecision.card(hand);
         }
@@ -130,8 +129,8 @@ public class AiCostDecision extends CostDecisionMakerBase {
 
         if (type.equals("Random")) {
             CardCollectionView randomSubset = CardLists.getRandomSubList(new CardCollection(hand), c);
-            if (randomSubset.size() > 1 && ability.getActivatingPlayer() != null) {
-                randomSubset = ability.getActivatingPlayer().getController().orderMoveToZoneList(randomSubset, ZoneType.Graveyard, ability);
+            if (randomSubset.size() > 1) {
+                randomSubset = player.getController().orderMoveToZoneList(randomSubset, ZoneType.Graveyard, ability);
             }
             return PaymentDecision.card(randomSubset);
         }
@@ -171,12 +170,11 @@ public class AiCostDecision extends CostDecisionMakerBase {
 
     @Override
     public PaymentDecision visit(CostDraw cost) {
-        if (!cost.canPay(ability, player, isEffect())) {
+        List<Player> res = cost.getPotentialPlayers(player, ability);
+        if (res.isEmpty()) {
             return null;
         }
         int c = cost.getAbilityAmount(ability);
-
-        List<Player> res = cost.getPotentialPlayers(player, ability);
 
         PaymentDecision decision = PaymentDecision.players(res);
         decision.c = c;
@@ -185,9 +183,6 @@ public class AiCostDecision extends CostDecisionMakerBase {
 
     @Override
     public PaymentDecision visit(CostPromiseGift cost) {
-        if (!cost.canPay(ability, player, isEffect())) {
-            return null;
-        }
         List<Player> res = cost.getPotentialPlayers(player, ability);
         // I should only choose one of these right?
         // TODO Choose the "worst" player.
@@ -683,7 +678,10 @@ public class AiCostDecision extends CostDecisionMakerBase {
 
         CardCollectionView typeList;
         if (cost.payCostFromSource()) {
-            typeList = new CardCollection(ability.getHostCard());
+            if (!source.isInPlay()) {
+                return null;
+            }
+            typeList = new CardCollection(source);
         } else {
             typeList = CardLists.getValidCards(player.getCardsIn(ZoneType.Battlefield), cost.getType().split(";"), player, source, ability);
         }
@@ -901,6 +899,9 @@ public class AiCostDecision extends CostDecisionMakerBase {
         }
 
         if (!cost.payCostFromSource()) {
+            if (!source.isInPlay()) {
+                return null;
+            }
             if (SpecialCardAi.IonStorm.isOwnCounterCost(ability, cost)) {
                 // a +1/+1 counter only from a creature that keeps one and survives: the donor
                 // DamageDealAi judged the activation on, or null (never the first-found fallback)

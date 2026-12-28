@@ -121,7 +121,7 @@ public class WalkSummaryTest extends AITest {
         }
         Card frozen = withEffect(p, ZoneType.Library, CANT_UNTAP);
         cards.add(3, frozen);
-        library.reorder(frozen, 3);
+        reorder(library, frozen, 3);
         AssertJUnit.assertEquals(cards, List.copyOf(library.getCards()));
 
         // the first walk only notes the zone; nothing is passed
@@ -355,7 +355,7 @@ public class WalkSummaryTest extends AITest {
             cards.add(i % 3 == 1 ? withEffect(p, ZoneType.Library, CANT_UNTAP) : quiet(p, ZoneType.Library));
         }
         List<Runnable> writes = List.of(
-                () -> library.reorder(cards.get(0), 5),
+                () -> reorder(library, cards.get(0), 5),
                 library::shuffle,
                 () -> library.remove(cards.get(2)),
                 () -> library.add(cards.get(2), 0),
@@ -703,10 +703,10 @@ public class WalkSummaryTest extends AITest {
             AssertJUnit.assertNotNull(s);
             UndoManager.Mark mark = game.getUndoManager().markForRollback(game);
             AssertJUnit.assertNotNull(mark);
-            library.reorder(cards.get(0), 3);
+            reorder(library, cards.get(0), 3);
             if (round == 1) {
                 // and back: the same cards in the same order, but the list has moved on
-                library.reorder(cards.get(0), 0);
+                reorder(library, cards.get(0), 0);
             }
             summarize(game);
             AssertJUnit.assertTrue(game.getUndoManager().rollbackTo(game, mark));

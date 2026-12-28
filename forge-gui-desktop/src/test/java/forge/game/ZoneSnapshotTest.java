@@ -319,7 +319,7 @@ public class ZoneSnapshotTest extends AITest {
         Zone graveyard = p0.getZone(ZoneType.Graveyard);
         assertSnapshotsAsAddedOneAtATime(game);
         Card last = graveyard.get(graveyard.size() - 1);
-        graveyard.reorder(last, 0);
+        reorder(graveyard, last, 0);
         assertSnapshotsAsAddedOneAtATime(game);
         assertSame(game.getCardsIn(ZoneType.Graveyard).get(0), last);
         assertSame(game.getCardsIn(ZoneType.STATIC_ABILITIES_SOURCE_ZONES).get(0), last);

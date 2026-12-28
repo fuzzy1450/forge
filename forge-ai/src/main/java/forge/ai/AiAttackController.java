@@ -1277,6 +1277,7 @@ public class AiAttackController {
 
         if (defendingOpponent.getLife() > 0 && !defendingOpponent.cantLoseForZeroOrLessLife()) {
             int totalCombatDamage = tramplers.stream().map(c -> trampleDmg.getOrDefault(c, 0)).reduce(0, Integer::sum);
+            // TODO include lifelink negating
             if (totalCombatDamage >= defendingOpponent.getLife()) {
                 return true;
             }

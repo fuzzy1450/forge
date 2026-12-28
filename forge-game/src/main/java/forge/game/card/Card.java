@@ -279,6 +279,8 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
     private int timesSaddledThisTurn = 0;
     private CardCollection saddledByThisTurn;
 
+    private boolean diving = false;
+
     private boolean visitedThisTurn = false;
 
     private int classLevel = 1;
@@ -2769,7 +2771,7 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
                         || keyword.startsWith("Bestow") || keyword.startsWith("Surge")
                         || keyword.startsWith("Transmute") || keyword.startsWith("Suspend")
                         || keyword.startsWith("Dash") || keyword.startsWith("Disturb")
-                        || keyword.equals("Undaunted")
+                        || keyword.equals("Undaunted") || keyword.equals("Schooling")
                         || keyword.startsWith("Cycling") || keyword.startsWith("TypeCycling")
                         || keyword.startsWith("Embalm") || keyword.equals("Prowess")
                         || keyword.startsWith("Strive") || keyword.startsWith("Escalate")
@@ -2983,8 +2985,11 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
         if (solved) {
             sb.append("Solved\r\n");
         }
-        if (saddled) {
+        if (isSaddled()) {
             sb.append("Saddled\r\n");
+        }
+        if (isDiving()) {
+            sb.append("Diving\r\n");
         }
         if (isSuspected()) {
             sb.append("Suspected\r\n");
@@ -3521,7 +3526,7 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
             if (sa.isLandAbility()) {
                 continue;
             }
-            if (sa.isBasicSpell() && sa.getPayCosts().isOnlyManaCost()) {
+            if (sa.isSpell() && sa.isBasicSpell() && sa.getPayCosts().isOnlyManaCost()) {
                 continue;
             }
             return false;
@@ -6792,13 +6797,6 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
     public final void setSaddledByThisTurn(final CardCollection saddlers) {
         saddledByThisTurn = saddlers;
     }
-    public void resetSaddled() {
-        final boolean changed = isSaddled();
-        setSaddled(false);
-        if (saddledByThisTurn != null) saddledByThisTurn = null;
-        timesSaddledThisTurn = 0;
-        if (changed) updateAbilityTextForView();
-    }
     public final boolean isSaddled() {
         return saddled;
     }
@@ -6806,6 +6804,29 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
         this.saddled = saddled;
         if (saddled) timesSaddledThisTurn++;
         return true;
+    }
+
+    public void resetSaddled() {
+        final boolean changed = isSaddled();
+        setSaddled(false);
+        if (saddledByThisTurn != null) saddledByThisTurn = null;
+        timesSaddledThisTurn = 0;
+        if (changed) updateAbilityTextForView();
+    }
+
+    public final boolean isDiving() {
+        return diving;
+    }
+
+    public final boolean setDiving(final boolean diving) {
+        this.diving = diving;
+        return true;
+    }
+
+    public void resetDiving() {
+        final boolean changed = isDiving();
+        setDiving(false);
+        if (changed) updateAbilityTextForView();
     }
 
     public StaticAbility getSuspectedStatic() {
@@ -7611,6 +7632,7 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
         resetExertedThisTurn();
         resetCrewed();
         resetSaddled();
+
         visitedThisTurn = false;
         resetMayPlayTurn();
         resetChosenModeTurn();

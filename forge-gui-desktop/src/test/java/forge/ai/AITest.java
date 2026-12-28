@@ -14,12 +14,14 @@ import forge.game.GameStage;
 import forge.game.GameType;
 import forge.game.Match;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
 import forge.game.card.CardFactory;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.player.RegisteredPlayer;
 import forge.game.spellability.SpellAbility;
+import forge.game.zone.Zone;
 import forge.game.zone.ZoneType;
 import forge.gui.GuiBase;
 import forge.item.IPaperCard;
@@ -147,6 +149,14 @@ public class AITest {
         c.setGameTimestamp(p.getGame().getNextTimestamp());
         p.getZone(zone).add(c);
         return c;
+    }
+
+    /** Moves a card of the zone to the index in the zone's own order. */
+    protected static void reorder(final Zone zone, final Card c, final int index) {
+        final CardCollection cards = new CardCollection(zone);
+        cards.remove(c);
+        cards.add(index, c);
+        zone.setCards(cards);
     }
 
     protected Card addCard(String name, Player p) {
