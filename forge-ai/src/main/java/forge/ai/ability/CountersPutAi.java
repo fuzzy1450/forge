@@ -713,7 +713,10 @@ public class CountersPutAi extends CountersAi {
 
         // a solved Case has nothing else to do: it is cashed in as soon as there is something to animate (Case of the Filched Falcon, #12058)
         final boolean cashInCase = sacSelf && source.getType().hasSubtype("Case");
-        if (!ComputerUtilCost.checkSacrificeCost(ai, abCost, source, sa, immediately || cashInCase)) {
+        // neither has a Mutagen token: it is used up with the mana that is left after the spells of the second main phase
+        final boolean useUpMutagen = sacSelf && source.getType().hasSubtype("Mutagen") && ph.is(PhaseType.MAIN2, ai)
+                && !ComputerUtilCard.isUselessCreature(ai, sa.getTargetCard()) && hasManaLeftOver(ai, sa);
+        if (!ComputerUtilCost.checkSacrificeCost(ai, abCost, source, sa, immediately || cashInCase || useUpMutagen)) {
             return new AiAbilityDecision(0, AiPlayDecision.CantAfford);
         }
 
@@ -736,6 +739,19 @@ public class CountersPutAi extends CountersAi {
         }
 
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+    }
+
+    /**
+     * Whether the {1} of the ability would be lost at the end of the turn: it comes from a source that untaps again, not
+     * from a Treasure, and no instant in hand needs it on the opponent's turn. An ability that costs no mana needs none.
+     */
+    private static boolean hasManaLeftOver(final Player ai, final SpellAbility sa) {
+        if (ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, ai, true, 0, false).isPaid()) {
+            return true;
+        }
+        final int sources = ComputerUtilMana.getManaSourcesForNextTurn(ai).filter(Card::isUntapped).size();
+        return sources > 0 && ai.getCardsIn(ZoneType.Hand).stream()
+                .noneMatch(c -> (c.isInstant() || c.hasKeyword(Keyword.FLASH)) && c.getCMC() == sources);
     }
 
     @Override
