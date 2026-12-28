@@ -749,6 +749,9 @@ public class GameCopier {
             if (c.isSaddled()) {
                 newCard.setSaddled(true);
             }
+            if (c.isDiving()) {
+                newCard.setDiving(true);
+            }
             if (c.isSuspected()) {
                 newCard.setSuspected(true);
             }
