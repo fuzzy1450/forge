@@ -38,11 +38,11 @@ public class CostPaymentStack implements Iterable<CostPaymentStack.Entry> {
         stack.clear();
     }
 
-    /** What the payments under way have chosen to sacrifice, so that none of them uses up a permanent of another. */
-    public CardCollection getChosenSacrifices() {
+    /** What the payments under way have chosen, so that none of them uses up a permanent of another. */
+    public CardCollection getChosenCards() {
         final CardCollection result = new CardCollection();
         for (final Entry entry : stack) {
-            result.addAll(entry.payment().getChosenSacrifices());
+            result.addAll(entry.payment().getChosenCards());
         }
         return result;
     }

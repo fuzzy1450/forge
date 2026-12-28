@@ -31,19 +31,28 @@ public class AiCostDecision extends CostDecisionMakerBase {
     private final CardCollection tapped;
     /** What the sacrifice parts decided so far have chosen: a permanent can be sacrificed for one of them only. */
     private final CardCollection sacrificed = new CardCollection();
+    /** What the last test payment uses up for mana, which is paid first: it can't be tapped for the rest any more. */
+    private final CardCollection usedUp;
+    /** A test only asks what the AI would sacrifice: that is no choice for the simulation to try out. */
+    private final boolean test;
 
     public AiCostDecision(Player ai0, SpellAbility sa, final boolean effect) {
         this(ai0, sa, effect, false);
     }
     public AiCostDecision(Player ai0, SpellAbility sa, final boolean effect, final boolean payMana) {
+        this(ai0, sa, effect, payMana, false);
+    }
+    AiCostDecision(Player ai0, SpellAbility sa, final boolean effect, final boolean payMana, final boolean test) {
         super(ai0, effect, sa, sa.getHostCard());
 
+        this.test = test;
         discarded = new CardCollection();
         tapped = new CardCollection();
         Set<Card> tappedForMana = AiCardMemory.getMemorySet(ai0, MemorySet.PAYS_TAP_COST);
         if (!payMana && tappedForMana != null) {
             tapped.addAll(tappedForMana);
         }
+        usedUp = payMana ? new CardCollection() : AiAttackController.remembered(ai0, MemorySet.PAYS_SAC_COST);
     }
 
     @Override
@@ -321,8 +330,7 @@ public class AiCostDecision extends CostDecisionMakerBase {
         CardCollection food = CardLists.filter(player.getCardsIn(ZoneType.Battlefield), CardPredicates.isType("Food"), CardPredicates.canBeSacrificedBy(ability, isEffect()));
         CardCollection exile = CardLists.filter(player.getCardsIn(ZoneType.Graveyard), CardPredicates.canExiledBy(ability, isEffect()));
         if (!food.isEmpty()) {
-            final AiController aic = ((PlayerControllerAi)player.getController()).getAi();
-            CardCollectionView list = aic.chooseSacrificeType("Food", ability, isEffect(), 1, null);
+            CardCollectionView list = chooseSacrificeType("Food", 1, null);
             return list == null ? null : PaymentDecision.card(list);
         } else {
             CardCollectionView chosen = ComputerUtil.chooseExileFromList(player, exile, source, 3, ability, isEffect());
@@ -481,10 +489,15 @@ public class AiCostDecision extends CostDecisionMakerBase {
 
     @Override
     public PaymentDecision visit(CostTapType cost) {
+        final PaymentDecision choice = usedUp.isEmpty() ? null : chooseToTap(cost, usedUp);
+        return choice != null ? choice : chooseToTap(cost, CardCollection.EMPTY);
+    }
+
+    private PaymentDecision chooseToTap(final CostTapType cost, final CardCollectionView spared) {
         String type = cost.getType();
         boolean isVehicle = type.contains("+withTotalPowerGE");
 
-        CardCollection exclude = new CardCollection();
+        CardCollection exclude = new CardCollection(spared);
         exclude.addAll(tapped);
 
         // Dead-card batch 4, row 41, part 41D: our own Earthcraft activation (SpecialCardAi.Earthcraft
@@ -553,19 +566,25 @@ public class AiCostDecision extends CostDecisionMakerBase {
         // All the parts are decided before any is paid: without the exclusion, one creature that fits several parts
         // (a blue, black and red one for Demon's Herald) is chosen for each, and paying the first leaves the others
         // "paid" with a permanent that is already gone.
-        final AiController aic = ((PlayerControllerAi)player.getController()).getAi();
         final CardCollection exclude = new CardCollection(sacrificed);
-        // nor, for a mana ability, with what the cost it pays for is about to sacrifice
-        exclude.addAll(player.getGame().costPaymentStack.getChosenSacrifices());
+        // a mana ability also leaves alone what the cost it pays for has chosen
+        exclude.addAll(player.getGame().costPaymentStack.getChosenCards());
         if (ability.getParamOrDefault("AILogic", "").startsWith("AristocratCounters")) {
             exclude.add(source);
         }
-        CardCollectionView list = aic.chooseSacrificeType(cost.getType(), ability, isEffect(), c, exclude);
+        CardCollectionView list = chooseSacrificeType(cost.getType(), c, exclude);
         if (list == null) {
             return null;
         }
         sacrificed.addAll(list);
         return PaymentDecision.card(list);
+    }
+
+    private CardCollectionView chooseSacrificeType(final String type, final int amount, final CardCollectionView exclude) {
+        if (test) {
+            return ComputerUtil.chooseSacrificeType(player, type, ability, ability.getTargetCard(), isEffect(), amount, exclude);
+        }
+        return ((PlayerControllerAi) player.getController()).getAi().chooseSacrificeType(type, ability, isEffect(), amount, exclude);
     }
 
     @Override

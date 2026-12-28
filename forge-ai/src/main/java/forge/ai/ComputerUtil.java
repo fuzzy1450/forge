@@ -176,6 +176,11 @@ public class ComputerUtil {
         // tapped for the earlier activation untapped for free, mana it spent back in the pool.
         sa.clearManaPaid();
         sa.getPayingManaAbilities().clear();
+        if (CostAdjustment.adjust(cost, sa, false).hasSpecificCostType(CostTapType.class)) {
+            // for its memory alone: the decisions spare what the last test payment tapped for mana, and that may have been
+            // for another play
+            ComputerUtilCost.canPayCost(sa, ai, false);
+        }
         final CostPayment pay = new CostPayment(cost, sa);
         if (pay.payComputerCosts(new AiCostDecision(ai, sa, false))) {
             RunawayLoop.noteEquip(ai, sa, freeEquip);
