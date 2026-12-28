@@ -735,6 +735,29 @@ public class SpellAbilityPickerSimulationTest extends SimulationTest {
     }
 
     @Test
+    public void testSacrificeChoices() {
+        Game game = initAndCreateGame();
+        Player p = game.getPlayers().get(1);
+
+        addCard("Vampiric Rites", p);
+        addCard("Swamp", p);
+        addCard("Phyrexian Altar", p);
+        addCard("Goblin Cadets", p);
+        addCard("Gravecrawler", p);
+        addCard("Onulet", p);
+        addCard("Chimney Imp", p);
+        addCardToZone("Serra Angel", p, ZoneType.Library);
+
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN2, p);
+        game.getAction().checkStateEffects(true);
+
+        SpellAbilityPicker picker = new SpellAbilityPicker(p);
+        picker.chooseSpellAbilityToPlay(null);
+        // One of the four creatures for the cost of Vampiric Rites, and one of the other three for its mana.
+        AssertJUnit.assertEquals(12, picker.getNumSimulations());
+    }
+
+    @Test
     public void testSpellCantTargetSelf() {
         Game game = initAndCreateGame();
         Player p = game.getPlayers().get(1);

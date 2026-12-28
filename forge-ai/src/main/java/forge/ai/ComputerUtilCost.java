@@ -1,6 +1,7 @@
 package forge.ai;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -425,8 +426,8 @@ public class ComputerUtilCost {
                     return false;
                 } else {
                     int c = part.getAbilityAmount(sourceAbility);
-                    final AiController aic = ((PlayerControllerAi)ai.getController()).getAi();
-                    CardCollectionView choices = aic.chooseSacrificeType(part.getType(), sourceAbility, effect, c, exclude);
+                    // only a forecast, not a choice for the simulation to try out
+                    CardCollectionView choices = ComputerUtil.chooseSacrificeType(ai, part.getType(), sourceAbility, sourceAbility.getTargetCard(), effect, c, exclude);
                     if (choices != null) {
                         list.addAll(choices);
                     }
@@ -634,7 +635,7 @@ public class ComputerUtilCost {
      */
     static CardCollection getUsedUpForMana(final Player ai, final SpellAbility sa, final boolean effect, final CardCollectionView chosen, final CardCollectionView before) {
         if (chosen == null || chosen.isEmpty() || sa == null || sa.isManaAbility() || !ai.isAI() || sa.getPayCosts() == null
-                || !sa.getPayCosts().hasSpecificCostType(CostSacrifice.class) || !hasSacrificeMana(ai)) {
+                || !hasSacrificeMana(ai) || !CostAdjustment.adjust(sa.getPayCosts(), sa, effect).hasSpecificCostType(CostSacrifice.class)) {
             return new CardCollection();
         }
         final CardCollection others = before == null ? new CardCollection() : new CardCollection(before);
@@ -660,35 +661,34 @@ public class ComputerUtilCost {
     }
 
     /**
-     * Whether the AI finds what the cost sacrifices besides what the mana of that cost uses up.
+     * Whether the AI can still pay the rest of a cost after its mana, which is paid first.
      *
      * @param usedUp
      *            what the test payment of the mana would use up
      */
-    private static boolean canSacrificeBesidesMana(final Cost cost, final SpellAbility sa, final Player payer, final int extraMana,
-            final boolean effect, final CardCollection usedUp) {
-        if (!payer.isAI() || usedUp.isEmpty()) {
+    private static boolean canPayRestAfterMana(final Cost cost, final Cost adjusted, final SpellAbility sa, final Player payer,
+            final int extraMana, final boolean effect, final CardCollection usedUp) {
+        if (!payer.isAI()) {
             return true;
         }
-        final List<CostSacrifice> parts = Lists.newArrayList();
-        for (final CostPart part : cost.getCostParts()) {
-            if (part instanceof CostSacrifice sac && !sac.payCostFromSource() && !sac.getType().equals("OriginalHost") && !sac.getAmount().equals("All")) {
-                parts.add(sac);
-            }
-        }
-        if (parts.stream().allMatch(sac -> sac.getMaxAmountX(sa, payer, effect, usedUp) >= sac.getAbilityAmount(sa))) {
+        if (usedUp.isEmpty() && (!adjusted.hasSpecificCostType(CostTapType.class)
+                || AiAttackController.remembered(payer, MemorySet.PAYS_TAP_COST).isEmpty())) {
             return true;
         }
-        // the test payment takes a Treasure before a filter land: other mana may do as well
+        final AiCostDecision decision = new AiCostDecision(payer, sa, effect, false, true);
         final CardCollection chosen = new CardCollection();
-        for (final CostSacrifice sac : parts) {
-            final CardCollection list = ComputerUtil.chooseSacrificeType(payer, sac.getType(), sa, sa.getTargetCard(), effect, sac.getAbilityAmount(sa), chosen);
-            if (list == null) {
-                return false;
+        for (final CostPart part : adjusted.getCostParts()) {
+            if (part instanceof CostPartWithList) {
+                final PaymentDecision choice = part.accept(decision);
+                if (choice == null) {
+                    return false;
+                }
+                chosen.addAll(choice.cards);
             }
-            chosen.addAll(list);
         }
-        return ComputerUtilMana.canPayManaCostKeeping(chosen, cost, sa, payer, extraMana, effect);
+        // that test payment may take a Treasure before a filter land: other mana may do as well
+        return Collections.disjoint(usedUp, chosen)
+                || ComputerUtilMana.canPayManaCostKeeping(chosen, cost, sa, payer, extraMana, effect);
     }
 
     public static boolean isSacrificeSelfCost(final Cost cost) {
@@ -949,13 +949,16 @@ public class ComputerUtilCost {
             }
         }
 
-        // TODO both of these call CostAdjustment.adjust, try to reuse instead
         if (!ComputerUtilMana.canPayManaCost(cost, sa, payer, extraManaNeeded, effect)) {
             return false;
         }
+        if (cost == null) {
+            return true;
+        }
         final CardCollection usedUp = AiAttackController.remembered(payer, MemorySet.PAYS_SAC_COST);
-        return CostPayment.canPayAdditionalCosts(cost, sa, effect, payer)
-                && canSacrificeBesidesMana(cost, sa, payer, extraManaNeeded, effect, usedUp);
+        // TODO canPayManaCost calls CostAdjustment.adjust as well, try to reuse instead
+        final Cost adjusted = CostAdjustment.adjust(cost, sa, effect);
+        return adjusted.canPay(sa, payer, effect) && canPayRestAfterMana(cost, adjusted, sa, payer, extraManaNeeded, effect, usedUp);
     }
 
     /**

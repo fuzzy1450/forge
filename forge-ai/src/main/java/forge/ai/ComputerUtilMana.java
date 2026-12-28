@@ -126,7 +126,7 @@ public class ComputerUtilMana {
         return payManaCost(cost, sa, ai, true, extraMana, true, effect);
     }
 
-    /** Whether the AI can pay the mana of this cost without using up any of these permanents, which the rest of it sacrifices. */
+    /** Whether the AI can pay the mana of this cost without using up any of these permanents, which the rest of it needs. */
     static boolean canPayManaCostKeeping(final CardCollectionView kept, final Cost cost, final SpellAbility sa, final Player ai, final int extraMana, final boolean effect) {
         return payManaCost(calculateManaCost(cost, sa, ai, true, extraMana, effect), sa, ai, true, true, effect, kept, true) != null;
     }
@@ -853,26 +853,24 @@ public class ComputerUtilMana {
     }
 
     /**
-     * Mana is paid before the rest of a cost: what the rest sacrifices can be tapped for mana first, but not used up for
-     * it. That is the source, what the payments under way have chosen, and what a test payment is told to keep.
+     * Mana is paid before the rest of a cost, so it can't use up what the rest needs: the source of the ability itself when it
+     * is sacrificed, what the payments under way have chosen, and what a test payment is told to keep. These can still be
+     * tapped for mana first; what the rest of the cost taps is kept apart by AiCostDecision.
      */
     private static List<SpellAbility> payManaCost(final ManaCostBeingPaid cost, final SpellAbility sa, final Player ai,
             final boolean test, final boolean checkPlayable, final boolean effect, final CardCollectionView kept, final boolean trial) {
-        final CardCollection sacrificed = ai.getGame().costPaymentStack.getChosenSacrifices();
-        sacrificed.addAll(kept);
+        final CardCollection needed = ai.getGame().costPaymentStack.getChosenCards();
+        needed.addAll(kept);
         if (ComputerUtilCost.isSacrificeSelfCost(sa.getPayCosts())) {
-            sacrificed.add(sa.getHostCard());
+            needed.add(sa.getHostCard());
         }
-        // a Treasure makes mana only by being used up, so it is no source at all
-        final CardCollection unavailable = CardLists.filter(sacrificed, c -> !c.getManaAbilities().isEmpty()
-                && c.getManaAbilities().allMatch(ma -> ComputerUtilCost.isSacrificeSelfCost(ma.getPayCosts())));
         final List<SpellAbility> payment = trial
-                ? payManaCost(cost, sa, ai, true, checkPlayable, effect, Collections.emptyMap(), true, unavailable, null,
-                        Collections.emptySet(), sacrificed, 0)
-                : payManaCost(cost, sa, ai, test, checkPlayable, effect, unavailable, null, Collections.emptySet(), sacrificed, 0);
-        if (test) {
-            // what stays remembered is what the mana itself would use up
-            sacrificed.forEach(c -> AiCardMemory.forgetCard(ai, c, MemorySet.PAYS_SAC_COST));
+                ? payManaCost(cost, sa, ai, true, checkPlayable, effect, Collections.emptyMap(), true, Collections.emptySet(), null,
+                        Collections.emptySet(), needed, 0)
+                : payManaCost(cost, sa, ai, test, checkPlayable, effect, Collections.emptySet(), null, Collections.emptySet(), needed, 0);
+        if (test || !sa.isManaAbility()) {
+            // what stays remembered is what the mana itself would use up; a mana ability may be part of another payment
+            needed.forEach(c -> AiCardMemory.forgetCard(ai, c, MemorySet.PAYS_SAC_COST));
         }
         return payment;
     }
@@ -1195,6 +1193,10 @@ public class ComputerUtilMana {
                 }
                 // subtract mana from mana pool
                 manapool.payManaFromAbility(sa, cost, saPayment);
+
+                // this source is paid for, so the next one only has to spare what is reserved
+                AiCardMemory.clearMemorySet(ai, MemorySet.PAYS_SAC_COST);
+                reservedSacrificedCards.forEach(c -> AiCardMemory.rememberCard(ai, c, MemorySet.PAYS_SAC_COST));
 
                 if (hasConverge) {
                     // hack to prevent converge re-using sources
@@ -2718,6 +2720,11 @@ public class ComputerUtilMana {
                 // don't kill yourself
                 final Cost abCost = m.getPayCosts();
                 if (!ComputerUtilCost.checkLifeCost(ai, abCost, sourceCard, 1, m)) {
+                    continue;
+                }
+
+                // a Treasure that the rest of the cost needs is no source
+                if (ComputerUtilCost.isSacrificeSelfCost(abCost) && AiCardMemory.isRememberedCard(ai, sourceCard, MemorySet.PAYS_SAC_COST)) {
                     continue;
                 }
 

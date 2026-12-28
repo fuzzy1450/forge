@@ -27,7 +27,8 @@ import forge.game.zone.ZoneType;
  * ("Index 0 out of bounds for length 0"). Three live games ended so. In each the AI's one creature with power was a
  * mana source that the test payment of another card in hand had just set aside (AiCardMemory's PAYS_TAP_COST, which
  * the payment of a cost leaves out), and a 0/1 token was the only candidate left: Murf beside Xenobotanist under
- * U.S.S. Excelsior, a Plant token beside Fanatic of Rhonas under U.S.S. Voyager.
+ * U.S.S. Excelsior, a Plant token beside Fanatic of Rhonas under U.S.S. Voyager. Today the play that is made has a test
+ * payment of its own first, so another card's sets nothing aside for it.
  */
 public class StationCostAiTest extends AITest {
     private Game game;
@@ -106,10 +107,25 @@ public class StationCostAiTest extends AITest {
     // --- the payment, as the live games made it ---
 
     // The live chain (ComputerUtil.handlePlayingSpellAbility, CostPayment.payComputerCosts, AiCostDecision.visit,
-    // chooseTapType): the test payment of another card in hand has set the mana creature aside, as the loop that
-    // gathers the AI's candidate plays leaves it, and then the Station ability is the play that is made.
+    // chooseTapType): only a creature without power is left to tap.
     @Test
-    public void thePaymentIsRefusedWhenTheOnlyCreatureWithPowerIsSetAsideForMana() {
+    public void thePaymentIsRefusedWhenTheOnlyCreatureWithPowerIsTapped() {
+        board();
+        dork.setTapped(true);
+
+        final boolean played = ComputerUtil.handlePlayingSpellAbility(ai, station, null);
+
+        assertFalse("nothing to tap but Murf: the Station ability is not activated", played);
+        assertEquals(0, ship.getCounters(CounterEnumType.CHARGE));
+        assertFalse(slug.isTapped());
+        assertTrue("nothing went on the stack", game.getStack().isEmpty());
+        assertFalse("and the stack is not left frozen", game.getStack().isFrozen());
+    }
+
+    // The test payment of another card in hand has set the mana creature aside, as the loop that gathers the AI's
+    // candidate plays leaves it, and then the Station ability is the play that is made.
+    @Test
+    public void whatAnotherCardsTestPaymentSetAsideCanBeTapped() {
         board();
         addCard("Forest", ai);
         addCard("Plains", ai);
@@ -118,14 +134,12 @@ public class StationCostAiTest extends AITest {
         assertTrue("{1}{G}{G} from the Forest, the Plains and Xenobotanist", ComputerUtilCost.canPayCost(armodon, ai, false));
         assertTrue("that test payment set Xenobotanist aside", AiCardMemory.isRememberedCard(ai, dork, MemorySet.PAYS_TAP_COST));
 
-        final boolean played = ComputerUtil.handlePlayingSpellAbility(ai, station, null);
+        assertTrue("Trained Armodon is not the play that is made", ComputerUtil.handlePlayingSpellAbility(ai, station, null));
+        game.getStack().resolveStack();
 
-        assertFalse("nothing to tap but Murf: the Station ability is not activated", played);
-        assertEquals(0, ship.getCounters(CounterEnumType.CHARGE));
+        assertTrue(dork.isTapped());
         assertFalse(slug.isTapped());
-        assertFalse(dork.isTapped());
-        assertTrue("nothing went on the stack", game.getStack().isEmpty());
-        assertFalse("and the stack is not left frozen", game.getStack().isFrozen());
+        assertEquals(1, ship.getCounters(CounterEnumType.CHARGE));
     }
 
     /** A guard, green before the change too: with nothing set aside, Station taps Xenobotanist for one counter. */

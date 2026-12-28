@@ -8,12 +8,15 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import forge.ai.AiCardMemory.MemorySet;
 import forge.ai.simulation.ActivationGuard;
+import forge.ai.simulation.SpellAbilityChoicesIterator;
 import forge.game.Game;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
 import forge.game.card.CounterEnumType;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
@@ -429,6 +432,33 @@ public class SacrificeAndManaCostTest extends AITest {
     }
 
     @Test
+    public void whatACostChoseIsForgottenOnceItIsPaid() {
+        start(0);
+        final Card druid = creature("Devoted Druid");
+        druid.setTapped(true);
+
+        assertTrue("its -1/-1 counter untaps it, and it stays", cast(ability(druid)));
+        assertTrue(AiCardMemory.getMemorySet(ai, MemorySet.PAYS_SAC_COST).isEmpty());
+    }
+
+    @Test
+    public void aTestPaymentIsNoChoiceForTheSimulation() {
+        start(0);
+        addCard("Swamp", ai);
+        addToken(TREASURE, ai);
+        addTokens(CLUE, 2, ai);
+        final SpellAbility sa = inHand(DISPUTE);
+        ((PlayerControllerAi) ai.getController()).getAi().getSimulationPicker().setInterceptor(new SpellAbilityChoicesIterator(null) {
+            @Override
+            public Card chooseCard(final CardCollection choices) {
+                throw new AssertionError("asked to choose among " + choices);
+            }
+        });
+
+        assertTrue(canPay(sa));
+    }
+
+    @Test
     public void aTaxIsManaToo() {
         for (int seed = 0; seed < SEEDS; seed++) {
             start(seed);
@@ -440,6 +470,229 @@ public class SacrificeAndManaCostTest extends AITest {
             assertTrue(canPay(sa));
             assertTrue("seed " + seed, cast(sa));
             assertEquals("the Treasure for the tax and the Clue for the Grunt, seed " + seed, 0, left(tokens));
+        }
+    }
+
+    // whatever else a cost does with a permanent is paid after the mana as well
+
+    @DataProvider
+    public Object[][] otherCosts() {
+        return new Object[][] {
+            // the card and where it is, its lands, and what could be used up instead of the last one
+            {"Necrotic Fumes", ZoneType.Hand, "Swamp", 3, SPAWN}, // exile a creature
+            {"Urban Retreat", ZoneType.Hand, "Swamp", 2, SPAWN}, // return a tapped creature
+            {"Volrath's Gardens", ZoneType.Battlefield, "Swamp", 2, SPAWN}, // tap a creature
+            {"Braided Net", ZoneType.Battlefield, "Island", 2, TREASURE}, // craft with an artifact
+            {"Grafted Identity", ZoneType.Hand, "Island", 4, SPAWN}, // sacrifice a creature, which a static ability adds
+        };
+    }
+
+    @Test(dataProvider = "otherCosts")
+    public void aTokenIsNotUsedUpForManaAndForTheRestOfTheCost(final String name, final ZoneType zone, final String land, final int lands, final String script) {
+        final boolean returned = name.equals("Urban Retreat");
+        for (final int[] board : new int[][] {{lands - 1, 1}, {lands, 1}, {lands - 1, 2}}) {
+            start(0);
+            final List<Card> sources = addCards(land, board[0], ai);
+            final List<Card> tokens = addTokens(script, board[1], ai);
+            tokens.forEach(c -> c.setTapped(returned));
+            final Card angel = addCard("Serra Angel", game.getPlayers().get(0));
+            final SpellAbility sa = addCardToZone(name, ai, zone).getNonManaAbilities().getLast();
+            sa.setActivatingPlayer(ai);
+            if (sa.usesTargeting()) {
+                sa.getTargets().add(angel);
+            }
+
+            final String what = board[0] + " lands and " + board[1] + " tokens";
+            final boolean enough = board[0] + board[1] > lands;
+            assertEquals(what, enough, canPay(sa));
+            assertEquals(what, enough, cast(sa));
+            assertEquals(what, enough, sources.stream().allMatch(Card::isTapped));
+            // the one that is tapped for the cost stays
+            assertEquals(what, enough ? 0 : 1, tokens.stream().filter(c -> c.isInPlay() && (returned || !c.isTapped())).count());
+        }
+    }
+
+    @Test
+    public void anAltarLeavesTheCreatureThatIsExiled() {
+        for (int seed = 0; seed < SEEDS; seed++) {
+            for (final int amount : new int[] {1, 2}) {
+                start(seed);
+                addCards("Swamp", 2, ai);
+                addCard("Phyrexian Altar", ai);
+                final List<Card> bears = fodder(amount);
+                final Card angel = addCard("Serra Angel", game.getPlayers().get(0));
+                final SpellAbility sa = inHand("Necrotic Fumes");
+                sa.getTargets().add(angel);
+
+                final String what = amount + " creatures, seed " + seed;
+                assertEquals(what, amount == 2, canPay(sa));
+                assertEquals(what, amount == 2, cast(sa));
+                assertEquals(what, amount == 2 ? 0 : 1, left(bears));
+            }
+        }
+    }
+
+    @Test
+    public void aSacrificeAddedByAStaticAbilityLeavesTheManaItsToken() {
+        start(0);
+        addCards("Island", 3, ai);
+        final Card spawn = addToken(SPAWN, ai);
+        final Card bear = creature("Runeclaw Bear");
+        final Card angel = addCard("Serra Angel", game.getPlayers().get(0));
+        final SpellAbility sa = inHand("Grafted Identity");
+        sa.getTargets().add(angel);
+
+        assertTrue(canPay(sa));
+        assertTrue(cast(sa));
+        assertFalse("the fourth mana", spawn.isInPlay());
+        assertFalse("the creature to sacrifice", bear.isInPlay());
+    }
+
+    @Test
+    public void aSignetIsNotPaidWithWhatTheCostSacrifices() {
+        start(0);
+        addCard("Island", ai);
+        addCard("Rakdos Signet", ai);
+        addCard("Cryptolith Rite", ai);
+        final Card scion = addToken("c_1_1_eldrazi_scion_sac", ai);
+        scion.setSickness(false);
+        final Card angel = addCard("Serra Angel", game.getPlayers().get(0));
+        final SpellAbility sa = inHand("Grafted Identity");
+        sa.getTargets().add(angel);
+
+        assertFalse("three mana, or four and nothing to sacrifice", canPay(sa));
+        assertFalse("nor when it is tried all the same", cast(sa));
+        assertTrue(scion.isInPlay());
+    }
+
+    @Test
+    public void aCreatureTappedForManaIsNotTappedForTheRestOfTheCost() {
+        for (final boolean bear : new boolean[] { false, true }) {
+            start(0);
+            addCard("Swamp", ai);
+            final Card elves = creature("Llanowar Elves");
+            final Card other = bear ? creature("Runeclaw Bear") : null;
+            final SpellAbility sa = ability(addCard("Volrath's Gardens", ai));
+
+            assertEquals("the Elves are either the second mana or the creature to tap", bear, canPay(sa));
+
+            // what the last test payment taps is remembered, and this one is for another play
+            assertTrue(canPay(inHand("Memnite")));
+            assertEquals(bear, cast(sa));
+            assertEquals(bear, elves.isTapped());
+            assertTrue(other == null || other.isTapped());
+        }
+    }
+
+    @Test
+    public void aTokenUsedUpForManaIsNotTappedForTheRestOfTheCost() {
+        start(0);
+        addCard("Swamp", ai);
+        final Card spawn = addToken(SPAWN, ai);
+        final Card bear = creature("Runeclaw Bear");
+        final SpellAbility sa = ability(addCard("Volrath's Gardens", ai));
+
+        assertTrue(canPay(sa));
+        assertTrue(cast(sa));
+        assertFalse("the second mana", spawn.isInPlay());
+        assertTrue("the creature to tap", bear.isTapped());
+    }
+
+    @Test
+    public void aSignetPaysForTheTappedSpawn() {
+        start(0);
+        addCard("Swamp", ai);
+        final Card signet = addCard("Dimir Signet", ai);
+        final Card spawn = addToken(SPAWN, ai);
+        final SpellAbility sa = ability(addCard("Volrath's Gardens", ai));
+
+        assertTrue(canPay(sa));
+        assertTrue(cast(sa));
+        assertTrue(signet.isTapped());
+        assertTrue("there is no other creature to tap", spawn.isInPlay() && spawn.isTapped());
+    }
+
+    @Test
+    public void aModeThatTapsACreatureNeedsOneThatPaysNoMana() {
+        for (final String more : new String[] {"nothing", "Plains", "Runeclaw Bear"}) {
+            start(0);
+            addCards("Plains", 2, ai);
+            final Card elves = creature("Llanowar Elves");
+            final Card other = more.equals("nothing") ? null : creature(more);
+            final Player opponent = game.getPlayers().get(0);
+            final List<Card> targets = List.of(addCard("Serra Angel", opponent), addCard("Glorious Anthem", opponent));
+            final SpellAbility sa = inHand("Collective Effort");
+
+            assertEquals(AiPlayDecision.WillPlay, judge(sa));
+            // what the last test payment taps is remembered, and this one is for another play
+            assertTrue(canPay(inHand("Memnite")));
+            assertTrue(more, cast(sa));
+            assertTrue(more, elves.isTapped() && (other == null || other.isTapped()));
+            playUntilStackClear(game);
+            assertEquals(more, other == null ? 1 : 0, left(targets));
+        }
+    }
+
+    @Test
+    public void theManaForATaxIsNotTappedForTheCost() {
+        start(0);
+        final Card elves = creature("Llanowar Elves");
+        final Card bear = creature("Runeclaw Bear");
+        final Card mariner = addCard("Unsettled Mariner", game.getPlayers().get(0));
+        final SpellAbility sa = ability(addCard("Glare of Subdual", ai));
+        sa.getTargets().add(mariner);
+
+        assertTrue(canPay(sa));
+        assertTrue(cast(sa));
+        assertTrue("the Bear has no other use", bear.isTapped());
+        assertFalse(elves.isTapped());
+        playUntilStackClear(game);
+        assertTrue("the Elves paid for the Mariner's trigger", elves.isTapped());
+        assertTrue(mariner.isTapped());
+    }
+
+    @Test
+    public void aTestPaymentThatSparesTheSacrificeIsEnough() {
+        start(0);
+        addCard("Fetid Heath", ai);
+        final Card petal = addCard("Lotus Petal", ai);
+        final Card scion = addToken("c_1_1_eldrazi_scion_sac", ai);
+        creature("Runeclaw Bear");
+        creature("Darksteel Colossus");
+        final SpellAbility sa = ability(creature("Phyrexian Vault"));
+
+        assertTrue(canPay(sa));
+        assertTrue(cast(sa));
+        assertFalse(petal.isInPlay());
+        assertFalse(scion.isInPlay());
+    }
+
+    @Test
+    public void aSourceUsedAfterTheFirstLeavesTheSacrificeToo() {
+        start(0);
+        final List<Card> lands = List.of(addCard("Island", ai), addCard("Swamp", ai), addCard("Phyrexian Tower", ai));
+        final Card thopter = creature("Ornithopter");
+        thopter.setSVar("SacMe", "1");
+        final SpellAbility sa = inHand("Tinker");
+
+        assertTrue(canPay(sa));
+        assertTrue("the Tower makes a mana without a sacrifice as well", cast(sa));
+        assertTrue(lands.stream().allMatch(Card::isTapped));
+        assertFalse(thopter.isInPlay());
+    }
+
+    @Test
+    public void twoAltarsAndTheCostTakeACreatureEach() {
+        for (int seed = 0; seed < SEEDS; seed++) {
+            start(seed);
+            addCard("Phyrexian Tower", ai);
+            addCard("Phyrexian Altar", ai);
+            final List<Card> travelers = addCards("Doomed Traveler", 3, ai);
+            final SpellAbility sa = ability(addCard("Miren, the Moaning Well", ai));
+
+            assertTrue(canPay(sa));
+            assertTrue("seed " + seed, cast(sa));
+            assertEquals("seed " + seed, 0, left(travelers));
         }
     }
 }

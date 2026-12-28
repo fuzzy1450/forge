@@ -49,7 +49,7 @@ public class CostPayment extends ManaConversionMatrix {
     private Cost adjustedCost;
     private final SpellAbility ability;
     private final List<CostPart> paidCostParts = Lists.newArrayList();
-    private final CardCollection chosenSacrifices = new CardCollection();
+    private final CardCollection chosenCards = new CardCollection();
 
     /**
      * <p>
@@ -66,9 +66,9 @@ public class CostPayment extends ManaConversionMatrix {
         return this.ability;
     }
 
-    /** What payComputerCosts has chosen to sacrifice: it chooses for every part before it pays the first one, the mana. */
-    public final CardCollectionView getChosenSacrifices() {
-        return this.chosenSacrifices;
+    /** What payComputerCosts has chosen: it chooses for every part before it pays the first one, the mana. */
+    public final CardCollectionView getChosenCards() {
+        return this.chosenCards;
     }
 
     /**
@@ -211,9 +211,7 @@ public class CostPayment extends ManaConversionMatrix {
                 game.costPaymentStack.pop(); // cost is either paid or deferred
             }
             decisions.put(part, decision);
-            if (part instanceof CostSacrifice) {
-                chosenSacrifices.addAll(decision.cards);
-            }
+            chosenCards.addAll(decision.cards);
         }
 
         for (final CostPart part : parts) {
