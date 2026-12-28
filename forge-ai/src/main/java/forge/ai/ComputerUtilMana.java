@@ -1876,8 +1876,15 @@ public class ComputerUtilMana {
                 final byte prominent = toPay.isGeneric() || toPay.isMultiColor() ? CardFactoryUtil.getMostProminentColors(
                         ai.getCardsIn(ZoneType.Hand, ZoneType.Battlefield)) : 0;
                 for (byte c : MagicColor.WUBRG) {
-                    if ((prominent == 0 || (prominent & c) != 0) && ai.getManaPool().canPayForShardWithColor(toPay, c)) {
+                    if (!ai.getManaPool().canPayForShardWithColor(toPay, c)) {
+                        continue;
+                    }
+                    final boolean preferred = prominent == 0 || (prominent & c) != 0;
+                    if (preferred || colorChoice == 0) {
+                        // a hybrid symbol may take none of the preferred colors: then any color that pays it
                         colorChoice = c;
+                    }
+                    if (preferred) {
                         break;
                     }
                 }
