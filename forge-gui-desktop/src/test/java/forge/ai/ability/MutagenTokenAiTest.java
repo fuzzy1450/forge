@@ -105,9 +105,11 @@ public class MutagenTokenAiTest extends AITest {
         final Player ai = setup(PhaseType.MAIN2);
         addCard("Grizzly Bears", ai);
         final Card treasure = addToken("c_a_treasure_sac", ai);
+        final Card forest = addCard("Forest", ai);
+        forest.setTapped(true);
         final SpellAbility mutate = counters(addToken(MUTAGEN, ai), ai);
         AssertJUnit.assertFalse("a Treasure keeps for a better use", decision(mutate).willingToPlay());
-        final Card forest = addCard("Forest", ai);
+        forest.setTapped(false);
         AssertJUnit.assertTrue(decision(mutate).willingToPlay());
         AssertJUnit.assertTrue(ComputerUtil.handlePlayingSpellAbility(ai, mutate, null));
         AssertJUnit.assertTrue(forest.isTapped());
