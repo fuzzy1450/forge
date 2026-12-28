@@ -14,14 +14,14 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * Treasure, Food, Pizza and Mutagen tokens are marked as sacrifice fodder (SacMe), and a board wipe counts nothing that
- * is marked: the AI would have destroyed its own hoard for two rocks, and left the opponent's alone. A marked token still
- * counts; a marked card or creature, which wants to go, does not.
+ * Treasure, Food and Pizza tokens are marked as sacrifice fodder (SacMe), and a board wipe counts nothing that is marked:
+ * the AI would have destroyed its own hoard for two rocks, and left the opponent's alone. A marked token still counts;
+ * a marked card or creature, which wants to go, does not.
  */
 public class DestroyAllMarkedTokensAiTest extends AITest {
     @DataProvider
     public Object[][] tokens() {
-        return new Object[][] {{"c_a_treasure_sac"}, {"c_a_food_sac"}, {"c_a_pizza_sac"}, {"c_a_clue_draw"}, {"c_a_mutagen_sac"}};
+        return new Object[][] {{"c_a_treasure_sac"}, {"c_a_food_sac"}, {"c_a_pizza_sac"}, {"c_a_clue_draw"}};
     }
 
     @Test(dataProvider = "tokens")

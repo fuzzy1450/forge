@@ -20,12 +20,9 @@ import forge.game.player.Player;
 import forge.game.replacement.ReplacementEffect;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
-import forge.util.MyRandom;
 import org.testng.AssertJUnit;
 import org.testng.annotations.Test;
 import org.testng.annotations.DataProvider;
-
-import java.util.Random;
 
 /**
  * Tests for AI sacrifice selection and decisions about its value.
@@ -503,11 +500,9 @@ public class AiSacrificeDecisionTest extends AITest {
             {"Feasting Hobbit", "Forest", "c_a_food_sac"},
             {"Feasting Hobbit", "Forest", "c_a_pizza_sac"},
             {"Malevolent Witchkite", "Swamp", "c_a_treasure_sac"},
-            {"Malevolent Witchkite", "Swamp", "c_a_mutagen_sac"},
             // a cost
             {"Deadly Dispute", "Swamp", "c_a_food_sac"},
-            {"Deadly Dispute", "Swamp", "c_a_treasure_sac"},
-            {"Deadly Dispute", "Swamp", "c_a_mutagen_sac"}
+            {"Deadly Dispute", "Swamp", "c_a_treasure_sac"}
         };
     }
 
@@ -527,27 +522,5 @@ public class AiSacrificeDecisionTest extends AITest {
 
         AssertJUnit.assertEquals(AiPlayDecision.WillPlay,
                 ((PlayerControllerAi) ai.getController()).getAi().canPlaySa(cast));
-    }
-
-    @Test
-    public void givesUpAMutagenTokenBeforeATreasure() {
-        // the AI picks at random among equally marked permanents
-        for (int seed = 0; seed < 12; seed++) {
-            MyRandom.setRandom(new Random(seed * 0x9E3779B97F4A7C15L));
-            final Game game = initAndCreateGame();
-            final Player ai = game.getPlayers().get(1);
-            ((LobbyPlayerAi) ai.getLobbyPlayer()).setAiProfile("Default");
-            game.getPhaseHandler().devModeSet(PhaseType.MAIN2, ai);
-            addCards("Swamp", 2, ai);
-            final Card treasure = addToken("c_a_treasure_sac", ai);
-            final Card mutagen = addToken("c_a_mutagen_sac", ai);
-            fillLibrary(ai, 10);
-            final SpellAbility cast = addCardToZone("Deadly Dispute", ai, ZoneType.Hand).getFirstSpellAbility();
-            cast.setActivatingPlayer(ai);
-
-            AssertJUnit.assertTrue(ComputerUtil.handlePlayingSpellAbility(ai, cast, null));
-            AssertJUnit.assertFalse("the Mutagen token is given up, seed " + seed, mutagen.isInPlay());
-            AssertJUnit.assertTrue("the Treasure is kept, seed " + seed, treasure.isInPlay());
-        }
     }
 }

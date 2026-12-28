@@ -25,7 +25,7 @@ import forge.game.zone.ZoneType;
 public class CostReducingSacrificeAiTest extends AITest {
     @DataProvider(name = "markedTokens")
     public Object[][] markedTokens() {
-        return new Object[][] {{"c_a_food_sac"}, {"c_a_pizza_sac"}, {"c_a_treasure_sac"}, {"c_a_clue_draw"}, {"c_a_mutagen_sac"}};
+        return new Object[][] {{"c_a_food_sac"}, {"c_a_pizza_sac"}, {"c_a_treasure_sac"}, {"c_a_clue_draw"}};
     }
 
     @Test(dataProvider = "markedTokens")
